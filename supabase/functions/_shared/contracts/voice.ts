@@ -1,0 +1,96 @@
+// Request/response contract for the `voice` Edge Function (implementation_plan.md §2.1).
+import { z } from 'zod';
+
+import { BillNoSchema, IdSchema, IntentSchema } from './intents.ts';
+import { LANGUAGES, STOCK_BANDS } from './types.ts';
+
+export const VoiceModeSchema = z.enum(['owner', 'customer']);
+export type VoiceMode = z.infer<typeof VoiceModeSchema>;
+
+export const VoiceContextSchema = z.object({
+  /** Owner mode: the sticky bill, or null when none is active. */
+  active_bill: BillNoSchema.nullable().optional(),
+  open_bills: z.array(BillNoSchema).default([]),
+  /** Short summary of lines on open bills, so "Surf hatao" / "last wala" can resolve. */
+  bill_lines: z
+    .array(
+      z.object({
+        bill_no: BillNoSchema,
+        lines: z.array(z.object({ shop_product_id: IdSchema, name: z.string(), qty: z.number() })),
+      }),
+    )
+    .optional(),
+  /** Customer mode: current cart. */
+  cart: z.array(z.object({ shop_product_id: IdSchema, name: z.string(), qty: z.number() })).optional(),
+});
+export type VoiceContext = z.infer<typeof VoiceContextSchema>;
+
+export const VoiceRequestSchema = z
+  .object({
+    /** Base64 of a 16 kHz mono WAV. Exactly one of audio_base64 / text. */
+    audio_base64: z.string().min(1).optional(),
+    audio_mime: z.literal('audio/wav').optional(),
+    /** Typed fallback and e2e tests: skips speech-to-text. */
+    text: z.string().min(1).max(500).optional(),
+    mode: VoiceModeSchema,
+    shop_id: IdSchema,
+    language_hint: z.enum(LANGUAGES).optional(),
+    context: VoiceContextSchema.default({ open_bills: [] }),
+  })
+  .refine((r) => Boolean(r.audio_base64) !== Boolean(r.text), {
+    message: 'Send exactly one of audio_base64 or text',
+  });
+export type VoiceRequest = z.input<typeof VoiceRequestSchema>;
+export type ParsedVoiceRequest = z.output<typeof VoiceRequestSchema>;
+
+export const SubstituteSchema = z.object({
+  shop_product_id: IdSchema,
+  name: z.string(),
+  price_paise: z.number().int(),
+  price_diff_paise: z.number().int(),
+  stock_band: z.enum(STOCK_BANDS),
+});
+export type Substitute = z.infer<typeof SubstituteSchema>;
+
+export const StockAnswerSchema = z.object({
+  shop_product_id: IdSchema,
+  name: z.string(),
+  price_paise: z.number().int(),
+  stock_band: z.enum(STOCK_BANDS),
+  substitutes: z.array(SubstituteSchema).max(3),
+});
+export type StockAnswer = z.infer<typeof StockAnswerSchema>;
+
+export const TimingsSchema = z.object({
+  stt_ms: z.number().optional(),
+  catalogue_ms: z.number().optional(),
+  match_ms: z.number().optional(),
+  llm_ms: z.number().optional(),
+  total_ms: z.number(),
+});
+export type Timings = z.infer<typeof TimingsSchema>;
+
+export const VoiceResponseSchema = z.object({
+  transcript: z.string(),
+  /** Language reported by speech-to-text, if known. */
+  language: z.string().nullable().optional(),
+  intents: z.array(IntentSchema),
+  /** Short spoken confirmation, e.g. "Bill 1, 3 items, ₹412". */
+  echo_text: z.string(),
+  resolved: z.object({ stock_answers: z.array(StockAnswerSchema) }).optional(),
+  /** OpenRouter model actually used; null when the deterministic fast path answered. */
+  model: z.string().nullable(),
+  fast_path: z.boolean(),
+  timings: TimingsSchema,
+  /** Present only on the Wave 0 stub. */
+  stub: z.boolean().optional(),
+});
+export type VoiceResponse = z.infer<typeof VoiceResponseSchema>;
+
+export const VoiceErrorSchema = z.object({
+  error: z.object({
+    code: z.enum(['bad_request', 'unauthorized', 'forbidden', 'stt_failed', 'llm_failed', 'internal']),
+    message: z.string(),
+  }),
+});
+export type VoiceError = z.infer<typeof VoiceErrorSchema>;

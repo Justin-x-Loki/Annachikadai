@@ -1,0 +1,39 @@
+// Voice I/O contracts (Wave 0). Implemented by task 1D:
+// recorder.web.ts / recorder.native.ts, tts.web.ts / tts.native.ts, TalkButton.tsx.
+import type { Language } from '@shared/contracts/types.ts';
+
+export type TalkState = 'idle' | 'listening' | 'thinking' | 'done' | 'error';
+
+export interface TalkButtonProps {
+  /** Called on release with a 16 kHz mono WAV. */
+  onAudio(wav: Blob): void | Promise<void>;
+  /** Optional typed fallback submit (OB-15). */
+  onText?(text: string): void | Promise<void>;
+  /** Driven by the parent while the voice call is in flight. */
+  busy?: boolean;
+  disabled?: boolean;
+  /** Enable space-bar hold on desktop. Default true. */
+  spaceBarHold?: boolean;
+  label?: string;
+}
+
+export interface Recorder {
+  /** Resolves once the mic is live (< 100 ms after permission is granted). */
+  start(): Promise<void>;
+  /** Stops and returns a 16 kHz mono WAV. */
+  stop(): Promise<Blob>;
+  cancel(): void;
+  /** 0..1 input level for the meter. */
+  onLevel(cb: (level: number) => void): () => void;
+  readonly maxDurationMs: number; // 15 000
+}
+
+export type RecorderError = 'permission_denied' | 'no_device' | 'unsupported' | 'too_long';
+
+export interface Tts {
+  speak(text: string, lang: Language): void;
+  cancel(): void;
+}
+
+export const MAX_RECORDING_MS = 15_000;
+export const WAV_SAMPLE_RATE = 16_000;
