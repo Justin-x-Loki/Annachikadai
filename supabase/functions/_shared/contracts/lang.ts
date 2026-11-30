@@ -1,0 +1,62 @@
+// Language-core contract (implementation_plan.md §2.1 steps 3–5, task 1C).
+// Produced by _shared/lang/*, consumed by the voice pipeline (2A) and the fast path (3B).
+// Pure types only: runs in Deno, Metro and Vitest.
+import type { BillNo, Language, Unit, Uuid } from './types.ts';
+
+/** Relative size words: "chhota"/"chinna" = smallest pack, "bada"/"periya" = largest. */
+export type SizeHint = 'smallest' | 'largest';
+
+/** A quantity found in a spoken chunk, e.g. "rendu kilo" → { value: 2, unit: 'kg' }. */
+export interface ParsedQuantity {
+  /** Numeric amount (2, 0.5, 1.5 …). */
+  value: number;
+  /** Unit if one was spoken ("kilo" → kg, "packet" → pcs); null for a bare count ("teen Maggi"). */
+  unit: Unit | null;
+  /** True when the number was actually spoken; false when defaulted to 1. */
+  explicit: boolean;
+}
+
+/**
+ * One item chunk after normalisation, e.g. "rendu kilo sakkarai" →
+ * { raw: 'rendu kilo sakkarai', normalised: '2 kg sakkarai', product_phrase: 'sakkarai',
+ *   quantity: { value: 2, unit: 'kg', explicit: true }, size_hint: null, pack_size: null }
+ */
+export interface ItemChunk {
+  raw: string;
+  /** Lowercased, fillers stripped, number words → digits, units canonical. */
+  normalised: string;
+  /** The words that name the product (quantity / unit / size words removed). */
+  product_phrase: string;
+  quantity: ParsedQuantity;
+  size_hint: SizeHint | null;
+  /** A pack size spoken with the product, e.g. "Fortune oil one litre" → { value: 1, unit: 'l' }. */
+  pack_size: { value: number; unit: Unit } | null;
+  /** Best-effort language guess for the chunk, if any marker words were seen. */
+  language: Language | null;
+}
+
+/** Bill / order commands recognised deterministically by segment.ts. */
+export type Command =
+  | { kind: 'switch_bill'; bill_no: BillNo }
+  | { kind: 'close_bill'; bill_no: BillNo | null }
+  | { kind: 'cancel_bill'; bill_no: BillNo | null }
+  | { kind: 'order_ready'; order_code: string };
+
+/** An utterance split in spoken order. */
+export type Segment = { type: 'command'; raw: string; command: Command } | { type: 'item'; raw: string; chunk: ItemChunk };
+
+export type MatchSource = 'alias_exact' | 'alias_prefix' | 'fuzzy';
+
+/** A catalogue item the matcher proposes for one item chunk. Sorted best first, max 5. */
+export interface Candidate {
+  shop_product_id: Uuid;
+  product_id: Uuid;
+  /** Display label, e.g. "Surf Excel 500 g". */
+  label: string;
+  /** 0..1. ≥ 0.75 (LOW_CONFIDENCE) means "confident enough to add without a '?'". */
+  score: number;
+  source: MatchSource;
+  /** The alias phrase that hit, for alias sources. */
+  alias?: string;
+  in_stock: boolean;
+}

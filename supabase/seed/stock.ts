@@ -1,0 +1,80 @@
+import { PRODUCTS } from './products.ts';
+import { DEMO_SHOP_IDS } from './shops.ts';
+import type { SeedShopProduct } from './types.ts';
+import { hash32 } from './util.ts';
+
+/**
+ * Hero items that are deliberately OUT OF STOCK (stock = 0) in a demo shop, for demos:
+ * - T. Nagar (shop 2): Fortune Sunflower Oil 1 L is out while Gold Winner 1 L, Sundrop Heart 1 L,
+ *   Saffola Gold 1 L, Fortune Rice Bran 1 L etc. are in stock -> substitute demo.
+ *   Also Aachi Chicken Masala 100 g and Amul Butter 100 g.
+ * - Mylapore (shop 1): Maggi Masala 70 g, Aavin Curd 500 g.
+ * - Velachery (shop 3): Colgate Strong Teeth 100 g, Aavin Milk 1 L.
+ */
+export const HERO_ZERO_STOCK: Record<string, string[]> = {
+  [DEMO_SHOP_IDS[0]]: ['maggi-masala-70g', 'aavin-curd-500g'],
+  [DEMO_SHOP_IDS[1]]: ['fortune-sunflower-1l', 'aachi-chicken-masala-100g', 'amul-butter-100g'],
+  [DEMO_SHOP_IDS[2]]: ['colgate-strong-teeth-100g', 'aavin-milk-1l'],
+};
+
+/** Always stocked in every demo shop (demo flows depend on them). */
+const ALWAYS_STOCKED = new Set<string>([
+  'fortune-sunflower-1l',
+  'fortune-sunflower-5l',
+  'gold-winner-1l',
+  'sundrop-heart-1l',
+  'saffola-gold-1l',
+  'fortune-rice-bran-1l',
+  'surf-excel-500g',
+  'surf-excel-1kg',
+  'parle-g-130g',
+  'sugar-loose',
+  'rice-ponni-loose',
+  'toor-dal-loose',
+  'aavin-milk-500ml',
+  'maggi-masala-70g',
+  'aachi-chicken-masala-100g',
+  'amul-butter-100g',
+  'aavin-curd-500g',
+  'colgate-strong-teeth-100g',
+  'aavin-milk-1l',
+  'amul-taaza-500ml',
+]);
+
+/**
+ * Shop rate: MRP +/- 5 percent, deterministic. Prefers whole rupees, then 50 paise,
+ * then exact paise, always inside the band.
+ */
+export function shopPricePaise(shopId: string, sku: string, mrpPaise: number): number {
+  const h = hash32(`price|${shopId}|${sku}`);
+  const pct = ((h % 1001) - 500) / 10000; // -0.05 .. +0.05
+  const raw = mrpPaise * (1 + pct);
+  const lo = Math.ceil(mrpPaise * 0.95);
+  const hi = Math.floor(mrpPaise * 1.05);
+  for (const step of [100, 50, 1]) {
+    const cand = Math.round(raw / step) * step;
+    if (cand >= lo && cand <= hi) return cand;
+  }
+  return Math.min(hi, Math.max(lo, Math.round(raw)));
+}
+
+export function buildShopProducts(): SeedShopProduct[] {
+  const rows: SeedShopProduct[] = [];
+  for (const shopId of DEMO_SHOP_IDS) {
+    const zero = new Set(HERO_ZERO_STOCK[shopId] ?? []);
+    for (const p of PRODUCTS) {
+      const notStocked = hash32(`range|${shopId}|${p.sku}`) % 100 < 8;
+      if (notStocked && !ALWAYS_STOCKED.has(p.sku)) continue;
+      const h = hash32(`stock|${shopId}|${p.sku}`);
+      const stock = zero.has(p.sku) ? 0 : p.is_loose ? 15 + (h % 60) : 8 + (h % 45);
+      rows.push({
+        shop_id: shopId,
+        sku: p.sku,
+        price_paise: shopPricePaise(shopId, p.sku, p.mrp_paise),
+        stock,
+        reorder_level: p.is_loose ? 10 : 6,
+      });
+    }
+  }
+  return rows;
+}

@@ -45,9 +45,18 @@ Findings:
   - Deno: MCP `deploy_edge_function` with files named relative to `supabase/functions/` (`voice/index.ts`, `_shared/...`), `entrypoint_path: "voice/index.ts"`, `import_map_path: "deno.json"`. The deployed function reported `shared_import_ok: true`. **No CLI fallback needed.**
 - Deploy note: the Wave 0 stub was deployed with a trimmed `_shared/contracts/types.ts` (runtime constants only, interfaces omitted). 2A must deploy the full files from the repo.
 
-## (d) Realtime under RLS
+## (d) Realtime under RLS — closed at the Wave 1.1 gate
 
-- **Not run in Wave 0**: the temporary test table was declined. Run `scripts/spike-realtime.ts` (adapted to `customer_orders`) at the Wave 1 gate, after 0003 (policies) and 0004 (publication) are applied.
+- `scripts/spike-realtime.ts` (test shop, one owner, two anonymous customers, writes as service role): **PASS**. Owner channel filtered `shop_id=eq.<id>` gets both orders + the `ready` update; each customer gets only their own order (insert + `ready`); customers get `shop_products` stock updates. Event latency ≈ 240–360 ms after the write.
+- **Gotcha for 2E (`src/lib/realtime.ts`):** the channel's `SUBSCRIBED` status fires *before* the server attaches the postgres_changes listener; writes in that gap are silently lost (seen once: the owner channel missed everything). Wait for the `system` message `{ extension: 'postgres_changes', status: 'ok' }` before treating the channel as live, **and** refetch once after it, as the plan already requires.
+
+## Wave 1.1 gate notes (30 Nov 2026)
+
+- **Migrations 0002–0004 were run by the user in the dashboard SQL editor**, not through MCP `apply_migration` (the MCP server's destructive-statement confirmation came back declined from this client). They are live, but **the project's migration history lists only `0001_schema`**. The repo files use local timestamps `2026113009{30,31,32}00_*`. All are idempotent, so re-running them is harmless if the history is ever reconciled.
+- Security advisor `0012 auth_allow_anonymous_sign_ins` (WARN on every table with a policy) is **by design**: customers are anonymous sign-ins (`authenticated` role). Owner-only tables (`bills`, `bill_items`, `stock_movements`) are still closed to them because `private.my_shop_id()` is null for customers (covered by `rls.test.ts`).
+- Security advisor `auth_leaked_password_protection` (WARN): a dashboard Auth setting, not schema.
+- Performance advisor: only `unused_index` INFO (no traffic yet).
+- Matcher ↔ seed seam: plain "surf" / "surf excel" deliberately map to both the 500 g and 1 kg packs, so "Surf" yields two 0.70 candidates → "?" line + choice chips; "chhota Surf" → 500 g at 0.93.
 
 ## (e) Cold vs warm
 
