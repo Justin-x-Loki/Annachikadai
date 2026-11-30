@@ -8,7 +8,25 @@ import { markOrderReady, pickupOrder } from '@/lib/db';
 import { useShopOrders } from '@/lib/realtime';
 import { useBillStore } from '@/owner/billStore';
 import { useSession } from '@/session';
-import { BigButton, colors, fontSize, MoneyText, radius, showToast, space } from '@/ui';
+import {
+  BigButton,
+  Card,
+  colors,
+  EmptyState,
+  FadeIn,
+  fontSize,
+  Gradient,
+  gradients,
+  Icon,
+  MoneyText,
+  Pill,
+  radius,
+  SectionTitle,
+  shadow,
+  showToast,
+  space,
+  type IconName,
+} from '@/ui';
 
 /** Short double beep. Web Audio only; silently does nothing elsewhere or when blocked. */
 function beep() {
@@ -119,10 +137,22 @@ export default function Orders() {
     }
   }
 
+  const pending = orders.filter((o) => o.status === 'placed').length;
+
   return (
     <ScrollView style={styles.root} contentContainerStyle={styles.content}>
-      <View style={styles.pickup}>
-        <Text style={styles.heading}>Customer at the counter?</Text>
+      <View style={[styles.pickup, shadow.glow]}>
+        <Gradient colors={gradients.saffron} />
+        <View style={[styles.blob, styles.blobA]} />
+        <View style={styles.pickupHead}>
+          <View style={styles.pickupIcon}>
+            <Icon name="bag" size={26} color="#FFFFFF" />
+          </View>
+          <View style={styles.flex}>
+            <Text style={styles.pickupTitle}>Customer at the counter?</Text>
+            <Text style={styles.pickupSub}>Enter their 4-digit code to load the order into a bill</Text>
+          </View>
+        </View>
         <View style={styles.pickupRow}>
           <TextInput
             testID="pickup-code"
@@ -133,108 +163,158 @@ export default function Orders() {
             keyboardType="number-pad"
             inputMode="numeric"
             maxLength={4}
-            placeholder="Order code"
-            placeholderTextColor={colors.textMuted}
+            placeholder="0000"
+            placeholderTextColor="#C9BBA6"
             style={styles.codeInput}
           />
           <BigButton
             testID="pickup-go"
             label="Pick up"
+            variant="success"
             onPress={() => void onPickup()}
             disabled={code.length !== 4 || picking}
+            style={styles.flex}
           />
         </View>
       </View>
 
-      <Text style={styles.heading}>Orders</Text>
+      <SectionTitle
+        title="Orders"
+        icon="inbox"
+        right={pending > 0 ? <Pill label={`${pending} NEW`} color="#FFFFFF" bg={colors.primary} /> : null}
+      />
       {loading ? <ActivityIndicator size="large" color={colors.primary} /> : null}
-      {!loading && orders.length === 0 ? <Text style={styles.empty}>No orders yet</Text> : null}
+      {!loading && orders.length === 0 ? (
+        <Card>
+          <EmptyState icon="inbox" title="No orders yet" hint="New pre-orders from customers will pop up here." />
+        </Card>
+      ) : null}
 
-      {orders.map((o) => {
+      {orders.map((o, i) => {
         const items = o.items ?? [];
         const done = o.status === 'completed';
+        const st = STATUS_STYLE[o.status] ?? STATUS_STYLE.completed!;
+        const isNew = highlight.has(o.id);
         return (
-          <View
-            key={o.id}
-            testID={`order-${o.order_code}`}
-            style={[styles.card, highlight.has(o.id) && styles.cardNew, done && styles.cardDone]}
-          >
-            <View style={styles.cardTop}>
-              <Text style={styles.code}>{o.order_code}</Text>
-              <View style={[styles.status, o.status === 'ready' && styles.statusReady]}>
-                <Text style={styles.statusText}>{STATUS_LABEL[o.status] ?? o.status.toUpperCase()}</Text>
+          <FadeIn key={o.id} delay={Math.min(i, 6) * 50}>
+            <View
+              testID={`order-${o.order_code}`}
+              style={[styles.card, shadow.md, isNew && styles.cardNew, done && styles.cardDone]}
+            >
+              <View style={[styles.stripe, { backgroundColor: st.fg }]} />
+              <View style={styles.cardTop}>
+                <Text style={styles.code}>{o.order_code}</Text>
+                <View style={styles.flex}>
+                  <Pill label={STATUS_LABEL[o.status] ?? o.status.toUpperCase()} color={st.fg} bg={st.bg} icon={st.icon} />
+                </View>
+                <View style={styles.age}>
+                  <Icon name="clock" size={16} color={colors.textMuted} />
+                  <Text style={styles.ageText}>{ageText(o.created_at, now)}</Text>
+                </View>
               </View>
-              <Text style={styles.age}>{ageText(o.created_at, now)}</Text>
+              <View style={styles.itemsBox}>
+                <Text style={styles.count}>
+                  {items.length} {items.length === 1 ? 'item' : 'items'}
+                </Text>
+                {items.map((it) => (
+                  <View key={it.id} style={styles.itemRow}>
+                    <View style={styles.qty}>
+                      <Text style={styles.qtyText}>{it.qty}</Text>
+                    </View>
+                    <Text style={styles.item}>{it.name}</Text>
+                  </View>
+                ))}
+              </View>
+              <View style={styles.cardBottom}>
+                <MoneyText paise={o.total_paise} total style={styles.total} />
+                {o.status === 'placed' ? (
+                  <BigButton
+                    testID={`ready-${o.order_code}`}
+                    label="Ready"
+                    icon="check"
+                    variant="success"
+                    onPress={() => void onReady(o)}
+                    disabled={busy === o.id}
+                  />
+                ) : null}
+              </View>
             </View>
-            <Text style={styles.count}>
-              {items.length} {items.length === 1 ? 'item' : 'items'}
-            </Text>
-            {items.map((i) => (
-              <Text key={i.id} style={styles.item}>
-                {i.qty} × {i.name}
-              </Text>
-            ))}
-            <View style={styles.cardBottom}>
-              <MoneyText paise={o.total_paise} total />
-              {o.status === 'placed' ? (
-                <BigButton
-                  testID={`ready-${o.order_code}`}
-                  label="Ready"
-                  onPress={() => void onReady(o)}
-                  disabled={busy === o.id}
-                />
-              ) : null}
-            </View>
-          </View>
+          </FadeIn>
         );
       })}
     </ScrollView>
   );
 }
 
+const STATUS_STYLE: Record<string, { fg: string; bg: string; icon: IconName }> = {
+  placed: { fg: colors.primary, bg: colors.primarySoft, icon: 'sparkle' },
+  ready: { fg: colors.leaf, bg: colors.leafSoft, icon: 'check' },
+  completed: { fg: colors.textMuted, bg: colors.surfaceAlt, icon: 'checkCircle' },
+  cancelled: { fg: colors.danger, bg: colors.dangerSoft, icon: 'x' },
+};
+
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: space.lg, gap: space.md },
-  heading: { fontSize: fontSize.large, fontWeight: '800', color: colors.text },
-  empty: { fontSize: fontSize.base, color: colors.textMuted },
-  pickup: { gap: space.sm, padding: space.md, backgroundColor: colors.surface, borderRadius: radius.md },
-  pickupRow: { flexDirection: 'row', gap: space.md, alignItems: 'center', flexWrap: 'wrap' },
+  content: { padding: space.md, gap: space.md, width: '100%', maxWidth: 900, alignSelf: 'center' },
+  flex: { flex: 1 },
+  pickup: { gap: space.md, padding: space.md, borderRadius: radius.lg + 4, overflow: 'hidden' },
+  blob: { position: 'absolute', borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.10)' },
+  blobA: { width: 220, height: 220, top: -100, right: -60 },
+  pickupHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm + 4 },
+  pickupIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: 'rgba(255,255,255,0.22)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pickupTitle: { fontSize: fontSize.base, fontWeight: '900', color: '#FFFFFF' },
+  pickupSub: { fontSize: 15, fontWeight: '600', color: 'rgba(255,255,255,0.9)' },
+  pickupRow: { flexDirection: 'row', gap: space.sm, alignItems: 'center', flexWrap: 'wrap' },
   codeInput: {
-    minHeight: 56,
-    minWidth: 180,
-    borderWidth: 3,
-    borderColor: colors.border,
+    minHeight: 60,
+    width: 160,
     borderRadius: radius.md,
     paddingHorizontal: space.md,
-    fontSize: fontSize.large,
-    fontWeight: '800',
-    letterSpacing: 6,
+    fontSize: fontSize.large + 4,
+    fontWeight: '900',
+    letterSpacing: 10,
+    textAlign: 'center',
     color: colors.text,
-    backgroundColor: colors.bg,
+    backgroundColor: '#FFFFFF',
   },
   card: {
-    gap: space.sm,
+    gap: space.sm + 2,
     padding: space.md,
-    borderWidth: 3,
+    paddingLeft: space.md + 6,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: radius.md,
-    backgroundColor: colors.bg,
+    overflow: 'hidden',
   },
-  cardNew: { backgroundColor: colors.warnBg, borderColor: colors.warn },
+  stripe: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 6 },
+  cardNew: { backgroundColor: colors.warnBg, borderColor: colors.turmeric, borderWidth: 2 },
   cardDone: { opacity: 0.6 },
   cardTop: { flexDirection: 'row', alignItems: 'center', gap: space.md, flexWrap: 'wrap' },
-  code: { fontSize: fontSize.total, fontWeight: '800', color: colors.text, letterSpacing: 4 },
-  status: {
-    paddingHorizontal: space.md,
-    paddingVertical: space.xs,
-    borderRadius: radius.md,
-    borderWidth: 2,
-    borderColor: colors.border,
+  code: { fontSize: fontSize.title + 4, fontWeight: '900', color: colors.text, letterSpacing: 4 },
+  age: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  ageText: { fontSize: 15, color: colors.textMuted, fontWeight: '700' },
+  itemsBox: { gap: 6, padding: space.sm + 4, borderRadius: radius.md, backgroundColor: colors.bg },
+  count: { fontSize: 15, fontWeight: '900', color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 1 },
+  itemRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  qty: {
+    minWidth: 34,
+    height: 30,
+    paddingHorizontal: 6,
+    borderRadius: 8,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  statusReady: { borderColor: colors.ok },
-  statusText: { fontSize: fontSize.small, fontWeight: '800', color: colors.text },
-  age: { fontSize: fontSize.small, color: colors.textMuted },
-  count: { fontSize: fontSize.base, fontWeight: '700', color: colors.text },
-  item: { fontSize: fontSize.base, color: colors.text },
+  qtyText: { fontSize: fontSize.small - 1, fontWeight: '900', color: colors.primaryDark },
+  item: { fontSize: fontSize.base - 2, color: colors.text, fontWeight: '600', flexShrink: 1 },
   cardBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md },
+  total: { fontSize: fontSize.title },
 });

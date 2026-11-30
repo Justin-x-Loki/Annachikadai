@@ -1,6 +1,8 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
-import { colors, fontSize, space, touch } from './theme';
+import { Icon } from './Icon';
+import { PressableScale } from './motion';
+import { colors, fontSize, radius, shadow, space, touch } from './theme';
 
 export interface ChoiceOption {
   id: string;
@@ -19,18 +21,16 @@ export function ChoiceChips({ options, selectedId, onSelect }: ChoiceChipsProps)
       {options.map((o) => {
         const sel = o.id === selectedId;
         return (
-          <Pressable
+          <PressableScale
             key={o.id}
             accessibilityRole="button"
             accessibilityState={{ selected: sel }}
             onPress={() => onSelect(o.id)}
-            style={[styles.chip, sel && styles.chipSel]}
+            style={[styles.chip, sel ? [styles.chipSel, shadow.glow] : shadow.sm]}
           >
-            <Text style={[styles.label, sel && styles.labelSel]}>
-              {sel ? '✓ ' : ''}
-              {o.label}
-            </Text>
-          </Pressable>
+            {sel ? <Icon name="check" size={20} color={colors.onPrimary} strokeWidth={3} /> : null}
+            <Text style={[styles.label, sel && styles.labelSel]}>{o.label}</Text>
+          </PressableScale>
         );
       })}
     </View>
@@ -41,14 +41,16 @@ const styles = StyleSheet.create({
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   chip: {
     minHeight: touch.min,
-    paddingHorizontal: space.md,
-    borderRadius: 28,
-    borderWidth: 3,
-    borderColor: colors.border,
-    backgroundColor: colors.bg,
-    justifyContent: 'center',
+    paddingHorizontal: space.md + 2,
+    borderRadius: radius.pill,
+    borderWidth: 2,
+    borderColor: colors.primary,
+    backgroundColor: colors.surface,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   chipSel: { backgroundColor: colors.primary, borderColor: colors.primary },
-  label: { fontSize: fontSize.base, fontWeight: '600', color: colors.text },
+  label: { fontSize: fontSize.base, fontWeight: '700', color: colors.primaryDark },
   labelSel: { color: colors.onPrimary },
 });

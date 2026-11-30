@@ -1,7 +1,9 @@
 // Huge hold-to-talk button (web). Pointer down -> record, up -> send WAV, cancel/leave -> discard.
 // Space-bar hold on desktop. States: idle -> listening (meter) -> thinking (busy) -> done | error.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Animated, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+
+import { colors, Gradient, gradients, Icon, PressableScale, radius, shadow, useLoop, type IconName } from '@/ui';
 
 // No extension on purpose: Metro must pick recorder.web.ts on web. `./recorder.ts` would load the native stub.
 import { createRecorder, RecorderException, type WarmRecorder } from './recorder';
@@ -23,12 +25,20 @@ const ERROR_TEXT: Record<RecorderError | 'too_short' | 'failed', string> = {
   failed: 'Something went wrong — try again',
 };
 
-const COLORS: Record<TalkState, string> = {
-  idle: '#14532D',
-  listening: '#B91C1C',
-  thinking: '#92400E',
-  done: '#14532D',
-  error: '#7F1D1D',
+const FILLS: Record<TalkState, readonly string[]> = {
+  idle: gradients.saffron,
+  listening: ['#F03E3E', '#C92A2A'],
+  thinking: ['#E67700', '#B35C00'],
+  done: gradients.leaf,
+  error: ['#A61E1E', '#7F1D1D'],
+};
+
+const STATE_ICON: Record<TalkState, IconName> = {
+  idle: 'mic',
+  listening: 'mic',
+  thinking: 'sparkle',
+  done: 'check',
+  error: 'alert',
 };
 
 function isTypingTarget(t: EventTarget | null): boolean {
@@ -46,7 +56,9 @@ export function TalkButton({
   spaceBarHold = true,
   label = 'Hold to talk',
   prewarm = false,
+  compact = false,
 }: TalkButtonProps) {
+  const { width } = useWindowDimensions();
   const [state, setState] = useState<TalkState>('idle');
   const [level, setLevel] = useState(0);
   const [errorKey, setErrorKey] = useState<keyof typeof ERROR_TEXT | null>(null);
@@ -245,6 +257,11 @@ export function TalkButton({
     void onText(v);
   };
 
+  const listening = shown === 'listening';
+  const pulse = useLoop(listening, 1100);
+  const spin = useLoop(shown === 'thinking', 1400);
+  const canSend = !busy && !!typed.trim();
+
   return (
     <View style={styles.wrap}>
       <View
@@ -266,36 +283,92 @@ export function TalkButton({
           onPointerUp={release}
           onPointerCancel={abort}
           onPointerLeave={abort}
-          style={[styles.button, { backgroundColor: disabled ? '#475569' : COLORS[shown] }]}
+          style={[
+            styles.button,
+            compact && styles.buttonCompact,
+            disabled ? styles.buttonOff : listening ? styles.buttonLive : shadow.glow,
+            listening && { transform: [{ scale: 0.98 }] },
+          ]}
         >
-          <View style={[styles.meter, { width: `${Math.round(level * 100)}%` }]} />
+          {disabled ? null : <Gradient colors={FILLS[shown]} />}
+          {/* Soft decorative circles for depth. */}
+          <View style={[styles.blob, styles.blobA]} />
+          <View style={[styles.blob, styles.blobB]} />
+
+          <View style={[styles.micWrap, compact && styles.micCompact]}>
+            {[0, 0.5].map((offset) => (
+              <Animated.View
+                key={offset}
+                style={[
+                  styles.ring,
+                  {
+                    opacity: pulse.interpolate({
+                      inputRange: [0, offset, Math.min(1, offset + 0.5), 1],
+                      outputRange: offset === 0 ? [0.55, 0.55, 0, 0] : [0, 0.55, 0, 0],
+                      extrapolate: 'clamp',
+                    }),
+                    transform: [
+                      {
+                        scale: pulse.interpolate({
+                          inputRange: [0, offset, Math.min(1, offset + 0.5), 1],
+                          outputRange: offset === 0 ? [1, 1, 1.9, 1.9] : [1, 1, 1.9, 1.9],
+                          extrapolate: 'clamp',
+                        }),
+                      },
+                    ],
+                  },
+                ]}
+              />
+            ))}
+            <Animated.View
+              style={[
+                styles.mic,
+                { transform: [{ scale: 1 + level * 0.35 }] },
+                shown === 'thinking' && {
+                  transform: [{ rotate: spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) }],
+                },
+              ]}
+            >
+              <Icon name={STATE_ICON[shown]} size={38} color={disabled ? '#8C7B66' : '#FFFFFF'} strokeWidth={2.5} />
+            </Animated.View>
+          </View>
           <Text style={styles.text} selectable={false}>
             {text}
           </Text>
+          <View style={styles.meterTrack}>
+            <View style={[styles.meter, { width: `${Math.round(level * 100)}%` }]} />
+          </View>
         </Pressable>
       </View>
       {note && shown !== 'error' ? <Text style={styles.note}>{note}</Text> : null}
-      {spaceBarHold && Platform.OS === 'web' ? <Text style={styles.hint}>or hold the space bar</Text> : null}
+      {spaceBarHold && Platform.OS === 'web' && width >= 700 ? (
+        <Text style={styles.hint}>
+          or hold <Text style={styles.kbd}> Space </Text>
+        </Text>
+      ) : null}
       {onText ? (
-        <View style={styles.typedRow}>
+        <View style={[styles.typedRow, shadow.sm]}>
           <TextInput
             value={typed}
             onChangeText={setTyped}
             onSubmitEditing={submitTyped}
-            placeholder="Or type here"
-            placeholderTextColor="#64748B"
+            placeholder="Or type here…"
+            placeholderTextColor={colors.textMuted}
             style={styles.input}
             returnKeyType="send"
             editable={!busy}
           />
-          <Pressable
+          <PressableScale
             accessibilityRole="button"
+            accessibilityLabel="Send"
             onPress={submitTyped}
-            disabled={busy || !typed.trim()}
-            style={[styles.send, (busy || !typed.trim()) && styles.sendOff]}
+            disabled={!canSend}
+            to={0.9}
+            style={[styles.send, !canSend && styles.sendOff]}
           >
+            <Icon name="send" size={22} color="#FFFFFF" strokeWidth={2.5} />
             <Text style={styles.sendText}>Send</Text>
-          </Pressable>
+          </PressableScale>
         </View>
       ) : null}
     </View>
@@ -313,31 +386,88 @@ const styles = StyleSheet.create({
   button: {
     minHeight: 140,
     width: '100%',
-    borderRadius: 24,
+    borderRadius: radius.lg + 4,
     paddingHorizontal: 20,
+    paddingVertical: 18,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 18,
     overflow: 'hidden',
+  },
+  buttonCompact: { minHeight: 96, paddingVertical: 10 },
+  micCompact: { transform: [{ scale: 0.8 }] },
+  buttonOff: { backgroundColor: '#E9DFD0' },
+  buttonLive: { boxShadow: '0px 8px 28px rgba(201, 42, 42, 0.45)' },
+  blob: { position: 'absolute', borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.10)' },
+  blobA: { width: 180, height: 180, top: -70, right: -40 },
+  blobB: { width: 120, height: 120, bottom: -60, left: -30 },
+  micWrap: { width: 76, height: 76, alignItems: 'center', justifyContent: 'center' },
+  ring: {
+    position: 'absolute',
+    width: 76,
+    height: 76,
+    borderRadius: 38,
     borderWidth: 3,
     borderColor: '#FFFFFF',
   },
-  meter: { position: 'absolute', left: 0, bottom: 0, height: 10, backgroundColor: '#FDE047' },
-  text: { color: '#FFFFFF', fontSize: 26, fontWeight: '800', textAlign: 'center' },
-  note: { fontSize: 18, color: '#92400E', textAlign: 'center' },
-  hint: { fontSize: 16, color: '#475569', textAlign: 'center' },
-  typedRow: { flexDirection: 'row', gap: 8 },
+  mic: {
+    width: 76,
+    height: 76,
+    borderRadius: 38,
+    backgroundColor: 'rgba(255,255,255,0.22)',
+    borderWidth: 2,
+    borderColor: 'rgba(255,255,255,0.5)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  meterTrack: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 8,
+    backgroundColor: 'rgba(0,0,0,0.12)',
+  },
+  meter: { height: 8, backgroundColor: '#FFD43B', borderTopRightRadius: 4, borderBottomRightRadius: 4 },
+  text: { color: '#FFFFFF', fontSize: 26, fontWeight: '900', textAlign: 'center', flexShrink: 1 },
+  note: { fontSize: 18, color: colors.warn, textAlign: 'center', fontWeight: '700' },
+  hint: { fontSize: 16, color: colors.textMuted, textAlign: 'center' },
+  kbd: {
+    fontWeight: '800',
+    color: colors.text,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 6,
+  },
+  typedRow: {
+    flexDirection: 'row',
+    gap: 6,
+    padding: 6,
+    borderRadius: radius.md + 2,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
   input: {
     flex: 1,
+    minWidth: 0,
     minHeight: 52,
-    borderWidth: 2,
-    borderColor: '#334155',
-    borderRadius: 12,
     paddingHorizontal: 14,
     fontSize: 22,
-    color: '#0F172A',
-    backgroundColor: '#FFFFFF',
+    color: colors.text,
+    backgroundColor: 'transparent',
   },
-  send: { minHeight: 52, paddingHorizontal: 22, borderRadius: 12, backgroundColor: '#1D4ED8', justifyContent: 'center' },
-  sendOff: { backgroundColor: '#94A3B8' },
-  sendText: { color: '#FFFFFF', fontSize: 22, fontWeight: '700' },
+  send: {
+    minHeight: 52,
+    paddingHorizontal: 14,
+    borderRadius: radius.md - 2,
+    backgroundColor: colors.leaf,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  sendOff: { backgroundColor: '#C9BBA6' },
+  sendText: { color: '#FFFFFF', fontSize: 20, fontWeight: '800' },
 });

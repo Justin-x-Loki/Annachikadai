@@ -1,10 +1,10 @@
 import { Stack } from 'expo-router';
 import { useEffect } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { useSession } from '@/session';
-import { BigButton, colors, fontSize, space, ToastProvider } from '@/ui';
+import { BigButton, colors, EmptyState, space, ToastProvider } from '@/ui';
 
 function FullScreenMessage({ children }: { children: React.ReactNode }) {
   return <View style={styles.center}>{children}</View>;
@@ -25,15 +25,15 @@ export default function RootLayout() {
   if (status === 'loading') {
     body = (
       <FullScreenMessage>
+        <EmptyState icon="store" title="Opening the shop…" />
         <ActivityIndicator size="large" color={colors.primary} />
-        <Text style={styles.msg}>Loading…</Text>
       </FullScreenMessage>
     );
   } else if (status === 'error') {
     body = (
       <FullScreenMessage>
-        <Text style={styles.msg}>Something went wrong: {error ?? 'unknown problem'}</Text>
-        <BigButton label="Back to start" onPress={() => void signOut()} />
+        <EmptyState icon="alert" title="Something went wrong" hint={error ?? 'unknown problem'} />
+        <BigButton label="Back to start" icon="arrowLeft" onPress={() => void signOut()} />
       </FullScreenMessage>
     );
   } else {
@@ -73,5 +73,4 @@ const styles = StyleSheet.create({
     padding: space.lg,
     backgroundColor: colors.bg,
   },
-  msg: { fontSize: fontSize.base, color: colors.text, textAlign: 'center' },
 });

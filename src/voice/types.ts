@@ -17,6 +17,8 @@ export interface TalkButtonProps {
   label?: string;
   /** Web: open the mic ahead of the first hold when permission is already granted. */
   prewarm?: boolean;
+  /** Shorter button for docks where vertical space is tight. */
+  compact?: boolean;
 }
 
 export interface Recorder {

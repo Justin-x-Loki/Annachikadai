@@ -1,7 +1,12 @@
 export * from './theme';
 export { BigButton, type BigButtonProps } from './BigButton';
 export { BillBadge, type BillBadgeProps } from './BillBadge';
+export { Card, EmptyState, IconButton, Pill, SectionTitle } from './Card';
 export { LineItemRow, type LineItemRowProps } from './LineItemRow';
 export { ChoiceChips, type ChoiceChipsProps, type ChoiceOption } from './ChoiceChips';
+export { Gradient } from './Gradient';
+export { HeaderBackground, HeaderTitle } from './HeaderTitle';
+export { Icon, type IconName } from './Icon';
 export { MoneyText, type MoneyTextProps } from './MoneyText';
+export { FadeIn, PressableScale, useLoop, usePop } from './motion';
 export { ToastProvider, showToast, useToast } from './Toast';

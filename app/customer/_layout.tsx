@@ -2,7 +2,7 @@ import { Stack } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
 import { useSession } from '@/session';
-import { BigButton, fontSize, space } from '@/ui';
+import { colors, HeaderBackground, HeaderTitle, IconButton, space } from '@/ui';
 
 export default function CustomerLayout() {
   const signOut = useSession((s) => s.signOut);
@@ -10,15 +10,22 @@ export default function CustomerLayout() {
   return (
     <Stack
       screenOptions={{
-        headerTitleStyle: { fontSize: fontSize.large, fontWeight: '800' },
+        headerBackground: HeaderBackground,
+        headerTintColor: '#FFFFFF',
+        headerTitleStyle: styles.title,
+        headerShadowVisible: false,
+        contentStyle: { backgroundColor: colors.bg },
         headerRight: () => (
           <View style={styles.right}>
-            <BigButton label="Sign out" variant="secondary" onPress={() => void signOut()} style={styles.signOut} />
+            <IconButton icon="logout" label="Sign out" onPress={() => void signOut()} />
           </View>
         ),
       }}
     >
-      <Stack.Screen name="index" options={{ title: 'Choose a shop' }} />
+      <Stack.Screen
+        name="index"
+        options={{ title: 'Choose a shop', headerTitle: () => <HeaderTitle title="Annachikadai" caption="Shops near you" icon="mapPin" /> }}
+      />
       <Stack.Screen name="shop/[shopId]" options={{ title: 'Shop' }} />
       <Stack.Screen name="order/[orderId]" options={{ title: 'Your order' }} />
     </Stack>
@@ -27,5 +34,5 @@ export default function CustomerLayout() {
 
 const styles = StyleSheet.create({
   right: { paddingRight: space.md },
-  signOut: { minHeight: 44, paddingVertical: space.xs },
+  title: { fontSize: 24, fontWeight: '900', color: '#FFFFFF' },
 });

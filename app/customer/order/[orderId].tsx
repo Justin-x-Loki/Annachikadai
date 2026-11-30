@@ -6,7 +6,22 @@ import type { CustomerOrder, CustomerOrderItem, OrderStatus } from '@shared/cont
 
 import { supabase } from '@/lib/supabase';
 import { useOrderChannel } from '@/lib/realtime';
-import { colors, fontSize, LineItemRow, MoneyText, radius, space } from '@/ui';
+import {
+  Card,
+  colors,
+  EmptyState,
+  FadeIn,
+  fontSize,
+  Gradient,
+  gradients,
+  Icon,
+  LineItemRow,
+  MoneyText,
+  radius,
+  SectionTitle,
+  shadow,
+  space,
+} from '@/ui';
 import { createTts } from '@/voice/tts';
 
 const STEPS: { key: OrderStatus; label: string }[] = [
@@ -92,96 +107,217 @@ export default function OrderScreen() {
   if (!order) {
     return (
       <View style={styles.center}>
-        <Text style={styles.error}>{error ?? 'Order not found.'}</Text>
+        <EmptyState icon="alert" title={error ?? 'Order not found.'} />
       </View>
     );
   }
 
   const cancelled = order.status === 'cancelled';
   const idx = stepIndex(order.status);
+  const ready = order.status === 'ready';
 
   return (
-    <ScrollView contentContainerStyle={styles.root}>
-      <Text style={styles.label}>Your order code</Text>
-      <Text style={styles.code} testID="order-code" accessibilityLabel={`Order code ${order.order_code.split('').join(' ')}`}>
-        {order.order_code}
-      </Text>
-      <Text style={styles.hint}>Show this code at the shop counter.</Text>
+    <ScrollView style={styles.screen} contentContainerStyle={styles.root}>
+      <FadeIn>
+        <View style={[styles.ticket, shadow.lg]}>
+          <Gradient colors={ready ? gradients.leaf : gradients.saffron} />
+          <View style={[styles.blob, styles.blobA]} />
+          <View style={[styles.blob, styles.blobB]} />
+          <Text style={styles.ticketLabel}>YOUR ORDER CODE</Text>
+          <Text
+            style={styles.code}
+            testID="order-code"
+            accessibilityLabel={`Order code ${order.order_code.split('').join(' ')}`}
+          >
+            {order.order_code}
+          </Text>
+          <View style={styles.ticketHint}>
+            <Icon name="store" size={18} color="#FFFFFF" />
+            <Text style={styles.ticketHintText}>Show this code at the shop counter</Text>
+          </View>
+          {/* Ticket notches */}
+          <View style={[styles.notch, styles.notchL]} />
+          <View style={[styles.notch, styles.notchR]} />
+        </View>
+      </FadeIn>
 
       {cancelled ? (
-        <Text style={styles.error} testID="order-cancelled">
-          This order was cancelled.
-        </Text>
-      ) : (
-        <View style={styles.timeline} testID="order-timeline">
-          {STEPS.map((s, i) => {
-            const done = i <= idx;
-            return (
-              <View key={s.key} style={styles.step}>
-                <View style={[styles.dot, done && styles.dotDone]}>
-                  <Text style={[styles.dotText, done && styles.dotTextDone]}>{done ? '✓' : String(i + 1)}</Text>
-                </View>
-                <Text style={[styles.stepLabel, i === idx && styles.stepCurrent]}>{s.label}</Text>
-              </View>
-            );
-          })}
+        <View style={styles.cancelled} testID="order-cancelled">
+          <Icon name="x" size={24} color={colors.danger} strokeWidth={3} />
+          <Text style={styles.error}>This order was cancelled.</Text>
         </View>
+      ) : (
+        <Card>
+          <View style={styles.timeline} testID="order-timeline">
+            {STEPS.map((s, i) => {
+              const done = i <= idx;
+              const current = i === idx;
+              return (
+                <View key={s.key} style={styles.step}>
+                  {i > 0 ? <View style={[styles.connector, i <= idx && styles.connectorDone]} /> : null}
+                  <View style={[styles.dot, done && styles.dotDone, current && shadow.glow]}>
+                    {done ? (
+                      <Icon name="check" size={24} color={colors.onPrimary} strokeWidth={3.5} />
+                    ) : (
+                      <Text style={styles.dotText}>{String(i + 1)}</Text>
+                    )}
+                  </View>
+                  <Text style={[styles.stepLabel, current && styles.stepCurrent]}>{s.label}</Text>
+                </View>
+              );
+            })}
+          </View>
+        </Card>
       )}
-      {order.status === 'ready' ? <Text style={styles.ready}>Your order is ready. Please collect it.</Text> : null}
+      {ready ? (
+        <FadeIn>
+          <View style={styles.readyBox}>
+            <View style={styles.readyIcon}>
+              <Icon name="bag" size={28} color="#FFFFFF" />
+            </View>
+            <Text style={styles.ready}>Your order is ready. Please collect it.</Text>
+          </View>
+        </FadeIn>
+      ) : null}
 
-      <View style={styles.items}>
-        {items.map((it) => (
-          <LineItemRow
-            key={it.id}
-            name={it.name}
-            qty={it.qty}
-            unit={it.unit}
-            ratePaise={it.rate_paise}
-            amountPaise={it.amount_paise}
-          />
-        ))}
+      <Card>
+        <SectionTitle title="Items" icon="receipt" right={<Text style={styles.count}>{items.length}</Text>} />
+        <View style={styles.items}>
+          {items.map((it) => (
+            <LineItemRow
+              key={it.id}
+              name={it.name}
+              qty={it.qty}
+              unit={it.unit}
+              ratePaise={it.rate_paise}
+              amountPaise={it.amount_paise}
+            />
+          ))}
+        </View>
+        <View style={styles.totalRow}>
+          <Text style={styles.totalLabel}>Total</Text>
+          <MoneyText paise={order.total_paise} total />
+        </View>
+      </Card>
+      <View style={styles.payNote}>
+        <Icon name="cash" size={22} color={colors.leaf} />
+        <Text style={styles.payNoteText}>Pay at the shop when you pick up.</Text>
       </View>
-      <View style={styles.totalRow}>
-        <Text style={styles.label}>Total</Text>
-        <MoneyText paise={order.total_paise} total />
-      </View>
-      <Text style={styles.hint}>Pay at the shop when you pick up.</Text>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { padding: space.lg, gap: space.md, backgroundColor: colors.bg, flexGrow: 1 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.lg },
-  label: { fontSize: fontSize.base, fontWeight: '800', color: colors.text },
-  code: {
-    fontSize: 120,
-    lineHeight: 130,
-    fontWeight: '900',
-    letterSpacing: 8,
-    textAlign: 'center',
-    color: colors.primary,
+  screen: { flex: 1, backgroundColor: colors.bg },
+  root: { padding: space.lg, gap: space.md, flexGrow: 1, width: '100%', maxWidth: 720, alignSelf: 'center' },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.lg, backgroundColor: colors.bg },
+  ticket: {
+    borderRadius: radius.lg + 4,
+    paddingVertical: space.lg,
+    paddingHorizontal: space.md,
+    alignItems: 'center',
+    overflow: 'hidden',
   },
-  hint: { fontSize: fontSize.small, color: colors.textMuted, textAlign: 'center' },
-  error: { fontSize: fontSize.base, color: colors.danger, fontWeight: '700' },
-  ready: { fontSize: fontSize.large, fontWeight: '800', color: colors.ok, textAlign: 'center' },
-  timeline: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: space.md },
+  blob: { position: 'absolute', borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.10)' },
+  blobA: { width: 220, height: 220, top: -90, right: -60 },
+  blobB: { width: 150, height: 150, bottom: -70, left: -40 },
+  ticketLabel: { color: 'rgba(255,255,255,0.9)', fontSize: 15, fontWeight: '900', letterSpacing: 3 },
+  code: {
+    fontSize: 112,
+    lineHeight: 124,
+    fontWeight: '900',
+    letterSpacing: 10,
+    textAlign: 'center',
+    color: '#FFFFFF',
+  },
+  ticketHint: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  ticketHintText: { color: '#FFFFFF', fontSize: fontSize.small - 2, fontWeight: '700' },
+  notch: {
+    position: 'absolute',
+    top: '50%',
+    width: 28,
+    height: 28,
+    marginTop: -14,
+    borderRadius: 14,
+    backgroundColor: colors.bg,
+  },
+  notchL: { left: -14 },
+  notchR: { right: -14 },
+  error: { fontSize: fontSize.base, color: colors.danger, fontWeight: '800' },
+  cancelled: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    padding: space.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.dangerSoft,
+  },
+  readyBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    padding: space.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.leafSoft,
+    borderWidth: 2,
+    borderColor: colors.leaf,
+  },
+  readyIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: colors.leaf,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ready: { fontSize: fontSize.base, fontWeight: '900', color: colors.leaf, flex: 1 },
+  timeline: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: space.sm },
   step: { alignItems: 'center', gap: space.xs, flex: 1 },
+  connector: {
+    position: 'absolute',
+    top: 24,
+    right: '50%',
+    width: '100%',
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: colors.border,
+  },
+  connectorDone: { backgroundColor: colors.primary },
   dot: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 52,
+    height: 52,
+    borderRadius: 26,
     borderWidth: 3,
     borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.bg,
+    backgroundColor: colors.surface,
+    zIndex: 1,
   },
-  dotDone: { backgroundColor: colors.primary },
-  dotText: { fontSize: fontSize.base, fontWeight: '800', color: colors.text },
-  dotTextDone: { color: colors.onPrimary },
-  stepLabel: { fontSize: fontSize.small, color: colors.textMuted, fontWeight: '600' },
-  stepCurrent: { color: colors.text, fontWeight: '800' },
-  items: { gap: space.sm, borderRadius: radius.md },
-  totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  dotDone: { backgroundColor: colors.primary, borderColor: colors.primary },
+  dotText: { fontSize: fontSize.base, fontWeight: '900', color: colors.textMuted },
+  stepLabel: { fontSize: fontSize.small, color: colors.textMuted, fontWeight: '700' },
+  stepCurrent: { color: colors.text, fontWeight: '900' },
+  count: { fontSize: fontSize.small - 2, fontWeight: '800', color: colors.textMuted },
+  items: { gap: space.sm },
+  totalRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingTop: space.sm,
+    marginTop: space.xs,
+    borderTopWidth: 2,
+    borderTopColor: colors.border,
+    borderStyle: 'dashed',
+  },
+  totalLabel: { fontSize: fontSize.large, fontWeight: '800', color: colors.text },
+  payNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    padding: space.sm + 4,
+    borderRadius: radius.md,
+    backgroundColor: colors.leafSoft,
+  },
+  payNoteText: { fontSize: fontSize.small, color: colors.leaf, fontWeight: '700', flexShrink: 1 },
 });

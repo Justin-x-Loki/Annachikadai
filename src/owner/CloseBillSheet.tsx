@@ -12,11 +12,14 @@ import QRCode from 'react-native-qrcode-svg';
 import { markBillPaid } from '@/lib/db';
 import {
   BigButton,
+  FadeIn,
+  Icon,
   LineItemRow,
   MoneyText,
   colors,
   fontSize,
   radius,
+  shadow,
   showToast,
   space,
 } from '@/ui';
@@ -162,41 +165,59 @@ function SheetBody({ bill, shop, close, onClosed, onPaid, onDismiss }: CloseBill
   return (
     <View style={styles.backdrop}>
       <View style={styles.sheet} testID="close-bill-sheet">
+        <View style={styles.grabber} />
         <ScrollView contentContainerStyle={styles.content}>
           {result ? (
             <>
-              <Text style={styles.shopName}>{shop.name}</Text>
-              <Text style={styles.sub}>
-                Bill {result.bill_no} · {new Date(result.created_at).toLocaleString()}
-              </Text>
-              <View style={styles.lines}>
-                {result.lines.map((l, i) => (
-                  <LineItemRow
-                    key={`${l.shop_product_id}-${i}`}
-                    name={l.name}
-                    qty={l.qty}
-                    unit={l.unit}
-                    ratePaise={l.rate_paise}
-                    amountPaise={l.amount_paise}
-                  />
-                ))}
-              </View>
-              <View style={styles.totalRow}>
-                <Text style={styles.totalLabel}>Total</Text>
-                <MoneyText paise={result.total_paise} total />
+              <FadeIn>
+                <View style={styles.successRow}>
+                  <View style={styles.successIcon}>
+                    <Icon name="check" size={28} color="#FFFFFF" strokeWidth={3.5} />
+                  </View>
+                  <Text style={styles.successText}>Bill closed</Text>
+                </View>
+              </FadeIn>
+              <View style={[styles.receipt, shadow.md]}>
+                <Text style={styles.shopName}>{shop.name}</Text>
+                <Text style={styles.subCenter}>
+                  Bill {result.bill_no} · {new Date(result.created_at).toLocaleString()}
+                </Text>
+                <View style={styles.dash} />
+                <View style={styles.lines}>
+                  {result.lines.map((l, i) => (
+                    <LineItemRow
+                      key={`${l.shop_product_id}-${i}`}
+                      name={l.name}
+                      qty={l.qty}
+                      unit={l.unit}
+                      ratePaise={l.rate_paise}
+                      amountPaise={l.amount_paise}
+                    />
+                  ))}
+                </View>
+                <View style={styles.dash} />
+                <View style={styles.totalRow}>
+                  <Text style={styles.totalLabel}>Total</Text>
+                  <MoneyText paise={result.total_paise} total />
+                </View>
               </View>
               {upiUri ? (
-                <View
-                  style={styles.qr}
-                  accessibilityLabel={`UPI QR for ${formatINR(result.total_paise)}`}
-                >
-                  <QRCode value={upiUri} size={220} />
-                  <Text style={styles.sub}>Scan to pay {shop.upi_vpa}</Text>
+                <View style={[styles.qr, shadow.md]} accessibilityLabel={`UPI QR for ${formatINR(result.total_paise)}`}>
+                  <View style={styles.qrHead}>
+                    <Icon name="qr" size={22} color={colors.primary} />
+                    <Text style={styles.qrTitle}>Scan to pay</Text>
+                  </View>
+                  <View style={styles.qrFrame}>
+                    <QRCode value={upiUri} size={220} color={colors.text} />
+                  </View>
+                  <Text style={styles.sub}>{shop.upi_vpa}</Text>
                 </View>
               ) : null}
+              <Text style={styles.payPrompt}>How did they pay?</Text>
               <View style={styles.payRow}>
                 <BigButton
                   label="UPI"
+                  icon="qr"
                   testID="pay-upi"
                   onPress={() => doPay('upi')}
                   disabled={!!paying}
@@ -204,6 +225,8 @@ function SheetBody({ bill, shop, close, onClosed, onPaid, onDismiss }: CloseBill
                 />
                 <BigButton
                   label="Cash"
+                  icon="cash"
+                  variant="success"
                   testID="pay-cash"
                   onPress={() => doPay('cash')}
                   disabled={!!paying}
@@ -211,6 +234,7 @@ function SheetBody({ bill, shop, close, onClosed, onPaid, onDismiss }: CloseBill
                 />
                 <BigButton
                   label="Credit"
+                  icon="book"
                   testID="pay-credit"
                   onPress={() => doPay('credit')}
                   disabled={!!paying}
@@ -218,16 +242,16 @@ function SheetBody({ bill, shop, close, onClosed, onPaid, onDismiss }: CloseBill
                   style={styles.flex}
                 />
               </View>
-              <BigButton
-                label="Share receipt"
-                testID="share-receipt"
-                onPress={share}
-                variant="secondary"
-              />
+              <BigButton label="Share receipt" icon="share" testID="share-receipt" onPress={share} variant="secondary" />
             </>
           ) : (
             <>
-              <Text style={styles.title}>Bill {bill.bill_no}</Text>
+              <View style={styles.reviewHead}>
+                <View style={styles.reviewIcon}>
+                  <Icon name="receipt" size={26} color={colors.primary} />
+                </View>
+                <Text style={styles.title}>Bill {bill.bill_no}</Text>
+              </View>
               <View style={styles.lines}>
                 {bill.lines.map((l) => (
                   <LineItemRow
@@ -245,33 +269,25 @@ function SheetBody({ bill, shop, close, onClosed, onPaid, onDismiss }: CloseBill
                 <MoneyText paise={previewTotal} total />
               </View>
               {error ? (
-                <Text accessibilityRole="alert" style={styles.error}>
-                  {error}
-                </Text>
+                <View style={styles.errorBox}>
+                  <Icon name="alert" size={20} color={colors.danger} />
+                  <Text accessibilityRole="alert" style={styles.error}>
+                    {error}
+                  </Text>
+                </View>
               ) : null}
               <BigButton
                 label={closing ? 'Closing...' : error ? 'Retry close bill' : 'Close bill'}
+                icon="checkCircle"
+                variant="success"
                 testID="close-bill"
                 onPress={doClose}
                 disabled={closing}
               />
-              <BigButton
-                label="Back"
-                testID="close-bill-back"
-                onPress={onDismiss}
-                variant="secondary"
-                disabled={closing}
-              />
+              <BigButton label="Back" testID="close-bill-back" onPress={onDismiss} variant="ghost" disabled={closing} />
             </>
           )}
-          {result ? (
-            <BigButton
-              label="Done"
-              testID="close-bill-done"
-              onPress={onDismiss}
-              variant="secondary"
-            />
-          ) : null}
+          {result ? <BigButton label="Done" testID="close-bill-done" onPress={onDismiss} variant="ghost" /> : null}
         </ScrollView>
       </View>
     </View>
@@ -281,7 +297,7 @@ function SheetBody({ bill, shop, close, onClosed, onPaid, onDismiss }: CloseBill
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: 'rgba(43,29,14,0.55)',
     justifyContent: 'flex-end',
     alignItems: 'center',
   },
@@ -290,18 +306,68 @@ const styles = StyleSheet.create({
     maxWidth: 640,
     maxHeight: '92%',
     backgroundColor: colors.bg,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
+    borderTopLeftRadius: radius.lg + 8,
+    borderTopRightRadius: radius.lg + 8,
   },
+  grabber: { alignSelf: 'center', width: 56, height: 6, borderRadius: 3, backgroundColor: colors.border, marginTop: space.sm },
   content: { padding: space.lg, gap: space.md },
-  title: { fontSize: fontSize.title, fontWeight: '800', color: colors.text },
-  shopName: { fontSize: fontSize.title, fontWeight: '800', color: colors.text },
-  sub: { fontSize: fontSize.small, color: colors.textMuted },
+  reviewHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm + 4 },
+  reviewIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  title: { fontSize: fontSize.title, fontWeight: '900', color: colors.text },
+  successRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm + 4 },
+  successIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: colors.leaf,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  successText: { fontSize: fontSize.large, fontWeight: '900', color: colors.leaf },
+  receipt: {
+    gap: space.sm,
+    padding: space.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  shopName: { fontSize: fontSize.large + 2, fontWeight: '900', color: colors.text, textAlign: 'center' },
+  sub: { fontSize: fontSize.small - 2, color: colors.textMuted, fontWeight: '600' },
+  subCenter: { fontSize: fontSize.small - 2, color: colors.textMuted, textAlign: 'center' },
+  dash: { borderTopWidth: 2, borderTopColor: colors.border, borderStyle: 'dashed', marginVertical: space.xs },
   lines: { gap: space.sm },
   totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  totalLabel: { fontSize: fontSize.large, fontWeight: '700', color: colors.text },
-  qr: { alignItems: 'center', gap: space.sm, padding: space.md, backgroundColor: '#FFFFFF' },
-  payRow: { flexDirection: 'row', gap: space.sm },
-  flex: { flex: 1 },
-  error: { fontSize: fontSize.base, color: colors.danger, fontWeight: '600' },
+  totalLabel: { fontSize: fontSize.large, fontWeight: '800', color: colors.text },
+  qr: {
+    alignItems: 'center',
+    gap: space.sm,
+    padding: space.md,
+    borderRadius: radius.lg,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 2,
+    borderColor: colors.primarySoft,
+  },
+  qrHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  qrTitle: { fontSize: fontSize.base, fontWeight: '900', color: colors.text },
+  qrFrame: { padding: space.sm + 4, borderRadius: radius.md, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: colors.border },
+  payPrompt: { fontSize: fontSize.small, fontWeight: '900', color: colors.textMuted, textAlign: 'center' },
+  payRow: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
+  flex: { flex: 1, minWidth: 140 },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    padding: space.sm + 4,
+    borderRadius: radius.md,
+    backgroundColor: colors.dangerSoft,
+  },
+  error: { fontSize: fontSize.base - 2, color: colors.danger, fontWeight: '700', flexShrink: 1 },
 });

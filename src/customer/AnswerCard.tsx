@@ -5,7 +5,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import type { StockBand, Uuid } from '@shared/contracts/types.ts';
 import type { StockAnswer } from '@shared/contracts/voice.ts';
 
-import { BigButton, colors, fontSize, MoneyText, radius, space } from '@/ui';
+import { BigButton, Card, colors, FadeIn, fontSize, Icon, MoneyText, radius, space, type IconName } from '@/ui';
 
 export const BAND_TEXT: Record<StockBand, string> = {
   in_stock: 'In stock',
@@ -13,18 +13,21 @@ export const BAND_TEXT: Record<StockBand, string> = {
   out_of_stock: 'Out of stock',
 };
 
-const BAND_ICON: Record<StockBand, string> = { in_stock: '✓', few_left: '!', out_of_stock: '✕' };
-const BAND_COLOR: Record<StockBand, string> = {
-  in_stock: colors.ok,
-  few_left: colors.warn,
-  out_of_stock: colors.danger,
+const BAND_ICON: Record<StockBand, IconName> = { in_stock: 'check', few_left: 'alert', out_of_stock: 'x' };
+const BAND_STYLE: Record<StockBand, { fg: string; bg: string }> = {
+  in_stock: { fg: colors.ok, bg: colors.leafSoft },
+  few_left: { fg: colors.warn, bg: colors.warnBg },
+  out_of_stock: { fg: colors.danger, bg: colors.dangerSoft },
 };
 
+/** Stock band as an icon + text pill (never colour alone). */
 export function BandLabel({ band }: { band: StockBand }) {
+  const st = BAND_STYLE[band];
   return (
-    <Text style={[styles.band, { color: BAND_COLOR[band] }]}>
-      {BAND_ICON[band]} {BAND_TEXT[band]}
-    </Text>
+    <View style={[styles.band, { backgroundColor: st.bg }]}>
+      <Icon name={BAND_ICON[band]} size={16} color={st.fg} strokeWidth={3} />
+      <Text style={[styles.bandText, { color: st.fg }]}>{BAND_TEXT[band]}</Text>
+    </View>
   );
 }
 
@@ -46,64 +49,104 @@ export interface AnswerCardProps {
 export function AnswerCard({ answer, liveBands, onAdd }: AnswerCardProps) {
   const band = liveBands?.[answer.shop_product_id] ?? answer.stock_band;
   return (
-    <View style={styles.card} testID={`answer-${answer.shop_product_id}`}>
-      <Text style={styles.name}>{answer.name}</Text>
-      <View style={styles.row}>
-        <MoneyText paise={answer.price_paise} />
-        <BandLabel band={band} />
-      </View>
-      <BigButton
-        label="Add"
-        disabled={band === 'out_of_stock'}
-        onPress={() => onAdd(answer.shop_product_id)}
-        testID={`answer-add-${answer.shop_product_id}`}
-      />
-      {answer.substitutes.length > 0 ? (
-        <View style={styles.subs}>
-          <Text style={styles.subTitle}>You could also take</Text>
-          {answer.substitutes.map((s) => {
-            const sb = liveBands?.[s.shop_product_id] ?? s.stock_band;
-            return (
-              <View key={s.shop_product_id} style={styles.subRow}>
-                <View style={styles.subInfo}>
-                  <Text style={styles.subName}>{s.name}</Text>
-                  <Text style={styles.subMeta}>
-                    <Text>₹{s.price_paise / 100}</Text> · {priceDiffText(s.price_diff_paise)} · {BAND_TEXT[sb]}
-                  </Text>
-                </View>
-                <BigButton
-                  label="Add"
-                  variant="secondary"
-                  disabled={sb === 'out_of_stock'}
-                  onPress={() => onAdd(s.shop_product_id)}
-                  style={styles.subBtn}
-                />
-              </View>
-            );
-          })}
+    <FadeIn>
+      <Card style={styles.card} testID={`answer-${answer.shop_product_id}`}>
+        <View style={styles.top}>
+          <View style={styles.spark}>
+            <Icon name="sparkle" size={22} color={colors.primary} />
+          </View>
+          <Text style={styles.name}>{answer.name}</Text>
         </View>
-      ) : null}
-    </View>
+        <View style={styles.row}>
+          <MoneyText paise={answer.price_paise} style={styles.price} />
+          <BandLabel band={band} />
+        </View>
+        <BigButton
+          label="Add to cart"
+          icon="plus"
+          disabled={band === 'out_of_stock'}
+          onPress={() => onAdd(answer.shop_product_id)}
+          testID={`answer-add-${answer.shop_product_id}`}
+        />
+        {answer.substitutes.length > 0 ? (
+          <View style={styles.subs}>
+            <Text style={styles.subTitle}>You could also take</Text>
+            {answer.substitutes.map((s) => {
+              const sb = liveBands?.[s.shop_product_id] ?? s.stock_band;
+              const cheaper = s.price_diff_paise < 0;
+              return (
+                <View key={s.shop_product_id} style={styles.subRow}>
+                  <View style={styles.subInfo}>
+                    <Text style={styles.subName}>{s.name}</Text>
+                    <View style={styles.subMetaRow}>
+                      <Text style={styles.subPrice}>₹{s.price_paise / 100}</Text>
+                      <Text style={[styles.diff, cheaper ? styles.diffCheaper : null]}>{priceDiffText(s.price_diff_paise)}</Text>
+                      <BandLabel band={sb} />
+                    </View>
+                  </View>
+                  <BigButton
+                    label="Add"
+                    icon="plus"
+                    size="compact"
+                    variant="secondary"
+                    disabled={sb === 'out_of_stock'}
+                    onPress={() => onAdd(s.shop_product_id)}
+                  />
+                </View>
+              );
+            })}
+          </View>
+        ) : null}
+      </Card>
+    </FadeIn>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
-    borderWidth: 3,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    padding: space.md,
-    gap: space.sm,
-    backgroundColor: colors.surface,
+  card: { borderColor: colors.primarySoft, borderWidth: 2 },
+  top: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  spark: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  name: { fontSize: fontSize.large, fontWeight: '800', color: colors.text },
+  name: { fontSize: fontSize.large, fontWeight: '900', color: colors.text, flex: 1 },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.md },
-  band: { fontSize: fontSize.base, fontWeight: '800' },
-  subs: { gap: space.sm, marginTop: space.sm },
-  subTitle: { fontSize: fontSize.small, fontWeight: '700', color: colors.textMuted },
-  subRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  subInfo: { flex: 1 },
-  subName: { fontSize: fontSize.base, fontWeight: '700', color: colors.text },
-  subMeta: { fontSize: fontSize.small, color: colors.textMuted },
-  subBtn: { minHeight: 48, paddingVertical: space.xs },
+  price: { fontSize: fontSize.large, fontWeight: '900', color: colors.primaryDark },
+  band: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+    alignSelf: 'flex-start',
+  },
+  bandText: { fontSize: 15, fontWeight: '800' },
+  subs: {
+    gap: space.sm,
+    marginTop: space.sm,
+    paddingTop: space.sm,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    borderStyle: 'dashed',
+  },
+  subTitle: { fontSize: fontSize.small - 2, fontWeight: '800', color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 1 },
+  subRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    padding: space.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.bg,
+  },
+  subInfo: { flex: 1, gap: 4 },
+  subName: { fontSize: fontSize.base - 2, fontWeight: '800', color: colors.text },
+  subMetaRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
+  subPrice: { fontSize: fontSize.small - 2, fontWeight: '800', color: colors.text },
+  diff: { fontSize: 15, fontWeight: '800', color: colors.textMuted },
+  diffCheaper: { color: colors.ok },
 });

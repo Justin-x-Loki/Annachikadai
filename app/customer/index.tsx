@@ -1,11 +1,29 @@
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type { Shop } from '@shared/contracts/types.ts';
 
 import { listShops } from '@/lib/db';
-import { BigButton, colors, fontSize, space } from '@/ui';
+import {
+  colors,
+  EmptyState,
+  FadeIn,
+  fontSize,
+  Icon,
+  PressableScale,
+  radius,
+  shadow,
+  space,
+} from '@/ui';
+
+const TINTS = [
+  { fg: '#D9480F', bg: '#FFE8D6' },
+  { fg: '#2B8A3E', bg: '#E3F5E6' },
+  { fg: '#1971C2', bg: '#E1EFFC' },
+  { fg: '#7048E8', bg: '#EEEAFD' },
+  { fg: '#C2255C', bg: '#FCE4EC' },
+];
 
 export default function ShopPicker() {
   const [shops, setShops] = useState<Shop[] | null>(null);
@@ -22,26 +40,74 @@ export default function ShopPicker() {
   }, []);
 
   return (
-    <ScrollView contentContainerStyle={styles.root}>
-      <Text style={styles.title}>Which shop?</Text>
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-      {!shops && !error ? <ActivityIndicator size="large" color={colors.primary} /> : null}
-      {shops?.map((s) => (
-        <BigButton
-          key={s.id}
-          label={`${s.name} · ${s.area}`}
-          testID={`shop-${s.id}`}
-          onPress={() => router.push({ pathname: '/customer/shop/[shopId]', params: { shopId: s.id } })}
-          style={styles.btn}
-        />
-      ))}
+    <ScrollView style={styles.screen} contentContainerStyle={styles.root}>
+      <FadeIn>
+        <Text style={styles.title}>Which shop?</Text>
+        <Text style={styles.sub}>Ask what&apos;s in stock and order ahead. Pay when you pick up.</Text>
+      </FadeIn>
+      {error ? <EmptyState icon="alert" title="Couldn't load shops" hint={error} /> : null}
+      {!shops && !error ? <ActivityIndicator size="large" color={colors.primary} style={styles.spinner} /> : null}
+      {shops?.length === 0 ? <EmptyState icon="store" title="No shops yet" /> : null}
+      {shops?.map((s, i) => {
+        const tint = TINTS[i % TINTS.length]!;
+        return (
+          <FadeIn key={s.id} delay={60 * i}>
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel={`${s.name}, ${s.area}`}
+              testID={`shop-${s.id}`}
+              onPress={() => router.push({ pathname: '/customer/shop/[shopId]', params: { shopId: s.id } })}
+              style={[styles.card, shadow.md]}
+            >
+              <View style={[styles.icon, { backgroundColor: tint.bg }]}>
+                <Icon name="store" size={34} color={tint.fg} />
+              </View>
+              <View style={styles.text}>
+                <Text style={styles.name}>{s.name}</Text>
+                <View style={styles.areaRow}>
+                  <Icon name="mapPin" size={16} color={colors.textMuted} />
+                  <Text style={styles.area}>{s.area}</Text>
+                </View>
+              </View>
+              <View style={styles.go}>
+                <Icon name="chevronRight" size={24} color="#FFFFFF" strokeWidth={3} />
+              </View>
+            </PressableScale>
+          </FadeIn>
+        );
+      })}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { padding: space.lg, gap: space.md, backgroundColor: colors.bg, flexGrow: 1 },
-  title: { fontSize: fontSize.large, fontWeight: '800', color: colors.text },
-  btn: { minHeight: 96 },
-  error: { fontSize: fontSize.base, color: colors.danger, fontWeight: '700' },
+  screen: { flex: 1, backgroundColor: colors.bg },
+  root: { padding: space.lg, gap: space.md, flexGrow: 1, width: '100%', maxWidth: 720, alignSelf: 'center' },
+  title: { fontSize: fontSize.title, fontWeight: '900', color: colors.text },
+  sub: { fontSize: fontSize.small, color: colors.textMuted, marginTop: 2 },
+  spinner: { marginTop: space.xl },
+  card: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    padding: space.md,
+    minHeight: 104,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  icon: { width: 64, height: 64, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  text: { flex: 1, gap: 4 },
+  name: { fontSize: fontSize.large - 2, fontWeight: '900', color: colors.text },
+  areaRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  area: { fontSize: fontSize.small - 1, color: colors.textMuted, fontWeight: '600' },
+  go: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

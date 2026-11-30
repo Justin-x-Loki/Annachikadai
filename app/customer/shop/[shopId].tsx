@@ -1,6 +1,6 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Modal, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { Intent } from '@shared/contracts/intents.ts';
 import type { CatalogueItem, Shop, StockBand } from '@shared/contracts/types.ts';
@@ -12,7 +12,24 @@ import { useCart } from '@/customer/cartStore';
 import { getCatalogue, getShop } from '@/lib/db';
 import { useStockChannel } from '@/lib/realtime';
 import { invokeVoice, invokeVoiceAudio, ttsLanguage } from '@/lib/voice';
-import { ChoiceChips, BigButton, colors, fontSize, LineItemRow, MoneyText, radius, space } from '@/ui';
+import {
+  BigButton,
+  Card,
+  ChoiceChips,
+  colors,
+  EmptyState,
+  FadeIn,
+  fontSize,
+  Icon,
+  LineItemRow,
+  MoneyText,
+  Pill,
+  PressableScale,
+  radius,
+  SectionTitle,
+  shadow,
+  space,
+} from '@/ui';
 import { TalkButton } from '@/voice/TalkButton';
 import { createTts } from '@/voice/tts';
 
@@ -150,7 +167,7 @@ export default function ShopScreen() {
   if (loadError) {
     return (
       <View style={styles.center}>
-        <Text style={styles.error}>{loadError}</Text>
+        <EmptyState icon="alert" title="Couldn't open this shop" hint={loadError} />
       </View>
     );
   }
@@ -164,126 +181,232 @@ export default function ShopScreen() {
 
   return (
     <View style={styles.root}>
+      <Stack.Screen options={{ title: shop?.name ?? 'Shop' }} />
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <Text style={styles.title} testID="shop-name">
-          {shop?.name ?? 'Shop'}
-        </Text>
-        <TalkButton onAudio={onAudio} onText={onText} busy={busy} label="Hold to ask or order" />
+        <FadeIn>
+          <View style={styles.shopRow}>
+            <View style={styles.shopIcon}>
+              <Icon name="store" size={30} color={colors.primary} />
+            </View>
+            <View style={styles.flex}>
+              <Text style={styles.title} testID="shop-name">
+                {shop?.name ?? 'Shop'}
+              </Text>
+              <View style={styles.metaRow}>
+                {shop?.area ? (
+                  <View style={styles.meta}>
+                    <Icon name="mapPin" size={16} color={colors.textMuted} />
+                    <Text style={styles.metaText}>{shop.area}</Text>
+                  </View>
+                ) : null}
+                <View style={styles.meta}>
+                  <View style={styles.liveDot} />
+                  <Text style={[styles.metaText, styles.liveText]}>Live stock</Text>
+                </View>
+              </View>
+            </View>
+          </View>
+        </FadeIn>
+
+        <FadeIn delay={80}>
+          <TalkButton onAudio={onAudio} onText={onText} busy={busy} label="Hold to ask or order" />
+        </FadeIn>
         {message ? (
-          <Text style={styles.message} testID="voice-message">
-            {message}
-          </Text>
+          <FadeIn>
+            <View style={styles.bubble}>
+              <Icon name="mic" size={18} color={colors.textMuted} />
+              <Text style={styles.message} testID="voice-message">
+                {message}
+              </Text>
+            </View>
+          </FadeIn>
         ) : null}
 
         {clarification ? (
-          <View style={styles.block}>
-            <Text style={styles.question}>{clarification.question}</Text>
-            <ChoiceChips
-              options={clarification.options.map((o) => ({ id: o.shop_product_id, label: o.label }))}
-              onSelect={(id) => {
-                addById(id);
-                setClarification(null);
-              }}
-            />
-          </View>
+          <FadeIn>
+            <Card style={styles.clarify}>
+              <View style={styles.clarifyHead}>
+                <Icon name="help" size={24} color={colors.warn} />
+                <Text style={styles.question}>{clarification.question}</Text>
+              </View>
+              <ChoiceChips
+                options={clarification.options.map((o) => ({ id: o.shop_product_id, label: o.label }))}
+                onSelect={(id) => {
+                  addById(id);
+                  setClarification(null);
+                }}
+              />
+            </Card>
+          </FadeIn>
         ) : null}
 
         {answers.map((a) => (
           <AnswerCard key={a.shop_product_id} answer={a} liveBands={liveBands} onAdd={addById} />
         ))}
 
-        <View style={styles.block}>
-          <Text style={styles.section}>Your cart</Text>
-          {lines.length === 0 ? <Text style={styles.muted}>Nothing yet. Say what you want or tap Add below.</Text> : null}
+        <Card>
+          <SectionTitle
+            title="Your cart"
+            icon="cart"
+            right={lines.length > 0 ? <Pill label={String(lines.length)} color={colors.onPrimary} bg={colors.primary} /> : null}
+          />
+          {lines.length === 0 ? (
+            <EmptyState icon="bag" title="Your bag is empty" hint="Say what you want, or tap Add below." />
+          ) : null}
           {lines.map((l) => (
             <View key={l.line_id} style={styles.cartLine}>
               <View style={styles.flex}>
                 <LineItemRow name={l.name} qty={l.qty} unit={l.unit} ratePaise={l.rate_paise} amountPaise={l.amount_paise} />
               </View>
-              <Pressable
+              <PressableScale
                 accessibilityRole="button"
                 accessibilityLabel={`Remove ${l.name}`}
                 onPress={() => cart.getState().remove(l.shop_product_id)}
+                to={0.88}
                 style={styles.removeBtn}
               >
-                <Text style={styles.removeText}>Remove</Text>
-              </Pressable>
+                <Icon name="trash" size={22} color={colors.danger} />
+              </PressableScale>
             </View>
           ))}
-        </View>
+        </Card>
 
-        <View style={styles.block}>
-          <Text style={styles.section}>All items</Text>
+        <SectionTitle title="All items" icon="search" right={<Text style={styles.count}>{catalogue.length}</Text>} />
+        <View style={[styles.searchBox, shadow.sm]}>
+          <Icon name="search" size={22} color={colors.textMuted} />
           <TextInput
             value={search}
             onChangeText={setSearch}
-            placeholder="Search items"
-            placeholderTextColor="#64748B"
+            placeholder="Search rice, oil, soap…"
+            placeholderTextColor={colors.textMuted}
             style={styles.search}
             testID="catalogue-search"
           />
+          {search ? (
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel="Clear search"
+              onPress={() => setSearch('')}
+              style={styles.clear}
+            >
+              <Icon name="x" size={18} color={colors.text} strokeWidth={3} />
+            </PressableScale>
+          ) : null}
+        </View>
+        <View style={styles.grid}>
           {shown.map((c) => {
             const band = bandOf(c);
+            const out = band === 'out_of_stock';
+            const inCart = lines.some((l) => l.shop_product_id === c.shop_product_id);
             return (
-              <View key={c.shop_product_id} style={styles.item} testID={`item-${c.shop_product_id}`}>
-                <View style={styles.flex}>
-                  <Text style={styles.itemName}>{c.name}</Text>
-                  <View style={styles.itemMeta}>
-                    <MoneyText paise={c.price_paise} />
-                    <BandLabel band={band} />
+              <View
+                key={c.shop_product_id}
+                style={[styles.item, shadow.sm, out && styles.itemOut, inCart && styles.itemIn]}
+                testID={`item-${c.shop_product_id}`}
+              >
+                <View style={styles.itemTop}>
+                  <View style={styles.initial}>
+                    <Text style={styles.initialText}>{c.name.trim().charAt(0).toUpperCase()}</Text>
+                  </View>
+                  <View style={styles.flex}>
+                    <Text style={styles.itemName} numberOfLines={2}>
+                      {c.name}
+                    </Text>
+                    <Text style={styles.category} numberOfLines={1}>
+                      {c.category}
+                    </Text>
                   </View>
                 </View>
+                <View style={styles.itemMeta}>
+                  <MoneyText paise={c.price_paise} style={styles.itemPrice} />
+                  <BandLabel band={band} />
+                </View>
                 <BigButton
-                  label="Add"
-                  variant="secondary"
-                  disabled={band === 'out_of_stock'}
+                  label={inCart ? 'Add more' : 'Add'}
+                  icon="plus"
+                  size="compact"
+                  variant={inCart ? 'success' : 'secondary'}
+                  disabled={out}
                   onPress={() => cart.getState().add(c, 1)}
-                  style={styles.addBtn}
                 />
               </View>
             );
           })}
-          {shown.length === 0 ? <Text style={styles.muted}>No items found.</Text> : null}
         </View>
+        {shown.length === 0 ? (
+          <EmptyState icon="search" title="No items found" hint="Try another word, or just ask by voice." />
+        ) : null}
       </ScrollView>
 
-      <View style={styles.bar}>
-        <View>
-          <Text style={styles.barLabel}>Total</Text>
-          <MoneyText paise={total} total />
+      <View style={styles.barWrap} pointerEvents="box-none">
+        <View style={[styles.bar, shadow.lg]}>
+          <View style={styles.barCart}>
+            <Icon name="bag" size={26} color={colors.primary} />
+            {lines.length > 0 ? (
+              <View style={styles.barBadge}>
+                <Text style={styles.barBadgeText}>{lines.length}</Text>
+              </View>
+            ) : null}
+          </View>
+          <View style={styles.barMid}>
+            <Text style={styles.barLabel}>Total</Text>
+            <MoneyText paise={total} total style={styles.barTotal} />
+          </View>
+          <BigButton
+            label="Place order"
+            icon="chevronRight"
+            size="compact"
+            disabled={lines.length === 0}
+            onPress={() => {
+              setPlaceError(null);
+              setConfirmOpen(true);
+            }}
+            testID="place-order"
+            style={styles.placeBtn}
+          />
         </View>
-        <BigButton
-          label="Place order"
-          disabled={lines.length === 0}
-          onPress={() => {
-            setPlaceError(null);
-            setConfirmOpen(true);
-          }}
-          testID="place-order"
-          style={styles.placeBtn}
-        />
       </View>
 
       <Modal visible={confirmOpen} transparent animationType="slide" onRequestClose={() => setConfirmOpen(false)}>
         <View style={styles.backdrop}>
           <View style={styles.sheet} testID="confirm-sheet">
-            <Text style={styles.title}>Confirm your order</Text>
-            {lines.map((l) => (
-              <LineItemRow key={l.line_id} name={l.name} qty={l.qty} unit={l.unit} ratePaise={l.rate_paise} amountPaise={l.amount_paise} />
-            ))}
-            <View style={styles.sheetTotal}>
-              <Text style={styles.section}>Total</Text>
-              <MoneyText paise={total} total />
-            </View>
-            <Text style={styles.muted}>Pay at the shop when you pick up.</Text>
-            {placeError ? <Text style={styles.error}>{placeError}</Text> : null}
-            <BigButton
-              label={placing ? 'Placing…' : 'Confirm order'}
-              disabled={placing || lines.length === 0}
-              onPress={() => void confirmOrder()}
-              testID="confirm-order"
-            />
-            <BigButton label="Back" variant="secondary" disabled={placing} onPress={() => setConfirmOpen(false)} />
+            <View style={styles.grabber} />
+            <ScrollView contentContainerStyle={styles.sheetContent}>
+              <SectionTitle title="Confirm your order" icon="bag" />
+              {lines.map((l) => (
+                <LineItemRow
+                  key={l.line_id}
+                  name={l.name}
+                  qty={l.qty}
+                  unit={l.unit}
+                  ratePaise={l.rate_paise}
+                  amountPaise={l.amount_paise}
+                />
+              ))}
+              <View style={styles.sheetTotal}>
+                <Text style={styles.sheetTotalLabel}>Total</Text>
+                <MoneyText paise={total} total />
+              </View>
+              <View style={styles.payNote}>
+                <Icon name="cash" size={22} color={colors.leaf} />
+                <Text style={styles.payNoteText}>Pay at the shop when you pick up.</Text>
+              </View>
+              {placeError ? (
+                <View style={styles.errorBox}>
+                  <Icon name="alert" size={20} color={colors.danger} />
+                  <Text style={styles.error}>{placeError}</Text>
+                </View>
+              ) : null}
+              <BigButton
+                label={placing ? 'Placing…' : 'Confirm order'}
+                icon="check"
+                variant="success"
+                disabled={placing || lines.length === 0}
+                onPress={() => void confirmOrder()}
+                testID="confirm-order"
+              />
+              <BigButton label="Back" variant="ghost" disabled={placing} onPress={() => setConfirmOpen(false)} />
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -293,59 +416,181 @@ export default function ShopScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
-  scroll: { padding: space.lg, gap: space.md, paddingBottom: space.xl },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.lg },
-  flex: { flex: 1 },
-  title: { fontSize: fontSize.large, fontWeight: '800', color: colors.text },
-  section: { fontSize: fontSize.base, fontWeight: '800', color: colors.text },
-  message: { fontSize: fontSize.base, color: colors.textMuted },
-  muted: { fontSize: fontSize.small, color: colors.textMuted },
-  error: { fontSize: fontSize.base, color: colors.danger, fontWeight: '700' },
-  question: { fontSize: fontSize.base, fontWeight: '700', color: colors.text },
-  block: { gap: space.sm },
-  cartLine: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  removeBtn: { minHeight: 44, paddingHorizontal: space.sm, justifyContent: 'center' },
-  removeText: { fontSize: fontSize.small, fontWeight: '800', color: colors.danger },
-  search: {
-    minHeight: 52,
-    borderWidth: 2,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    paddingHorizontal: space.md,
-    fontSize: fontSize.base,
-    color: colors.text,
-  },
-  item: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.surface,
-    paddingVertical: space.sm,
-  },
-  itemName: { fontSize: fontSize.base, fontWeight: '700', color: colors.text },
-  itemMeta: { flexDirection: 'row', gap: space.md, alignItems: 'center' },
-  addBtn: { minHeight: 48, paddingVertical: space.xs },
-  bar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+  scroll: {
     padding: space.md,
-    borderTopWidth: 3,
-    borderTopColor: colors.border,
-    backgroundColor: colors.bg,
     gap: space.md,
+    paddingBottom: 140,
+    width: '100%',
+    maxWidth: 900,
+    alignSelf: 'center',
   },
-  barLabel: { fontSize: fontSize.small, color: colors.textMuted, fontWeight: '700' },
-  placeBtn: { flex: 1 },
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  sheet: {
-    backgroundColor: colors.bg,
-    padding: space.lg,
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.lg, backgroundColor: colors.bg },
+  flex: { flex: 1 },
+  shopRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  shopIcon: {
+    width: 60,
+    height: 60,
+    borderRadius: 20,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  title: { fontSize: fontSize.large + 2, fontWeight: '900', color: colors.text },
+  metaRow: { flexDirection: 'row', gap: space.md, flexWrap: 'wrap', marginTop: 2 },
+  meta: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  metaText: { fontSize: 15, color: colors.textMuted, fontWeight: '700' },
+  liveDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.leaf },
+  liveText: { color: colors.leaf },
+  bubble: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: space.sm,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
+    alignSelf: 'flex-start',
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    borderRadius: radius.lg,
+    borderTopLeftRadius: 4,
+    backgroundColor: colors.surfaceAlt,
+  },
+  message: { fontSize: fontSize.base - 2, color: colors.text, fontStyle: 'italic', flexShrink: 1 },
+  clarify: { backgroundColor: colors.warnBg, borderColor: '#FFE08A' },
+  clarifyHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  question: { fontSize: fontSize.base, fontWeight: '800', color: colors.text, flex: 1 },
+  cartLine: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  removeBtn: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: colors.dangerSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  count: { fontSize: fontSize.small - 2, fontWeight: '800', color: colors.textMuted },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    paddingHorizontal: space.md,
+    minHeight: 58,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  search: { flex: 1, minHeight: 52, fontSize: fontSize.base - 2, color: colors.text },
+  clear: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.surfaceAlt,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm + 4 },
+  item: {
+    flexGrow: 1,
+    flexBasis: 260,
+    gap: space.sm,
+    padding: space.sm + 4,
+    borderRadius: radius.lg - 4,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  itemOut: { opacity: 0.6 },
+  itemIn: { borderColor: colors.leaf, borderWidth: 2 },
+  itemTop: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  initial: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: colors.surfaceAlt,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  initialText: { fontSize: fontSize.base, fontWeight: '900', color: colors.primaryDark },
+  itemName: { fontSize: fontSize.base - 2, fontWeight: '800', color: colors.text },
+  category: { fontSize: 14, color: colors.textMuted, fontWeight: '600', textTransform: 'capitalize' },
+  itemMeta: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.sm },
+  itemPrice: { fontSize: fontSize.base, fontWeight: '900' },
+  barWrap: { position: 'absolute', left: 0, right: 0, bottom: 0, padding: space.sm + 4, alignItems: 'center' },
+  bar: {
+    width: '100%',
+    maxWidth: 900,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    padding: space.sm + 4,
+    paddingLeft: space.md,
+    borderRadius: radius.lg + 4,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  barCart: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  barBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 24,
+    height: 24,
+    paddingHorizontal: 6,
+    borderRadius: 12,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: colors.surface,
+  },
+  barBadgeText: { color: '#FFFFFF', fontSize: 13, fontWeight: '900' },
+  barLabel: { fontSize: 15, color: colors.textMuted, fontWeight: '800' },
+  barMid: { flexGrow: 1, flexShrink: 1, minWidth: 90 },
+  barTotal: { fontSize: fontSize.large + 2 },
+  placeBtn: { minHeight: 60, paddingHorizontal: space.md + 4, flexShrink: 1 },
+  backdrop: { flex: 1, backgroundColor: 'rgba(43,29,14,0.55)', justifyContent: 'flex-end', alignItems: 'center' },
+  sheet: {
+    width: '100%',
+    maxWidth: 680,
+    backgroundColor: colors.bg,
+    borderTopLeftRadius: radius.lg + 8,
+    borderTopRightRadius: radius.lg + 8,
     maxHeight: '90%',
   },
-  sheetTotal: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  grabber: { alignSelf: 'center', width: 56, height: 6, borderRadius: 3, backgroundColor: colors.border, marginTop: space.sm },
+  sheetContent: { padding: space.lg, gap: space.sm + 2 },
+  sheetTotal: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingTop: space.sm,
+    borderTopWidth: 2,
+    borderTopColor: colors.border,
+    borderStyle: 'dashed',
+  },
+  sheetTotalLabel: { fontSize: fontSize.large, fontWeight: '800', color: colors.text },
+  payNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    padding: space.sm + 4,
+    borderRadius: radius.md,
+    backgroundColor: colors.leafSoft,
+  },
+  payNoteText: { fontSize: fontSize.small, color: colors.leaf, fontWeight: '700', flexShrink: 1 },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    padding: space.sm + 4,
+    borderRadius: radius.md,
+    backgroundColor: colors.dangerSoft,
+  },
+  error: { fontSize: fontSize.base - 2, color: colors.danger, fontWeight: '700', flexShrink: 1 },
 });
