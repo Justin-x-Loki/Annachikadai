@@ -15,6 +15,8 @@ export interface TalkButtonProps {
   /** Enable space-bar hold on desktop. Default true. */
   spaceBarHold?: boolean;
   label?: string;
+  /** Web: open the mic ahead of the first hold when permission is already granted. */
+  prewarm?: boolean;
 }
 
 export interface Recorder {

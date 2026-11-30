@@ -160,7 +160,19 @@ export async function cleanup(): Promise<void> {
   registry.userIds.clear();
 
   if (registry.shopIds.size) {
-    const { error } = await db.from('shops').delete().in('id', [...registry.shopIds]).eq('is_test', true);
+    const shopIds = [...registry.shopIds];
+    // Bills and orders first: a shop delete cascades to shop_products in a separate step from
+    // bills, and bill_items / stock_movements / customer_order_items → shop_products is NO ACTION,
+    // so deleting a shop that has bills fails unless they are gone already. Scoped to is_test shops.
+    const { data: testShops } = await db.from('shops').select('id').in('id', shopIds).eq('is_test', true);
+    const ids = (testShops ?? []).map((s) => s.id as string);
+    if (ids.length) {
+      for (const table of ['bills', 'customer_orders', 'stock_movements'] as const) {
+        const { error } = await db.from(table).delete().in('shop_id', ids);
+        if (error) errors.push(`${table}: ${error.message}`);
+      }
+    }
+    const { error } = await db.from('shops').delete().in('id', shopIds).eq('is_test', true);
     if (error) errors.push(`shops: ${error.message}`);
     registry.shopIds.clear();
   }

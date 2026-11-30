@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 // No extension on purpose: Metro must pick recorder.web.ts on web. `./recorder.ts` would load the native stub.
-import { createRecorder, RecorderException, type WebRecorder } from './recorder';
+import { createRecorder, RecorderException, type WarmRecorder } from './recorder';
 import type { RecorderError, TalkButtonProps, TalkState } from './types.ts';
 
 const MIN_AUDIO_BYTES = 44 + 16_000 * 2 * 0.3; // shorter than ~300 ms is an accidental tap
@@ -45,6 +45,7 @@ export function TalkButton({
   disabled = false,
   spaceBarHold = true,
   label = 'Hold to talk',
+  prewarm = false,
 }: TalkButtonProps) {
   const [state, setState] = useState<TalkState>('idle');
   const [level, setLevel] = useState(0);
@@ -52,7 +53,7 @@ export function TalkButton({
   const [note, setNote] = useState<string | null>(null);
   const [typed, setTyped] = useState('');
 
-  const recRef = useRef<WebRecorder | null>(null);
+  const recRef = useRef<WarmRecorder | null>(null);
   const heldRef = useRef(false); // finger/key currently down
   const activeRef = useRef(false); // recorder is live
   const startingRef = useRef(false);
@@ -70,7 +71,7 @@ export function TalkButton({
     if (!busy) setState('done');
   }
 
-  const getRecorder = useCallback((): WebRecorder | null => {
+  const getRecorder = useCallback((): WarmRecorder | null => {
     if (!recRef.current) {
       try {
         recRef.current = createRecorder();
@@ -180,6 +181,15 @@ export function TalkButton({
     },
     [],
   );
+
+  // Pre-warm: open the mic on mount and on any tap (the warm stream lasts ~20 s) so the first hold is not clipped.
+  useEffect(() => {
+    if (!prewarm || Platform.OS !== 'web') return;
+    const warm = () => void getRecorder()?.warm().catch(() => {});
+    warm();
+    window.addEventListener('pointerdown', warm);
+    return () => window.removeEventListener('pointerdown', warm);
+  }, [prewarm, getRecorder]);
 
   // done -> idle after a moment.
   useEffect(() => {

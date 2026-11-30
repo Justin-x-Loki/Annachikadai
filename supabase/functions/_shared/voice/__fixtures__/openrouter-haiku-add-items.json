@@ -1,0 +1,33 @@
+{
+  "id": "gen-1764500000-abc123",
+  "provider": "Anthropic",
+  "model": "anthropic/claude-haiku-5.5",
+  "object": "chat.completion",
+  "created": 1764500000,
+  "choices": [
+    {
+      "logprobs": null,
+      "finish_reason": "tool_calls",
+      "native_finish_reason": "tool_use",
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "",
+        "refusal": null,
+        "reasoning": null,
+        "tool_calls": [
+          {
+            "id": "toolu_01",
+            "index": 0,
+            "type": "function",
+            "function": {
+              "name": "add_items",
+              "arguments": "{\"items\":[{\"shop_product_id\":\"sp-sugar\",\"qty\":2,\"unit\":\"kg\",\"spoken\":\"rendu kilo sakkarai\",\"confidence\":0.95},{\"shop_product_id\":\"sp-fortune1\",\"qty\":1,\"unit\":\"pcs\",\"spoken\":\"Fortune wala tel one litre\",\"confidence\":0.9}]}"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "usage": { "prompt_tokens": 1450, "completion_tokens": 120, "total_tokens": 1570 }
+}

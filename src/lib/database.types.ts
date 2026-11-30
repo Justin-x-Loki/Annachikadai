@@ -532,7 +532,36 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      close_bill: {
+        Args: {
+          p_bill_no: number
+          p_client_bill_id: string
+          p_lines: Json
+          p_order_id: string
+        }
+        Returns: Json
+      }
+      get_substitutes: {
+        Args: { p_shop_product_id: string }
+        Returns: {
+          name: string
+          price_diff_paise: number
+          price_paise: number
+          shop_product_id: string
+          stock_band: string
+        }[]
+      }
+      mark_bill_paid: {
+        Args: { p_bill_id: string; p_mode: string }
+        Returns: Json
+      }
+      mark_order_ready: { Args: { p_order_code: string }; Returns: Json }
+      pickup_order: { Args: { p_code: string }; Returns: Json }
+      place_order: { Args: { p_items: Json; p_shop_id: string }; Returns: Json }
+      upsert_alias: {
+        Args: { p_language: string; p_phrase: string; p_product_id: string }
+        Returns: Json
+      }
     }
     Enums: {
       [_ in never]: never

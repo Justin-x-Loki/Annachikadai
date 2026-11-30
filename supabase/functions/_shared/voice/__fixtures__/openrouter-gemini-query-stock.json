@@ -1,0 +1,21 @@
+{
+  "id": "gen-1764500002-ghi789",
+  "provider": "Google AI Studio",
+  "model": "google/gemini-3.8-flash",
+  "object": "chat.completion",
+  "created": 1764500002,
+  "choices": [
+    {
+      "finish_reason": "tool_calls",
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": null,
+        "tool_calls": [
+          { "id": "call_1", "type": "function", "function": { "name": "query_stock", "arguments": "{\"shop_product_ids\":[\"sp-fortune1\",\"sp-fortune5\"]}" } }
+        ]
+      }
+    }
+  ],
+  "usage": { "prompt_tokens": 1400, "completion_tokens": 40, "total_tokens": 1440 }
+}

@@ -79,3 +79,23 @@ Each script signs in anonymously, creating throwaway `auth.users` rows (ids are 
 - **Login shell:** Try as owner (all 3 shops) lands on Counter, Try as customer lists the 3 shops and reads a catalogue under RLS, sessions survive reload, sign-out returns to login (checked with Playwright on installed Chrome; Playwright's own Chromium isn't downloaded here — use `channel: 'chrome'` or run `npx playwright install chromium` before 3A).
 - Not yet checked: Chrome on Android (needs `chrome://inspect` port forwarding to keep `localhost`), Tamil/Hindi TTS voices (depend on the OS).
 - Anonymous users created by builder and gate checks were deleted (service-role admin API, anonymous-only guard).
+
+## Wave 2 gate notes (30 Nov 2026)
+
+- **Migrations:** 0005, 0006, 0008 applied with MCP `apply_migration` (in the project history). **0007 (`place_order`) was run by the user in the dashboard SQL editor**: MCP declined it twice (it `truncate`s a temp table, which the tool treats as destructive). Repo file uses a local timestamp, `20261130122300_0007_order_fns.sql`. History gap now: 0002–0004 and 0007.
+- **Gate walkthrough** (Chrome via Playwright, typed input path, hosted backend, `voice` v3):
+  - Owner shop 1: "Bill 1, rendu kilo sakkarai, Fortune wala tel one litre" → Sugar 2 kg ₹88 + Fortune 1 L ₹169; "Bill 2, chhota Surf" → Surf 500 g; "Bill 1 close" (no LLM, fast path) → receipt + UPI QR → Cash → DB: bill paid, 2 stock movements, stock reduced. Bill 2 survives reload.
+  - Customer shop 2: "Fortune oil irukka? How much?" → out of stock + 3 substitutes (Sundrop +₹7, Fortune Rice Bran +₹8, Dalda +₹8) → add substitute → order placed.
+  - Owner inbox: order shown **1.2 s** after placing (no reload) → Ready → customer page ✓ Ready in **0.45 s** → pickup by code → Bill 1 → close (UPI) → customer page ✓ Completed live; stock reduced.
+  - Voice round trips (typed): 2.0–3.2 s for LLM utterances, ~0.6 s for command-only (fast path). Wave 3 latency pass to measure properly.
+- **Bugs found and fixed at the gate:**
+  - Counter dropped every item of the first utterance when the reply landed before the catalogue loaded (items "unknown" → silently skipped). `counter.tsx` now waits for the catalogue before applying a reply.
+  - Pack goods took the pack's unit as the line unit (Surf 500 g → "1 g"), and a spoken amount of a pack good ("500 gram Surf") became 500 packs; the customer cart ignored the spoken unit entirely. New `src/lib/lineQty.ts` (shared by bill + cart): packs are counted in `pcs`, spoken amounts become packs; loose goods convert g→kg.
+  - Test cleanup leaked shops that had bills: deleting a shop cascades to `shop_products` before `bills`, and `bill_items → shop_products` is NO ACTION. `helpers.cleanup()` now deletes the test shops' bills/orders/movements first. Vitest hides console output of passing tests here, so cleanup warnings were invisible; 8 test shops from earlier runs remain (user to delete).
+- **Open for Wave 3:**
+  - DB-sourced lines still show the pack's unit ("Fortune 1 L … 1 l" on the receipt and on a picked-up order): `close_bill` / `place_order` snapshot `products.unit`. Fix with a migration storing `pcs` for non-loose products (and in `pickup_order`).
+  - Substitutes are category-only (Dalda Vanaspati offered for sunflower oil).
+  - `place_order` creates a temp table per call; rewrite with plain CTEs.
+  - Not checked by the gate script: browser notification + spoken "order ready" (needs a real browser), live stock band on the customer screen, real microphone audio through the new pipeline, Chrome Android.
+  - `scripts/llm-bench.ts` is stale (spike modes removed from `voice`). `VoiceResponse.stub` can be dropped from the contract.
+  - Demo shops now contain gate bills/orders: run `npm run seed -- --reset-demo` before any demo.

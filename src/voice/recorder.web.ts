@@ -81,7 +81,21 @@ export function isRecorderSupported(): boolean {
   );
 }
 
-export function createRecorder(): WebRecorder {
+/** A recorder that can open the mic ahead of the first hold (only if permission is already granted). */
+export interface WarmRecorder extends WebRecorder {
+  warm(): Promise<void>;
+}
+
+async function micPermissionGranted(): Promise<boolean> {
+  try {
+    const status = await navigator.permissions?.query({ name: 'microphone' as PermissionName });
+    return status?.state === 'granted';
+  } catch {
+    return false;
+  }
+}
+
+export function createRecorder(): WarmRecorder {
   let graph: Graph | null = null;
   let opening: Promise<Graph> | null = null;
   let recording = false;
@@ -211,6 +225,16 @@ export function createRecorder(): WebRecorder {
 
   return {
     maxDurationMs: MAX_RECORDING_MS,
+
+    async warm() {
+      if (recording || !isRecorderSupported() || !(await micPermissionGranted())) return;
+      try {
+        await ensureGraph();
+        if (!recording) scheduleIdleRelease();
+      } catch {
+        /* pre-warm is best effort; start() reports real errors */
+      }
+    },
 
     async start() {
       if (recording) return;

@@ -1,0 +1,37 @@
+// Types shared by the voice pipeline modules (prompt, validate, echo-text, pipeline).
+import type { Candidate, Command, ParsedQuantity, SizeHint } from '../contracts/lang.ts';
+import type { Unit } from '../contracts/types.ts';
+
+/** A matcher candidate plus what the LLM needs to pick it: the line quantity and the shop's rate. */
+export interface CandidateLine extends Candidate {
+  qty: number;
+  unit: Unit;
+  price_paise: number;
+}
+
+export interface ItemSegmentInfo {
+  type: 'item';
+  /** Position in spoken order across ALL segments (commands included). */
+  index: number;
+  raw: string;
+  quantity: ParsedQuantity;
+  size_hint: SizeHint | null;
+  candidates: CandidateLine[];
+}
+
+export interface CommandSegmentInfo {
+  type: 'command';
+  index: number;
+  raw: string;
+  command: Command;
+}
+
+export type SegmentInfo = ItemSegmentInfo | CommandSegmentInfo;
+
+/** One tool call exactly as the LLM proposed it (arguments parsed, or undefined when unparseable). */
+export interface ProposedCall {
+  name: string;
+  args: unknown;
+  /** False when the arguments string was not valid JSON. */
+  parsed: boolean;
+}

@@ -10,6 +10,10 @@ export function isRecorderSupported(): boolean {
   return false;
 }
 
-export function createRecorder(): WebRecorder {
+export interface WarmRecorder extends WebRecorder {
+  warm(): Promise<void>;
+}
+
+export function createRecorder(): WarmRecorder {
   throw new NotImplemented('Recorder');
 }

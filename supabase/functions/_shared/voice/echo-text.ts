@@ -1,0 +1,195 @@
+// Short spoken echo in the user's language. Owner: "Bill 1, 3 items, ₹412". Customer: the stock answer.
+// Tamil and Hindi use native script so the browser's ta-IN / hi-IN voices read them properly.
+import type { Intent } from '../contracts/intents.ts';
+import type { CatalogueItem, Language } from '../contracts/types.ts';
+import type { StockAnswer, VoiceContext, VoiceMode } from '../contracts/voice.ts';
+import { formatINR, lineAmountPaise } from '../money.ts';
+
+interface Words {
+  bill: (n: number) => string;
+  items: (n: number) => string;
+  closed: string;
+  cancelled: string;
+  order: (code: string) => string;
+  ready: string;
+  cart: string;
+  added: string;
+  empty: string;
+  confirm: string;
+  in_stock: string;
+  few_left: string;
+  out_of_stock: string;
+  try: string;
+  nothing: string;
+}
+
+const WORDS: Record<Language, Words> = {
+  en: {
+    bill: (n) => `Bill ${n}`,
+    items: (n) => `${n} ${n === 1 ? 'item' : 'items'}`,
+    closed: 'closed',
+    cancelled: 'cancelled',
+    order: (c) => `Order ${c}`,
+    ready: 'ready',
+    cart: 'Cart',
+    added: 'Added',
+    empty: 'empty',
+    confirm: 'Please confirm your order',
+    in_stock: 'in stock',
+    few_left: 'few left',
+    out_of_stock: 'out of stock',
+    try: 'Try',
+    nothing: "Sorry, I didn't catch that",
+  },
+  ta: {
+    bill: (n) => `பில் ${n}`,
+    items: (n) => `${n} பொருள்`,
+    closed: 'முடிந்தது',
+    cancelled: 'ரத்து',
+    order: (c) => `ஆர்டர் ${c}`,
+    ready: 'தயார்',
+    cart: 'கார்ட்',
+    added: 'சேர்த்தேன்',
+    empty: 'காலி',
+    confirm: 'ஆர்டரை உறுதிப்படுத்துங்கள்',
+    in_stock: 'இருக்கு',
+    few_left: 'கொஞ்சம் தான் இருக்கு',
+    out_of_stock: 'இல்லை',
+    try: 'இது இருக்கு',
+    nothing: 'மன்னிக்கவும், புரியவில்லை',
+  },
+  hi: {
+    bill: (n) => `बिल ${n}`,
+    items: (n) => `${n} आइटम`,
+    closed: 'बंद',
+    cancelled: 'रद्द',
+    order: (c) => `ऑर्डर ${c}`,
+    ready: 'तैयार',
+    cart: 'कार्ट',
+    added: 'जोड़ दिया',
+    empty: 'खाली',
+    confirm: 'कृपया ऑर्डर कन्फर्म करें',
+    in_stock: 'उपलब्ध है',
+    few_left: 'थोड़ा बचा है',
+    out_of_stock: 'खत्म है',
+    try: 'यह मिलेगा',
+    nothing: 'माफ़ कीजिए, समझ नहीं आया',
+  },
+};
+
+/** "ta-IN" -> "ta"; anything unknown -> null. */
+export function languageOf(code: string | null | undefined): Language | null {
+  const l = (code ?? '').toLowerCase().slice(0, 2);
+  return l === 'ta' || l === 'hi' || l === 'en' ? l : null;
+}
+
+type Lines = Map<string, number>;
+
+function billTotal(lines: Lines, byId: ReadonlyMap<string, CatalogueItem>): number {
+  let total = 0;
+  for (const [id, qty] of lines) {
+    const item = byId.get(id);
+    if (item) total += lineAmountPaise(qty, item.price_paise);
+  }
+  return total;
+}
+
+function summary(w: Words, no: number | null, lines: Lines, byId: ReadonlyMap<string, CatalogueItem>): string {
+  const head = no === null ? w.cart : w.bill(no);
+  if (lines.size === 0) return `${head}, ${w.empty}`;
+  return `${head}, ${w.items(lines.size)}, ${formatINR(billTotal(lines, byId))}`;
+}
+
+export interface EchoInput {
+  mode: VoiceMode;
+  language: Language;
+  intents: readonly Intent[];
+  byId: ReadonlyMap<string, CatalogueItem>;
+  context: VoiceContext;
+  stockAnswers?: readonly StockAnswer[];
+}
+
+function stockLine(w: Words, a: StockAnswer): string {
+  const base = `${a.name}: ${w[a.stock_band]}, ${formatINR(a.price_paise)}`;
+  const sub = a.stock_band === 'out_of_stock' ? a.substitutes[0] : undefined;
+  return sub ? `${base}. ${w.try}: ${sub.name}, ${formatINR(sub.price_paise)}` : base;
+}
+
+export function buildEcho(input: EchoInput): string {
+  const w = WORDS[input.language];
+  const { byId, context } = input;
+  const parts: { key: string; text: string }[] = [];
+  const put = (key: string, text: string): void => {
+    const i = parts.findIndex((p) => p.key === key);
+    if (i >= 0) parts.splice(i, 1);
+    parts.push({ key, text });
+  };
+
+  // Simulated bills / cart, seeded from the client's context, so totals include earlier lines.
+  const bills = new Map<number, Lines>();
+  for (const b of context.bill_lines ?? []) bills.set(b.bill_no, new Map(b.lines.map((l) => [l.shop_product_id, l.qty])));
+  const cart: Lines = new Map((context.cart ?? []).map((l) => [l.shop_product_id, l.qty]));
+  let active = context.active_bill ?? null;
+  const linesOf = (no: number | undefined): { no: number | null; lines: Lines } => {
+    if (input.mode === 'customer') return { no: null, lines: cart };
+    const n = no ?? active ?? 1;
+    if (!bills.has(n)) bills.set(n, new Map());
+    return { no: n, lines: bills.get(n) as Lines };
+  };
+
+  for (const intent of input.intents) {
+    switch (intent.type) {
+      case 'switch_bill':
+        active = intent.bill_no;
+        put(`bill:${intent.bill_no}`, summary(w, intent.bill_no, linesOf(intent.bill_no).lines, byId));
+        break;
+      case 'add_items': {
+        const t = linesOf(intent.bill_no);
+        if (t.no !== null && intent.bill_no === undefined && active === null) active = t.no;
+        for (const it of intent.items) t.lines.set(it.shop_product_id, (t.lines.get(it.shop_product_id) ?? 0) + it.qty);
+        put(`bill:${t.no}`, summary(w, t.no, t.lines, byId));
+        break;
+      }
+      case 'remove_item': {
+        const t = linesOf(intent.bill_no);
+        const id = intent.target === 'last' ? [...t.lines.keys()].pop() : intent.target;
+        if (id) t.lines.delete(id);
+        put(`bill:${t.no}`, summary(w, t.no, t.lines, byId));
+        break;
+      }
+      case 'set_qty': {
+        const t = linesOf(intent.bill_no);
+        t.lines.set(intent.shop_product_id, intent.qty);
+        put(`bill:${t.no}`, summary(w, t.no, t.lines, byId));
+        break;
+      }
+      case 'close_bill': {
+        const t = linesOf(intent.bill_no);
+        // The server only knows lines the client sent in context; without them there is no total to speak.
+        put(
+          `bill:${t.no}`,
+          t.lines.size === 0
+            ? `${w.bill(t.no as number)} ${w.closed}`
+            : `${w.bill(t.no as number)} ${w.closed}, ${formatINR(billTotal(t.lines, byId))}`,
+        );
+        break;
+      }
+      case 'cancel_bill':
+        put(`bill:${intent.bill_no}`, `${w.bill(intent.bill_no)} ${w.cancelled}`);
+        break;
+      case 'mark_order_ready':
+        put(`order:${intent.order_code}`, `${w.order(intent.order_code)} ${w.ready}`);
+        break;
+      case 'query_stock':
+        for (const a of input.stockAnswers ?? []) if (intent.shop_product_ids.includes(a.shop_product_id)) put(`stock:${a.shop_product_id}`, stockLine(w, a));
+        break;
+      case 'place_order':
+        put('place', `${summary(w, null, cart, byId)}. ${w.confirm}`);
+        break;
+      case 'ask_clarification':
+        put('ask', intent.question);
+        break;
+    }
+  }
+  return parts.map((p) => p.text).join('. ') || w.nothing;
+}

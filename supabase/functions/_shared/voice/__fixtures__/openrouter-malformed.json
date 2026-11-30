@@ -1,0 +1,21 @@
+{
+  "id": "gen-1764500001-def456",
+  "provider": "Anthropic",
+  "model": "anthropic/claude-haiku-5.5",
+  "object": "chat.completion",
+  "created": 1764500001,
+  "choices": [
+    {
+      "finish_reason": "tool_calls",
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          { "id": "toolu_02", "type": "function", "function": { "name": "add_items", "arguments": "{\"items\":[{\"shop_product_id\":\"sp-sug" } }
+        ]
+      }
+    }
+  ],
+  "usage": { "prompt_tokens": 1450, "completion_tokens": 30, "total_tokens": 1480 }
+}
