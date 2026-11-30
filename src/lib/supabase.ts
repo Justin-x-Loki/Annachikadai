@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 import type { Database } from './database.types.ts';
 
@@ -6,18 +6,35 @@ import type { Database } from './database.types.ts';
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const publishableKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
 
-if (!url || !publishableKey) {
-  throw new Error('Missing EXPO_PUBLIC_SUPABASE_URL / EXPO_PUBLIC_SUPABASE_ANON_KEY (see .env.example)');
-}
+/** False when the build had no Supabase URL / publishable key (e.g. `docker compose up` without a .env). */
+export const isSupabaseConfigured = Boolean(url && publishableKey);
+
+export const SUPABASE_NOT_CONFIGURED_MESSAGE =
+  'Backend key not set: copy .env.example to .env and add the Supabase URL and publishable key, then rebuild.';
 
 /** Region of the Supabase project; Edge Functions are invoked here so they run next to the DB. */
 export const SUPABASE_REGION = process.env.EXPO_PUBLIC_SUPABASE_REGION || undefined;
 
-export const supabase = createClient<Database>(url, publishableKey, {
-  auth: {
-    persistSession: true,
-    autoRefreshToken: true,
-    // SPA on web uses localStorage (default). Native needs AsyncStorage: post-MVP (§8).
-    detectSessionInUrl: false,
-  },
-});
+/**
+ * The real client when configured. Otherwise a stand-in that throws a clear error on first use,
+ * so importing this module never crashes the app; callers check `isSupabaseConfigured` first.
+ */
+export const supabase: SupabaseClient<Database> = isSupabaseConfigured
+  ? createClient<Database>(url as string, publishableKey as string, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        // SPA on web uses localStorage (default). Native needs AsyncStorage: post-MVP (§8).
+        detectSessionInUrl: false,
+      },
+    })
+  : (new Proxy(
+      {},
+      {
+        get(_target, prop) {
+          // Let promise checks and dev tooling inspect the stand-in without throwing.
+          if (typeof prop === 'symbol' || prop === 'then') return undefined;
+          throw new Error(SUPABASE_NOT_CONFIGURED_MESSAGE);
+        },
+      },
+    ) as SupabaseClient<Database>);

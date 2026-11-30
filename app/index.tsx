@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { isSupabaseConfigured, SUPABASE_NOT_CONFIGURED_MESSAGE } from '@/lib/supabase';
 import { DEMO_SHOPS, useSession } from '@/session';
 import {
   BigButton,
@@ -72,6 +73,7 @@ export default function Login() {
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const locked = busy || !isSupabaseConfigured;
 
   async function run(fn: () => Promise<void>) {
     setBusy(true);
@@ -110,6 +112,12 @@ export default function Login() {
       </View>
 
       <View style={styles.body}>
+        {!isSupabaseConfigured ? (
+          <View style={styles.configBox} accessibilityRole="alert" testID="backend-not-configured">
+            <Icon name="alert" size={22} color={colors.warn} />
+            <Text style={styles.configText}>{SUPABASE_NOT_CONFIGURED_MESSAGE}</Text>
+          </View>
+        ) : null}
         {!picking ? (
           <View style={styles.stack} key="roles">
             <FadeIn delay={80}>
@@ -121,7 +129,7 @@ export default function Login() {
                 title="I run a shop"
                 description="Bill by voice, take pre-orders"
                 onPress={() => setPicking(true)}
-                disabled={busy}
+                disabled={locked}
                 testID="try-owner"
               />
             </FadeIn>
@@ -131,7 +139,7 @@ export default function Login() {
                 title="I'm a customer"
                 description="Ask what's in stock, order ahead"
                 onPress={() => void run(signInAsCustomer)}
-                disabled={busy}
+                disabled={locked}
                 testID="try-customer"
                 tint={colors.leaf}
                 tintSoft={colors.leafSoft}
@@ -264,4 +272,17 @@ const styles = StyleSheet.create({
     maxWidth: 560,
   },
   error: { fontSize: fontSize.base - 2, color: colors.danger, fontWeight: '700', flexShrink: 1 },
+  configBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    padding: space.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.warnBg,
+    borderWidth: 1,
+    borderColor: colors.turmeric,
+    width: '100%',
+    maxWidth: 560,
+  },
+  configText: { fontSize: fontSize.base - 2, color: colors.warn, fontWeight: '700', flexShrink: 1 },
 });
