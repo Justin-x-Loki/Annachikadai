@@ -4,7 +4,11 @@ import { create } from 'zustand';
 import type { Profile, Shop } from '@shared/contracts/types.ts';
 
 import { getMyProfile, getShop } from '../lib/db.ts';
-import { supabase } from '../lib/supabase.ts';
+import {
+  isSupabaseConfigured,
+  supabase,
+  SUPABASE_NOT_CONFIGURED_MESSAGE,
+} from '../lib/supabase.ts';
 import { DEMO_SHOPS } from '../../supabase/seed/shops.ts';
 
 export type SessionStatus = 'loading' | 'signed_out' | 'ready' | 'error';
@@ -74,6 +78,11 @@ export const useSession = create<SessionState>((set, get) => {
     init() {
       if (initialised) return;
       initialised = true;
+      if (!isSupabaseConfigured) {
+        // No backend configured: show the login screen (with its "key not set" banner).
+        set({ status: 'signed_out' });
+        return;
+      }
       supabase.auth.onAuthStateChange((event, session) => {
         // Never await supabase calls inside this callback (it can deadlock auth); defer.
         if (event === 'TOKEN_REFRESHED' && get().status === 'ready') return;
@@ -86,6 +95,7 @@ export const useSession = create<SessionState>((set, get) => {
     },
 
     async signInAsOwner(shopIndex) {
+      if (!isSupabaseConfigured) throw new Error(SUPABASE_NOT_CONFIGURED_MESSAGE);
       const shop = DEMO_SHOPS[shopIndex];
       if (!shop || !OWNER_PREFIX || !OWNER_PASSWORD) {
         throw new Error('Owner demo login is not set up');
@@ -96,6 +106,7 @@ export const useSession = create<SessionState>((set, get) => {
     },
 
     async signInAsCustomer() {
+      if (!isSupabaseConfigured) throw new Error(SUPABASE_NOT_CONFIGURED_MESSAGE);
       // Reuse an existing anonymous session instead of creating a new user each visit.
       const { data } = await supabase.auth.getSession();
       if (data.session?.user.is_anonymous) {
@@ -107,7 +118,7 @@ export const useSession = create<SessionState>((set, get) => {
     },
 
     async signOut() {
-      await supabase.auth.signOut();
+      if (isSupabaseConfigured) await supabase.auth.signOut();
       await load(null);
     },
   };

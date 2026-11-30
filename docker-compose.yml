@@ -1,0 +1,17 @@
+# `docker compose up` -> http://localhost:3000
+# Compose reads a local .env (if present) for the ${VAR} values below; without one they are
+# empty and the app shows a "Backend key not set" banner. Values are inlined at build time,
+# so run `docker compose up --build` after changing .env.
+services:
+  web:
+    build:
+      context: .
+      args:
+        EXPO_PUBLIC_SUPABASE_URL: ${EXPO_PUBLIC_SUPABASE_URL:-}
+        EXPO_PUBLIC_SUPABASE_ANON_KEY: ${EXPO_PUBLIC_SUPABASE_ANON_KEY:-}
+        EXPO_PUBLIC_SUPABASE_REGION: ${EXPO_PUBLIC_SUPABASE_REGION:-}
+        EXPO_PUBLIC_DEMO_OWNER_EMAIL_PREFIX: ${EXPO_PUBLIC_DEMO_OWNER_EMAIL_PREFIX:-}
+        EXPO_PUBLIC_DEMO_OWNER_PASSWORD: ${EXPO_PUBLIC_DEMO_OWNER_PASSWORD:-}
+    ports:
+      - '3000:3000'
+    restart: unless-stopped
