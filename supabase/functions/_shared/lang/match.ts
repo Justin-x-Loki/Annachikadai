@@ -142,6 +142,9 @@ export function buildMatcher(catalogue: CatalogueItem[], aliases: Alias[]): Matc
   const aliasRows: AliasRow[] = [];
   const literal = new Map<string, AliasRow[]>();
   const phonetic = new Map<string, AliasRow[]>();
+  // Space-insensitive: ASR often joins brand words ("Surfexcel", "fortuneoil").
+  const compact = new Map<string, AliasRow[]>();
+  const compactKey = (k: string): string => phoneticKey(k).replace(/ /g, '');
   const aliasWordsByProduct = new Map<string, string[]>();
   for (const a of aliases) {
     if (!byProduct.has(a.product_id)) continue;
@@ -151,6 +154,8 @@ export function buildMatcher(catalogue: CatalogueItem[], aliases: Alias[]): Matc
     aliasRows.push(row);
     literal.set(phrase, [...(literal.get(phrase) ?? []), row]);
     phonetic.set(row.phonetic, [...(phonetic.get(row.phonetic) ?? []), row]);
+    const ck = compactKey(phrase);
+    compact.set(ck, [...(compact.get(ck) ?? []), row]);
     aliasWordsByProduct.set(a.product_id, [...(aliasWordsByProduct.get(a.product_id) ?? []), a.phrase]);
   }
 
@@ -218,9 +223,10 @@ export function buildMatcher(catalogue: CatalogueItem[], aliases: Alias[]): Matc
   }
 
   function exactAlias(keys: string[], out: Map<number, Internal>): boolean {
-    for (const pass of ['literal', 'phonetic'] as const) {
+    for (const pass of ['literal', 'phonetic', 'compact'] as const) {
       for (const key of keys) {
-        const rows = pass === 'literal' ? literal.get(key) : phonetic.get(phoneticKey(key));
+        const rows =
+          pass === 'literal' ? literal.get(key) : pass === 'phonetic' ? phonetic.get(phoneticKey(key)) : compact.get(compactKey(key));
         if (!rows || rows.length === 0) continue;
         const shopRows = rows.filter((r) => r.shop);
         const use = shopRows.length > 0 ? shopRows : rows;

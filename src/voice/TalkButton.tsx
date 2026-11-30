@@ -1,0 +1,333 @@
+// Huge hold-to-talk button (web). Pointer down -> record, up -> send WAV, cancel/leave -> discard.
+// Space-bar hold on desktop. States: idle -> listening (meter) -> thinking (busy) -> done | error.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+
+// No extension on purpose: Metro must pick recorder.web.ts on web. `./recorder.ts` would load the native stub.
+import { createRecorder, RecorderException, type WebRecorder } from './recorder';
+import type { RecorderError, TalkButtonProps, TalkState } from './types.ts';
+
+const MIN_AUDIO_BYTES = 44 + 16_000 * 2 * 0.3; // shorter than ~300 ms is an accidental tap
+
+// Browsers only expose the microphone on HTTPS or localhost; a LAN address over http has no mediaDevices.
+const insecureOrigin = typeof window !== 'undefined' && window.isSecureContext === false;
+
+const ERROR_TEXT: Record<RecorderError | 'too_short' | 'failed', string> = {
+  permission_denied: 'Microphone blocked — allow it in the browser',
+  no_device: 'No microphone found — plug one in or type below',
+  unsupported: insecureOrigin
+    ? 'Microphone needs HTTPS or localhost — open this page on localhost, or type below'
+    : 'Voice is not supported in this browser — type below',
+  too_long: 'Too long — keep it under 15 seconds',
+  too_short: 'Too short — hold the button and speak',
+  failed: 'Something went wrong — try again',
+};
+
+const COLORS: Record<TalkState, string> = {
+  idle: '#14532D',
+  listening: '#B91C1C',
+  thinking: '#92400E',
+  done: '#14532D',
+  error: '#7F1D1D',
+};
+
+function isTypingTarget(t: EventTarget | null): boolean {
+  const el = t as HTMLElement | null;
+  if (!el || !el.tagName) return false;
+  const tag = el.tagName.toLowerCase();
+  return tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable === true;
+}
+
+export function TalkButton({
+  onAudio,
+  onText,
+  busy = false,
+  disabled = false,
+  spaceBarHold = true,
+  label = 'Hold to talk',
+}: TalkButtonProps) {
+  const [state, setState] = useState<TalkState>('idle');
+  const [level, setLevel] = useState(0);
+  const [errorKey, setErrorKey] = useState<keyof typeof ERROR_TEXT | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [typed, setTyped] = useState('');
+
+  const recRef = useRef<WebRecorder | null>(null);
+  const heldRef = useRef(false); // finger/key currently down
+  const activeRef = useRef(false); // recorder is live
+  const startingRef = useRef(false);
+  const onAudioRef = useRef(onAudio);
+  const busyRef = useRef(busy);
+  const viewRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    onAudioRef.current = onAudio;
+    busyRef.current = busy;
+  });
+  // Adjust state while rendering (React-endorsed) when the parent's busy flag falls: thinking -> done.
+  const [prevBusy, setPrevBusy] = useState(busy);
+  if (busy !== prevBusy) {
+    setPrevBusy(busy);
+    if (!busy) setState('done');
+  }
+
+  const getRecorder = useCallback((): WebRecorder | null => {
+    if (!recRef.current) {
+      try {
+        recRef.current = createRecorder();
+      } catch {
+        return null;
+      }
+    }
+    return recRef.current;
+  }, []);
+
+  const fail = useCallback((key: keyof typeof ERROR_TEXT) => {
+    setErrorKey(key);
+    setState('error');
+    setLevel(0);
+  }, []);
+
+  const finishRecording = useCallback(async () => {
+    const rec = recRef.current;
+    if (!rec || !activeRef.current) return;
+    activeRef.current = false;
+    try {
+      const wav = await rec.stop();
+      if (wav.size < MIN_AUDIO_BYTES) {
+        fail('too_short');
+        return;
+      }
+      setState('thinking');
+      await onAudioRef.current(wav);
+      setState((x) => (x === 'thinking' && !busyRef.current ? 'done' : x));
+    } catch (e) {
+      fail(e instanceof RecorderException ? e.code : 'failed');
+    }
+  }, [fail]);
+
+  const press = useCallback(async () => {
+    if (disabled || busyRef.current || heldRef.current || startingRef.current || activeRef.current) return;
+    heldRef.current = true;
+    setErrorKey(null);
+    setNote(null);
+    const rec = getRecorder();
+    if (!rec) {
+      heldRef.current = false;
+      fail('unsupported');
+      return;
+    }
+    startingRef.current = true;
+    setState('listening');
+    try {
+      await rec.start();
+    } catch (e) {
+      startingRef.current = false;
+      heldRef.current = false;
+      if (e instanceof RecorderException && e.code === 'unsupported' && e.cause === 'cancelled') {
+        setState('idle');
+        return;
+      }
+      fail(e instanceof RecorderException ? e.code : 'failed');
+      return;
+    }
+    startingRef.current = false;
+    activeRef.current = true;
+    if (!heldRef.current) {
+      // Released while the permission prompt / mic start was pending: discard.
+      rec.cancel();
+      activeRef.current = false;
+      setState('idle');
+    }
+  }, [disabled, fail, getRecorder]);
+
+  const release = useCallback(() => {
+    if (!heldRef.current) return;
+    heldRef.current = false;
+    void finishRecording();
+  }, [finishRecording]);
+
+  const abort = useCallback(() => {
+    if (!heldRef.current && !activeRef.current && !startingRef.current) return;
+    heldRef.current = false;
+    if (activeRef.current) {
+      activeRef.current = false;
+      recRef.current?.cancel();
+    }
+    setLevel(0);
+    setState('idle');
+  }, []);
+
+  // Recorder wiring: level meter + 15 s auto-stop.
+  useEffect(() => {
+    const rec = getRecorder();
+    if (!rec) return;
+    const offLevel = rec.onLevel(setLevel);
+    const offAuto = rec.onAutoStop(() => {
+      heldRef.current = false;
+      setNote('Stopped at 15 seconds');
+      void finishRecording();
+    });
+    return () => {
+      offLevel();
+      offAuto();
+    };
+  }, [getRecorder, finishRecording]);
+
+  useEffect(
+    () => () => {
+      recRef.current?.dispose();
+      recRef.current = null;
+    },
+    [],
+  );
+
+  // done -> idle after a moment.
+  useEffect(() => {
+    if (state !== 'done') return;
+    const t = setTimeout(() => setState((x) => (x === 'done' ? 'idle' : x)), 1200);
+    return () => clearTimeout(t);
+  }, [state]);
+
+  // Space-bar hold + no text selection / context menu on long-press (web only).
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!spaceBarHold || e.code !== 'Space' || e.repeat || isTypingTarget(e.target)) return;
+      e.preventDefault();
+      void press();
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (!spaceBarHold || e.code !== 'Space' || isTypingTarget(e.target)) return;
+      e.preventDefault();
+      release();
+    };
+    const onBlur = () => abort();
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    const node = viewRef.current;
+    const noMenu = (e: Event) => e.preventDefault();
+    node?.addEventListener('contextmenu', noMenu);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+      node?.removeEventListener('contextmenu', noMenu);
+    };
+  }, [spaceBarHold, press, release, abort]);
+
+  const shown: TalkState = busy ? 'thinking' : state;
+  const text =
+    shown === 'listening'
+      ? 'Listening… release to send'
+      : shown === 'thinking'
+        ? 'Thinking…'
+        : shown === 'error' && errorKey
+          ? ERROR_TEXT[errorKey]
+          : shown === 'done'
+            ? 'Done'
+            : label;
+
+  const submitTyped = () => {
+    const v = typed.trim();
+    if (!v || !onText || busy) return;
+    setTyped('');
+    void onText(v);
+  };
+
+  return (
+    <View style={styles.wrap}>
+      <View
+        ref={(n: unknown) => {
+          viewRef.current = n as HTMLElement | null;
+        }}
+        style={styles.noSelect}
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          accessibilityState={{ disabled: disabled || busy, busy }}
+          disabled={disabled}
+          // Pointer events (forwarded by react-native-web): down starts, up sends, cancel/leave discards.
+          onPointerDown={(e: { preventDefault?: () => void }) => {
+            e.preventDefault?.();
+            void press();
+          }}
+          onPointerUp={release}
+          onPointerCancel={abort}
+          onPointerLeave={abort}
+          style={[styles.button, { backgroundColor: disabled ? '#475569' : COLORS[shown] }]}
+        >
+          <View style={[styles.meter, { width: `${Math.round(level * 100)}%` }]} />
+          <Text style={styles.text} selectable={false}>
+            {text}
+          </Text>
+        </Pressable>
+      </View>
+      {note && shown !== 'error' ? <Text style={styles.note}>{note}</Text> : null}
+      {spaceBarHold && Platform.OS === 'web' ? <Text style={styles.hint}>or hold the space bar</Text> : null}
+      {onText ? (
+        <View style={styles.typedRow}>
+          <TextInput
+            value={typed}
+            onChangeText={setTyped}
+            onSubmitEditing={submitTyped}
+            placeholder="Or type here"
+            placeholderTextColor="#64748B"
+            style={styles.input}
+            returnKeyType="send"
+            editable={!busy}
+          />
+          <Pressable
+            accessibilityRole="button"
+            onPress={submitTyped}
+            disabled={busy || !typed.trim()}
+            style={[styles.send, (busy || !typed.trim()) && styles.sendOff]}
+          >
+            <Text style={styles.sendText}>Send</Text>
+          </Pressable>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const noSelect = Platform.select({
+  web: { userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', touchAction: 'none' },
+  default: {},
+}) as object;
+
+const styles = StyleSheet.create({
+  wrap: { width: '100%', gap: 10 },
+  noSelect: noSelect as never,
+  button: {
+    minHeight: 140,
+    width: '100%',
+    borderRadius: 24,
+    paddingHorizontal: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+    borderWidth: 3,
+    borderColor: '#FFFFFF',
+  },
+  meter: { position: 'absolute', left: 0, bottom: 0, height: 10, backgroundColor: '#FDE047' },
+  text: { color: '#FFFFFF', fontSize: 26, fontWeight: '800', textAlign: 'center' },
+  note: { fontSize: 18, color: '#92400E', textAlign: 'center' },
+  hint: { fontSize: 16, color: '#475569', textAlign: 'center' },
+  typedRow: { flexDirection: 'row', gap: 8 },
+  input: {
+    flex: 1,
+    minHeight: 52,
+    borderWidth: 2,
+    borderColor: '#334155',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    fontSize: 22,
+    color: '#0F172A',
+    backgroundColor: '#FFFFFF',
+  },
+  send: { minHeight: 52, paddingHorizontal: 22, borderRadius: 12, backgroundColor: '#1D4ED8', justifyContent: 'center' },
+  sendOff: { backgroundColor: '#94A3B8' },
+  sendText: { color: '#FFFFFF', fontSize: 22, fontWeight: '700' },
+});

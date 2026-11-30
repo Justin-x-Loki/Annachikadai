@@ -243,6 +243,14 @@ describe('match', () => {
     expect(top(run('Amul dud').cands[0] as Candidate[])).toBe('sp-amulmilk');
   });
 
+  it('real browser speech via Sarvam: "Ara kilo Surfexcel." (Wave 1.2)', () => {
+    const r = run('Ara kilo Surfexcel.');
+    const chunk = items(r.segs)[0]?.chunk;
+    expect(chunk?.quantity).toEqual({ value: 0.5, unit: 'kg', explicit: true });
+    expect(chunk?.product_phrase).toBe('surfexcel');
+    expect(top(r.cands[0] as Candidate[])).toBe('sp-surf500');
+  });
+
   it('phonetic keys collapse spelling variants', () => {
     expect(phoneticKey('sakkarai')).toBe(phoneticKey('sakare'));
     expect(phoneticKey('cheeni')).toBe(phoneticKey('chini'));

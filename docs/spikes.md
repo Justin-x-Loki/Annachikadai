@@ -66,3 +66,16 @@ Findings:
 ## Clean-up
 
 Each script signs in anonymously, creating throwaway `auth.users` rows (ids are printed by each script). Delete them after spikes; they own no data.
+
+## Wave 1.2 gate notes (30 Nov 2026) — closes spike (a), browser half
+
+- **Real speech from the browser recorder → Sarvam works.** `/dev/voice` (Chrome desktop, localhost): 16 kHz mono WAV from the AudioWorklet recorder → `voice` stub `stt` spike mode → `saaras:v4`, `mode=translit`. Spoken *"arai kilo Surf Excel"* came back as **"Ara kilo Surfexcel."**, `language_code: ta-IN` (p = 0.945), **Sarvam 329 ms**, browser round trip 502 ms.
+- Two new ASR spellings found and fixed in the language core (regression test in `lang.test.ts`):
+  - `ara` = *arai* (0.5) — was parsed as an unknown word, so the line became 1 kg.
+  - Joined brand words (`surfexcel`): `match.ts` now has a third, space-insensitive alias pass (phonetic key with spaces removed).
+- **Mic start:** warm holds capture the full duration (2.0 s hold → 2.0 s WAV). The **first** hold after page load loses ~1 s while getUserMedia + the worklet open. **2B:** pre-warm the recorder when the counter screen mounts (permission already granted), so the first word of the day isn't clipped.
+- **Metro platform files:** import platform-split modules **without** an extension (`./recorder`, `@/voice/tts`). `./recorder.ts` bypasses Metro's `.web.ts` resolution and silently loads the native stub (this broke the talk button until fixed; tsc can't catch it because both export the same names).
+- **CORS:** the stub allows only `http://localhost:8081` / `127.0.0.1:8081`. When Expo falls back to 8082 (port busy), the preflight succeeds but the browser drops the POST → "Failed to send a request to the Edge Function". **2A:** allow any `http://localhost:<port>` / `127.0.0.1:<port>` in dev, plus the Vercel origin.
+- **Login shell:** Try as owner (all 3 shops) lands on Counter, Try as customer lists the 3 shops and reads a catalogue under RLS, sessions survive reload, sign-out returns to login (checked with Playwright on installed Chrome; Playwright's own Chromium isn't downloaded here — use `channel: 'chrome'` or run `npx playwright install chromium` before 3A).
+- Not yet checked: Chrome on Android (needs `chrome://inspect` port forwarding to keep `localhost`), Tamil/Hindi TTS voices (depend on the OS).
+- Anonymous users created by builder and gate checks were deleted (service-role admin API, anonymous-only guard).
