@@ -48,6 +48,22 @@ beforeEach(() => {
 });
 
 describe('briefing store', () => {
+  it('gives up on a stalled get_briefing after 15 s and says the network is slow', async () => {
+    vi.useFakeTimers();
+    try {
+      getBriefing.mockImplementation(() => new Promise(() => {}));
+      useBriefingStore.setState({ shopId: 'shop' });
+      const p = playBriefing();
+      await vi.advanceTimersByTimeAsync(15_000);
+      await p;
+      expect(useBriefingStore.getState()).toMatchObject({ status: 'error', briefing: null, error: 'Network is slow, say it again' });
+      expect(speak).toHaveBeenCalledWith('Network is slow, say it again', 'en');
+      expect(isBriefingPlaying()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('loads through get_briefing for the given shop', async () => {
     getBriefing.mockResolvedValue(briefing);
     await loadBriefing('shop');

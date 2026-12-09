@@ -9,6 +9,7 @@ import { createTts } from '@/voice/tts';
 import type { Tts } from '@/voice/types.ts';
 
 import { buildBriefingScript, type BriefingScript } from './briefing.ts';
+import { SLOW_NETWORK_MESSAGE, withTimeout } from './rpcTimeout.ts';
 
 export type BriefingStatus = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -87,7 +88,7 @@ export const useBriefingStore = create<BriefingState>((set, get) => ({
     if (other) get().stop();
     set({ shopId, status: 'loading', error: null, playedDay: readPlayed(shopId), ...(other ? { briefing: null } : {}) });
     try {
-      const briefing = await getBriefing({ p_shop_id: shopId });
+      const briefing = await withTimeout(getBriefing({ p_shop_id: shopId }));
       if (mine === loadSeq) set({ briefing, status: 'ready' });
     } catch (e) {
       if (mine === loadSeq) set({ status: 'error', error: e instanceof Error ? e.message : 'Could not load the briefing' });
@@ -105,6 +106,7 @@ export const useBriefingStore = create<BriefingState>((set, get) => ({
     if (!get().briefing && shopId) await get().load(shopId);
     const { briefing } = get();
     const voice = getTts();
+    if (!briefing && voice && get().error === SLOW_NETWORK_MESSAGE) voice.speak(SLOW_NETWORK_MESSAGE, 'en');
     if (!briefing || !voice) return;
     // A device without a Tamil or Hindi voice would stay silent: fall back to English, text included.
     let { lang } = get();

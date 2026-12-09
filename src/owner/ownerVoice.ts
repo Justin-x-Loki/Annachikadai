@@ -19,6 +19,7 @@ import { useBriefingStore } from './briefingStore.ts';
 import { useOwnerCatalogue } from './catalogueStore.ts';
 import { billAwaitingPayment, useCloseFlow, VOICE_CLOSE_UNDO_MS } from './closeFlow.ts';
 import { pickupOrderToBill } from './pickup.ts';
+import { withTimeout } from './rpcTimeout.ts';
 import { receiveStock, removeStock } from './stock.ts';
 import { cleanName, summariseIntents } from './transcript.ts';
 import {
@@ -106,8 +107,8 @@ export function liveDeps(index: CatalogueIndex): OwnerVoiceDeps {
       return { ...r, changed: after[after.length - 1] !== before };
     },
     undoBills: () => useBillStore.getState().undo(),
-    markOrderReady: (code) => markOrderReady({ p_order_code: code }),
-    pickup: (code) => pickupOrderToBill(code),
+    markOrderReady: (code) => withTimeout(markOrderReady({ p_order_code: code })),
+    pickup: (code) => withTimeout(pickupOrderToBill(code)),
     startClose(billNo) {
       const bill = useBillStore.getState().bills[billNo];
       const shop = useSession.getState().shop;
@@ -145,8 +146,8 @@ export function liveDeps(index: CatalogueIndex): OwnerVoiceDeps {
       hideToast(); // the close Undo toast no longer applies
       await useCloseFlow.getState().pay(mode);
     },
-    receive: (id, qty) => receiveStock(id, qty, 'Stock received (voice)'),
-    unreceive: (id, qty) => removeStock(id, qty, 'Undo voice stock receipt'),
+    receive: (id, qty) => withTimeout(receiveStock(id, qty, 'Stock received (voice)')),
+    unreceive: (id, qty) => withTimeout(removeStock(id, qty, 'Undo voice stock receipt')),
     briefing(action) {
       const b = useBriefingStore.getState();
       if (action === 'stop') {
@@ -214,7 +215,7 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
     if (!shopId || get().busy) return;
     set({ busy: true });
     try {
-      const [resp, index] = await Promise.all([call(), useOwnerCatalogue.getState().ready]);
+      const [resp, index] = await Promise.all([call(), withTimeout(useOwnerCatalogue.getState().ready)]);
       await handle(resp, index);
     } catch (e) {
       // A timeout arrives here as "Didn't get that, say it again" (src/lib/voice.ts).
