@@ -16,6 +16,32 @@ export type ClosePhase = 'review' | 'countdown' | 'closing' | 'closed' | 'paid';
 export const VOICE_CLOSE_UNDO_MS = 5_000;
 /** How long "Paid" stays on the sheet before it puts itself away. */
 export const PAID_LINGER_MS = 1_200;
+/**
+ * supabase-js RPCs have no timeout: on a stalled network a close or payment would hang forever,
+ * leaving the sheet on "Closing…" with no way out and the talk dock busy. Give up after this long;
+ * close_bill is idempotent on client_bill_id, so "Retry close bill" is safe.
+ */
+export const RPC_TIMEOUT_MS = 15_000;
+export const CLOSE_TIMEOUT_MESSAGE = 'No reply from the server. Check the network, then tap Retry close bill.';
+export const PAY_TIMEOUT_MESSAGE = 'No reply from the server. Check the network, then say or tap the payment again.';
+
+class RpcTimeout extends Error {}
+
+function withTimeout<T>(p: Promise<T>, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new RpcTimeout(message)), RPC_TIMEOUT_MS);
+    p.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      (e: unknown) => {
+        clearTimeout(t);
+        reject(e);
+      },
+    );
+  });
+}
 
 export interface OpenCloseArgs {
   /** Snapshot of the bill: the store removes the bill once it is closed. */
@@ -100,14 +126,27 @@ export const useCloseFlow = create<CloseFlowState>((set, get) => ({
     const h = handlers;
     set({ phase: 'closing', error: null, endsAt: null });
     inFlight = (async () => {
+      const closing = h.close();
       try {
-        const r = await h.close();
+        const r = await withTimeout(closing, CLOSE_TIMEOUT_MESSAGE);
         if (handlers !== h) return r; // sheet was replaced meanwhile
         set({ result: r, phase: 'closed' });
         h.onClosed?.(r);
         return r;
       } catch (e) {
         if (handlers === h) set({ phase: 'review', error: errMsg(e) });
+        if (e instanceof RpcTimeout) {
+          // The slow close may still land (and remove the bill from the store): show it as closed
+          // then, instead of leaving a Retry that can only fail with "Bill N is not open".
+          closing.then(
+            (r) => {
+              if (handlers !== h || get().phase !== 'review' || inFlight) return;
+              set({ result: r, phase: 'closed', error: null });
+              h.onClosed?.(r);
+            },
+            () => undefined,
+          );
+        }
         return null;
       } finally {
         inFlight = null;
@@ -134,7 +173,7 @@ export const useCloseFlow = create<CloseFlowState>((set, get) => ({
     const h = handlers;
     set({ paying: mode });
     try {
-      await markBillPaid({ p_bill_id: result.bill_id, p_mode: mode });
+      await withTimeout(markBillPaid({ p_bill_id: result.bill_id, p_mode: mode }), PAY_TIMEOUT_MESSAGE);
       set({ paying: null, paidMode: mode, phase: 'paid' });
       h?.onPaid?.(mode, result);
       clearTimer();

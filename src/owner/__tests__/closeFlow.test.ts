@@ -1,7 +1,16 @@
 import type { OpenBill } from '@shared/contracts/types.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { billAwaitingPayment, PAID_LINGER_MS, useCloseFlow, VOICE_CLOSE_UNDO_MS, type Closed } from '../closeFlow.ts';
+import {
+  billAwaitingPayment,
+  CLOSE_TIMEOUT_MESSAGE,
+  PAID_LINGER_MS,
+  PAY_TIMEOUT_MESSAGE,
+  RPC_TIMEOUT_MS,
+  useCloseFlow,
+  VOICE_CLOSE_UNDO_MS,
+  type Closed,
+} from '../closeFlow.ts';
 
 const markBillPaid = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/db.ts', () => ({ markBillPaid }));
@@ -79,6 +88,49 @@ describe('close flow', () => {
     await expect(useCloseFlow.getState().pay('upi')).rejects.toThrow('unknown product for this shop');
     expect(useCloseFlow.getState()).toMatchObject({ phase: 'review', error: 'unknown product for this shop' });
     expect(markBillPaid).not.toHaveBeenCalled();
+  });
+
+  it('a close that never answers times out to Retry instead of hanging on "Closing…" (review regression)', async () => {
+    let land: (r: Closed) => void = () => undefined;
+    const close = vi
+      .fn()
+      .mockImplementationOnce(() => new Promise<Closed>((res) => (land = res)))
+      .mockResolvedValueOnce(closed);
+    useCloseFlow.getState().open({ bill, shop, close, voice: true });
+    const paying = useCloseFlow.getState().pay('cash').catch((e: Error) => e.message);
+    await vi.advanceTimersByTimeAsync(RPC_TIMEOUT_MS);
+    expect(await paying).toBe(CLOSE_TIMEOUT_MESSAGE);
+    expect(useCloseFlow.getState()).toMatchObject({ phase: 'review', error: CLOSE_TIMEOUT_MESSAGE });
+    // Retry is safe (idempotent close) and works.
+    await expect(useCloseFlow.getState().confirm()).resolves.toEqual(closed);
+    expect(useCloseFlow.getState().phase).toBe('closed');
+    land(closed); // the stalled first call landing late changes nothing
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useCloseFlow.getState().phase).toBe('closed');
+  });
+
+  it('a stalled close that lands after the timeout shows the bill as closed', async () => {
+    let land: (r: Closed) => void = () => undefined;
+    const close = vi.fn(() => new Promise<Closed>((res) => (land = res)));
+    useCloseFlow.getState().open({ bill, shop, close });
+    void useCloseFlow.getState().confirm();
+    await vi.advanceTimersByTimeAsync(RPC_TIMEOUT_MS);
+    expect(useCloseFlow.getState().phase).toBe('review');
+    land(closed);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useCloseFlow.getState()).toMatchObject({ phase: 'closed', result: closed, error: null });
+  });
+
+  it('a payment that never answers times out and can be tried again', async () => {
+    const close = vi.fn().mockResolvedValue(closed);
+    markBillPaid.mockImplementationOnce(() => new Promise(() => undefined));
+    useCloseFlow.getState().open({ bill, shop, close, voice: true });
+    const paying = useCloseFlow.getState().pay('upi').catch((e: Error) => e.message);
+    await vi.advanceTimersByTimeAsync(RPC_TIMEOUT_MS);
+    expect(await paying).toBe(PAY_TIMEOUT_MESSAGE);
+    expect(useCloseFlow.getState()).toMatchObject({ phase: 'closed', paying: null });
+    await useCloseFlow.getState().pay('upi');
+    expect(useCloseFlow.getState().phase).toBe('paid');
   });
 
   it('a failed payment keeps the sheet open on the closed bill', async () => {
