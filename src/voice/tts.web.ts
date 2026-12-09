@@ -3,41 +3,16 @@
 import type { Language } from '@shared/contracts/types.ts';
 
 import { NotImplemented } from './recorderShared.ts';
+import { LOCALE, norm, pickVoiceBy, SPLIT_ABOVE_CHARS, splitSentences } from './ttsShared.ts';
 import type { Tts, TtsSpeakOptions } from './types.ts';
 
 export { NotImplemented };
 
-const LOCALE: Record<Language, string> = { ta: 'ta-IN', hi: 'hi-IN', en: 'en-IN' };
-const FALLBACK_ORDER = ['ta-IN', 'hi-IN', 'en-IN'];
-
-function norm(tag: string): string {
-  return tag.replace('_', '-').toLowerCase();
-}
+export { splitSentences };
 
 /** Pure voice picker (exported for tests). */
 export function pickVoice(voices: readonly SpeechSynthesisVoice[], lang: Language): SpeechSynthesisVoice | null {
-  const order = [LOCALE[lang], ...FALLBACK_ORDER.filter((l) => l !== LOCALE[lang])];
-  for (const tag of order) {
-    const exact = voices.find((v) => norm(v.lang) === norm(tag));
-    if (exact) return exact;
-  }
-  for (const tag of order) {
-    const prefix = norm(tag).split('-')[0];
-    const loose = voices.find((v) => norm(v.lang).startsWith(prefix));
-    if (loose) return loose;
-  }
-  return null;
-}
-
-/**
- * Splits text into sentences (exported for tests). Chrome cuts a single long utterance off after
- * about 15 seconds with some voices, so anything longer than a short echo is queued in pieces.
- */
-export function splitSentences(text: string): string[] {
-  return text
-    .split(/(?<=[.!?।])\s+/u)
-    .map((s) => s.trim())
-    .filter(Boolean);
+  return pickVoiceBy(voices, lang, (v) => v.lang);
 }
 
 export function createTts(): Tts {
@@ -52,7 +27,7 @@ export function createTts(): Tts {
     }
     synth.cancel();
     const voice = pickVoice(voices, lang);
-    const parts = text.length > 140 ? splitSentences(text) : [text];
+    const parts = text.length > SPLIT_ABOVE_CHARS ? splitSentences(text) : [text];
     let ended = false;
     const end = () => {
       if (ended) return;
