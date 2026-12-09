@@ -327,6 +327,11 @@ export function joinOrderCodes(text: string): string {
       end = k;
       if (/[.?!;]$/.test((words[k] as (typeof words)[number]).tok)) break;
     }
+    // "order 4 8 2 1 do": a trailing "do" is the verb "give", not a fifth digit.
+    while (digits.length > 4 && end > w && (words[end] as (typeof words)[number]).c === 'do') {
+      end--;
+      digits = digits.slice(0, -1);
+    }
     if (end > w && digits.length === 4) {
       let near = false;
       for (let k = 1; k <= CONTEXT_WINDOW; k++) if (isContext(w - k) || isContext(end + k)) near = true;

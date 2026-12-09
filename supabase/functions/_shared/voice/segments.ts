@@ -9,7 +9,7 @@ import { parseChunk } from '../lang/normalise.ts';
 import { prenormalise, type PrenormaliseResult } from '../lang/prenormalise.ts';
 import { segmentUtterance } from '../lang/segment.ts';
 import type { SegmentInfo } from './types.ts';
-import { isSuspectQuantity, WEAK_SCORE } from './validate.ts';
+import { isSuspectQuantity, MAX_ITEM_QTY, MAX_RECEIVE_QTY, WEAK_SCORE } from './validate.ts';
 
 /** Products every kirana sells and every demo uses; also sent to speech-to-text as keyterms. */
 export const HERO_PRODUCTS = ['Parle-G', 'Surf Excel', 'Fortune', 'Maggi'] as const;
@@ -66,7 +66,8 @@ export function buildSegments(transcript: string, shop: ShopLang): BuiltSegments
       const { qty, unit } = resolveLineQuantity(s.chunk, item);
       return [{ ...c, qty, unit, price_paise: item.price_paise }];
     });
-    const qty_suspect = isSuspectQuantity(s.chunk.quantity);
+    // A stock question has no quantity to doubt; a receipt may be larger than any sale.
+    const qty_suspect = s.role !== 'stock_query' && isSuspectQuantity(s.chunk.quantity, s.role === 'receive_stock' ? MAX_RECEIVE_QTY : MAX_ITEM_QTY);
     const weak = !qty_suspect && s.chunk.product_phrase.length > 0 && (candidates[0]?.score ?? 0) < WEAK_SCORE;
     if (candidates.length === 0 && s.chunk.product_phrase) {
       // Nothing above the normal floor: keep whatever faint matches exist as chips of last resort.
@@ -84,6 +85,7 @@ export function buildSegments(transcript: string, shop: ShopLang): BuiltSegments
       product_phrase: s.chunk.product_phrase,
       ...(qty_suspect ? { qty_suspect } : {}),
       ...(weak ? { weak } : {}),
+      ...(s.role ? { role: s.role } : {}),
     };
   });
 

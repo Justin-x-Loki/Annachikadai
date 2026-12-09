@@ -9,11 +9,13 @@ import type { Intent } from '../contracts/intents.ts';
 import {
   type ParsedVoiceRequest,
   type StockAnswer,
+  type StockCount,
   type Substitute,
   type Timings,
   type VoiceError,
   type VoiceResponse,
 } from '../contracts/voice.ts';
+import { labelOf } from '../lang/match.ts';
 import { stockBand } from '../stock.ts';
 import { loadCatalogue, peekCatalogue, SHOP_PRODUCT_SELECT, toCatalogueItem, type ShopCatalogue, type ShopProductRow } from './catalogue-cache.ts';
 import { buildEcho, languageOf } from './echo-text.ts';
@@ -148,6 +150,28 @@ async function buildStockAnswers(
   ).then((all) => all.filter((x): x is StockAnswer => x !== null));
 }
 
+/** Owner only: exact counts, re-read so the answer is not up to 60 s stale. */
+async function buildStockCounts(client: SupabaseClient, shopId: string, ids: string[], cat: ShopCatalogue): Promise<StockCount[]> {
+  const { data } = await client.from('shop_products').select(SHOP_PRODUCT_SELECT).eq('shop_id', shopId).in('id', ids);
+  const fresh = new Map(
+    ((data ?? []) as ShopProductRow[]).map((r) => toCatalogueItem(r)).filter((x) => x !== null).map((x) => [x.shop_product_id, x]),
+  );
+  return ids.flatMap((id): StockCount[] => {
+    const item = fresh.get(id) ?? cat.byId.get(id);
+    if (!item) return [];
+    return [
+      {
+        shop_product_id: id,
+        name: labelOf(item),
+        stock: item.stock,
+        unit: item.is_loose ? item.unit : 'pcs',
+        reorder_level: item.reorder_level,
+        stock_band: stockBand(item.stock, item.reorder_level),
+      },
+    ];
+  });
+}
+
 function meanConfidence(intents: readonly Intent[]): number | null {
   const c = intents.flatMap((i) => (i.type === 'add_items' ? i.items.map((x) => x.confidence) : []));
   return c.length ? Math.round((c.reduce((a, b) => a + b, 0) / c.length) * 1000) / 1000 : null;
@@ -206,8 +230,15 @@ export async function runPipeline(args: {
   const built = buildSegments(transcript, shop);
   const segments: SegmentInfo[] = built.segments;
   const normalised = built.prenormalised.text;
-  // Customers have no bills: bill commands are meaningless there, so drop them.
-  const usable = req.mode === 'owner' ? segments : segments.filter((s) => s.type === 'item');
+  // Customers have no bills, stock counts or stock receipts: commands are dropped and item roles ignored.
+  const usable: SegmentInfo[] =
+    req.mode === 'owner'
+      ? segments
+      : segments.flatMap((s): SegmentInfo[] => {
+          if (s.type !== 'item') return [];
+          const { role: _role, ...plain } = s;
+          return [plain];
+        });
   timings.match_ms = ms(tMatch);
 
   const language: Language =
@@ -215,7 +246,8 @@ export async function runPipeline(args: {
 
   // ---- LLM (skipped when there is nothing for it to decide)
   // A segment whose number cannot be a quantity ("4821") is never shown to the LLM: validate.ts asks about it.
-  const forLlm = usable.filter((s) => s.type !== 'item' || !s.qty_suspect);
+  // Stock questions and stock receipts (item roles) are resolved by validate.ts without the LLM.
+  const forLlm = usable.filter((s) => s.type !== 'item' || (!s.qty_suspect && !s.role));
   // Deterministic fast path: every item locked by the matcher and nothing context-dependent said.
   const fastCalls = fastPathCalls(req.mode, normalised, forLlm);
   const needLlm = fastCalls === null && forLlm.some((s) => s.type === 'item');
@@ -259,7 +291,14 @@ export async function runPipeline(args: {
     if (ids.length) stockAnswers = await buildStockAnswers(client, req.shop_id, ids, shop);
   }
 
-  const echo = buildEcho({ mode: req.mode, language, intents, byId: shop.byId, context: req.context, stockAnswers });
+  // ---- owner query_stock: the exact count (authorise() has already checked this is the shop's owner)
+  let stockCounts: StockCount[] = [];
+  if (req.mode === 'owner') {
+    const ids = [...new Set(intents.flatMap((i) => (i.type === 'query_stock' ? i.shop_product_ids : [])))];
+    if (ids.length) stockCounts = await buildStockCounts(client, req.shop_id, ids, shop);
+  }
+
+  const echo = buildEcho({ mode: req.mode, language, intents, byId: shop.byId, context: req.context, stockAnswers, stockCounts });
   timings.total_ms = ms(t0);
   const model = llm?.model ?? null;
   const response: VoiceResponse = {
@@ -268,7 +307,9 @@ export async function runPipeline(args: {
     language: stt?.value.language ?? null,
     intents,
     echo_text: echo,
-    ...(stockAnswers.length ? { resolved: { stock_answers: stockAnswers } } : {}),
+    ...(stockAnswers.length || stockCounts.length
+      ? { resolved: { stock_answers: stockAnswers, ...(req.mode === 'owner' ? { stock_counts: stockCounts } : {}) } }
+      : {}),
     model,
     fast_path: !needLlm,
     timings,

@@ -23,8 +23,10 @@ Rules
 10. CATALOGUE DIGEST (only present when some segment is marked WEAK): one line per product, "id | name". For a WEAK segment, if its candidates do not fit what was said, pick the digest product that SOUNDS like the spoken words and add it with confidence 0.7 or lower; set "spoken" to that segment's words and use the quantity heard. Never use digest ids for any other segment.`;
 
 const OWNER_RULES = `
-Mode: OWNER at the billing counter. Allowed tools: switch_bill, add_items, remove_item, set_qty, close_bill, cancel_bill, mark_order_ready, ask_clarification.
+Mode: OWNER at the billing counter. Allowed tools: switch_bill, add_items, remove_item, set_qty, close_bill, cancel_bill, mark_order_ready, pickup_order, mark_paid, query_stock, receive_stock, briefing, ask_clarification.
 "remove_item" / "set_qty" refer to lines already on the open bills (see context). "last wala hatao" = remove_item target "last".
+Order codes are four digits, often read one digit at a time: "4 8 2 1", "four eight two one", "naalu ettu rendu onnu" all mean order_code "4821". A four-digit number is never a quantity.
+A question about how much is left ("evlo irukku", "kitna bacha", "how many") is query_stock, and goods arriving ("maal aaya", "stock vandhachu") is receive_stock: neither one adds anything to a bill.
 
 Examples (utterance -> tool calls)
 - "Bill 1, rendu kilo sakkarai, Fortune wala tel one litre" -> add_items {items:[sugar 2 kg conf 0.95, Fortune 1 L oil qty 1 pcs conf 0.92]} (Bill 1 itself is a handled COMMAND)
@@ -32,7 +34,13 @@ Examples (utterance -> tool calls)
 - "Surf hatao" with a Surf line on Bill 1 -> remove_item {target:<that line's id>}
 - "sakkarai moonu kilo aakku" -> set_qty {shop_product_id:<sugar id>, qty:3}
 - "Bill 2 chhota Surf" -> add_items {bill_no:2, items:[smallest Surf pack qty 1 conf 0.9]}
-- "ek packet sdfgh" with no sensible candidate -> ask_clarification {question:"Which item?", options:[top candidates], spoken_phrase:"sdfgh", then:"add_items"}`;
+- "ek packet sdfgh" with no sensible candidate -> ask_clarification {question:"Which item?", options:[top candidates], spoken_phrase:"sdfgh", then:"add_items"}
+- "order 4 8 2 1 ready" / "4821 redy" / "order 4821 ready pannu" -> mark_order_ready {order_code:"4821"}
+- "4821 pickup" / "bill 4821" / "order 4821 kudunga" / "order four eight two one de do" -> pickup_order {order_code:"4821"}
+- "cash" -> mark_paid {mode:"cash"}; "UPI vandhachu" / "GPay aa gaya" / "paid" -> mark_paid {mode:"upi"}; "kadan" / "udhaar" / "credit" -> mark_paid {mode:"credit"}
+- "Surf evlo irukku?" / "Surf kitna bacha?" / "how many Surf" -> query_stock {shop_product_ids:[Surf candidates]}
+- "maal aaya, pathu Surf" / "10 Surf aaya" / "stock vandhachu 5 Fortune" -> receive_stock {items:[{shop_product_id:<Surf id>, qty:10}]}
+- "briefing" / "inniku enna" / "aaj ka hisaab" -> briefing {action:"play"}; "stop" / "chup" -> briefing {action:"stop"}`;
 
 const CUSTOMER_RULES = `
 Mode: CUSTOMER shopping by voice at one shop. Allowed tools: add_items (adds to the cart), remove_item, set_qty, query_stock, place_order, ask_clarification.

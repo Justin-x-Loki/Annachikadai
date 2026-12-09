@@ -6,13 +6,17 @@ import { z } from 'zod';
 import {
   AddItemsIntent,
   AskClarificationIntent,
+  BriefingIntent,
   CancelBillIntent,
   CloseBillIntent,
   CUSTOMER_INTENTS,
   MarkOrderReadyIntent,
+  MarkPaidIntent,
   OWNER_INTENTS,
+  PickupOrderIntent,
   PlaceOrderIntent,
   QueryStockIntent,
+  ReceiveStockIntent,
   RemoveItemIntent,
   SetQtyIntent,
   SwitchBillIntent,
@@ -34,7 +38,11 @@ const ARG_SCHEMAS: Record<IntentType, z.ZodType> = {
   close_bill: CloseBillIntent.omit({ type: true }),
   cancel_bill: CancelBillIntent.omit({ type: true }),
   mark_order_ready: MarkOrderReadyIntent.omit({ type: true }),
-  query_stock: QueryStockIntent.omit({ type: true }),
+  pickup_order: PickupOrderIntent.omit({ type: true }),
+  mark_paid: MarkPaidIntent.omit({ type: true, mode_inferred: true }),
+  query_stock: QueryStockIntent.omit({ type: true, shop_product_id: true }),
+  receive_stock: ReceiveStockIntent.omit({ type: true }),
+  briefing: BriefingIntent.omit({ type: true }),
   place_order: PlaceOrderIntent.omit({ type: true }),
   ask_clarification: AskClarificationIntent.omit({ type: true }),
 };
@@ -48,8 +56,17 @@ const DESCRIPTIONS: Record<IntentType, string> = {
   set_qty: 'Change the quantity of a line already on the bill/cart ("sugar moonu kilo aakku"). qty is the NEW total.',
   close_bill: 'Close a bill ("Bill 1 close", "total karo"). Omit bill_no for the active bill.',
   cancel_bill: 'Cancel a bill ("Bill 2 cancel").',
-  mark_order_ready: 'Mark a customer order ready by its 4-digit code ("4821 ready").',
-  query_stock: 'The customer asks if items are available or what they cost ("Fortune oil irukka? How much?"). 1 to 5 candidate ids.',
+  mark_order_ready: 'Mark a customer order ready by its 4-digit code ("4821 ready", "order 4 8 2 1 ready" = code "4821").',
+  pickup_order:
+    'The customer has come to collect order NNNN ("4821 pickup", "bill 4821", "order 4821 kudunga", "order 4821 de do"). order_code = the four digits as a string.',
+  mark_paid: 'Payment received for the bill just closed. mode: "cash", "upi" ("UPI vandhachu", "GPay", "paid") or "credit" ("kadan", "udhaar", "khata").',
+  query_stock:
+    'Customer: asks if items are available or what they cost ("Fortune oil irukka? How much?"). ' +
+    'Owner: asks how many are left in stock ("Surf evlo irukku?", "Surf kitna bacha?", "how many Surf"). 1 to 5 candidate ids. Never add the item to a bill for a question.',
+  receive_stock:
+    'Goods arrived and go INTO stock, not onto a bill ("maal aaya, pathu Surf", "10 Surf aaya", "stock vandhachu 5 Fortune"). ' +
+    'items: candidate ids with the quantity received (packs, or kg / l for loose goods).',
+  briefing: 'Play ("briefing", "inniku enna", "aaj ka hisaab") or stop ("stop", "chup") the spoken daily briefing.',
   place_order: 'The customer wants to place / confirm the order ("order pannunga", "place order"). Takes no arguments.',
   ask_clarification:
     'No usable guess at all. Ask ONE short question with up to 5 options from the candidates. ' +

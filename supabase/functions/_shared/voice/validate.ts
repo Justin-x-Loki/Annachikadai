@@ -11,41 +11,53 @@
 //    arrives as a "?" line with chips.
 //  - Clarification questions are fixed localised strings (echo-text.ts), never LLM text, and carry at
 //    least two options when the caller supplies fallback options.
-import type { ParsedQuantity } from '../contracts/lang.ts';
+//  - Hands-free loop: pickup_order / mark_paid / briefing come from segment.ts commands. Item segments
+//    with a role (stock question, stock receipt; owner mode) are resolved here without the LLM:
+//    query_stock for a usable match, receive_stock only for a locked match with a spoken quantity,
+//    anything less certain becomes a clarification whose `then` says what the chip should do.
+import type { ItemRole, ParsedQuantity } from '../contracts/lang.ts';
 import type { Language, Unit } from '../contracts/types.ts';
 import {
   IntentItemSchema,
   IntentSchema,
   LOW_CONFIDENCE,
+  ReceiveStockItemSchema,
   type Choice,
   type Intent,
   type IntentType,
+  type ReceiveStockItem,
 } from '../contracts/intents.ts';
 import type { VoiceContext, VoiceMode } from '../contracts/voice.ts';
 import { clarifyText, type ClarifyKind } from './echo-text.ts';
 import { intentTypesFor } from './tools.ts';
 import type { CandidateLine, ProposedCall, SegmentInfo } from './types.ts';
 
-const COMMAND_TYPES: readonly IntentType[] = ['switch_bill', 'close_bill', 'cancel_bill', 'mark_order_ready'];
+const COMMAND_TYPES: readonly IntentType[] = [
+  'switch_bill', 'close_bill', 'cancel_bill', 'mark_order_ready', 'pickup_order', 'mark_paid', 'briefing',
+];
 const MAX_OPTIONS = 5;
 const MAX_ALTERNATIVES = 4;
 const MIN_OPTIONS = 2;
 
 /** No bill line is ever more than this many packs / kg / litres. */
 export const MAX_ITEM_QTY = 200;
+/** A stock receipt can be bigger than a sale, but "4821 Surf aaya" is still a misheard order code. */
+export const MAX_RECEIVE_QTY = 1000;
+/** Packs of one product whose scores are this close all get a count in an owner stock answer. */
+const QUERY_TIE_WINDOW = 0.05;
 /** Confidence ceiling for a product the LLM picked from the catalogue digest. */
 export const DIGEST_CONFIDENCE_CAP = 0.7;
 /** A segment is weak (rescue path) when it has no candidate or its best score is below this. */
 export const WEAK_SCORE = 0.5;
 
 /** Line quantity in the cap's terms: grams / millilitres count as kg / l. */
-export function qtyTooLarge(qty: number, unit: Unit | null): boolean {
-  return (unit === 'g' || unit === 'ml' ? qty / 1000 : qty) > MAX_ITEM_QTY;
+export function qtyTooLarge(qty: number, unit: Unit | null, max = MAX_ITEM_QTY): boolean {
+  return (unit === 'g' || unit === 'ml' ? qty / 1000 : qty) > max;
 }
 
 /** True when the number heard in a chunk cannot be an item quantity ("4821", "500 Maggi"). */
-export function isSuspectQuantity(q: ParsedQuantity): boolean {
-  return q.explicit && qtyTooLarge(q.value, q.unit);
+export function isSuspectQuantity(q: ParsedQuantity, max = MAX_ITEM_QTY): boolean {
+  return q.explicit && qtyTooLarge(q.value, q.unit, max);
 }
 
 export interface PositionedIntent {
@@ -75,7 +87,7 @@ export interface ValidateResult {
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-interface Pool {
+export interface Pool {
   /** id -> display label, for every id the LLM may use. */
   labels: Map<string, string>;
   /** id -> candidate-segment indices that offered it. */
@@ -87,6 +99,8 @@ interface Pool {
   digest: ReadonlyMap<string, string> | null;
   /** Weak segments not yet claimed by a digest pick. */
   weakFree: SegList[];
+  /** Segments already taken by an earlier add_items call (see claimPosition). */
+  claimed: Set<number>;
 }
 
 interface SegList {
@@ -95,6 +109,9 @@ interface SegList {
   candidates: CandidateLine[];
   suspect: boolean;
   weak: boolean;
+  role: ItemRole | null;
+  /** True when a number was actually spoken in the chunk. */
+  explicitQty: boolean;
 }
 
 function buildPool(input: ValidateInput): Pool {
@@ -104,10 +121,19 @@ function buildPool(input: ValidateInput): Pool {
   const lists: Pool['lists'] = [];
   for (const s of segments) {
     if (s.type !== 'item') continue;
-    lists.push({ index: s.index, raw: s.raw, candidates: s.candidates, suspect: s.qty_suspect === true, weak: s.weak === true });
+    lists.push({
+      index: s.index,
+      raw: s.raw,
+      candidates: s.candidates,
+      suspect: s.qty_suspect === true,
+      weak: s.weak === true,
+      role: s.role ?? null,
+      explicitQty: s.quantity.explicit,
+    });
     for (const c of s.candidates) {
       labels.set(c.shop_product_id, c.label);
-      segmentsOf.set(c.shop_product_id, [...(segmentsOf.get(c.shop_product_id) ?? []), s.index]);
+      // Stock questions / receipts are resolved separately: they never position a bill intent.
+      if (!s.role) segmentsOf.set(c.shop_product_id, [...(segmentsOf.get(c.shop_product_id) ?? []), s.index]);
     }
   }
   // Lines already on the bills / cart are valid targets for remove_item / set_qty.
@@ -120,7 +146,8 @@ function buildPool(input: ValidateInput): Pool {
     language: input.language ?? 'en',
     fallback: input.fallbackOptions ?? [],
     digest: input.digest ?? null,
-    weakFree: lists.filter((l) => l.weak && !l.suspect),
+    weakFree: lists.filter((l) => l.weak && !l.suspect && !l.role),
+    claimed: new Set(),
   };
 }
 
@@ -156,6 +183,10 @@ interface ClarifyArgs {
   /** A product to offer first (e.g. the one whose quantity was rejected). */
   first?: Choice;
   kind?: ClarifyKind;
+  /** What the chip does when tapped (default add_items). */
+  then?: 'add_items' | 'set_qty' | 'query_stock' | 'receive_stock';
+  /** Quantity heard, applied to the chosen option. */
+  qty?: number;
 }
 
 /** Clarification with a fixed localised question; options = best candidates of the segment, padded. */
@@ -176,7 +207,8 @@ function clarification(pool: Pool, a: ClarifyArgs = {}): PositionedIntent {
       question: clarifyText(pool.language, a.kind ?? (own.length ? 'which' : 'repeat')),
       options,
       spoken_phrase: spoken,
-      then: 'add_items',
+      then: a.then ?? 'add_items',
+      ...(a.qty !== undefined && a.qty > 0 ? { qty: a.qty } : {}),
     },
   };
 }
@@ -184,6 +216,24 @@ function clarification(pool: Pool, a: ClarifyArgs = {}): PositionedIntent {
 function positionOf(pool: Pool, ids: readonly string[]): number {
   let best = Number.MAX_SAFE_INTEGER;
   for (const id of ids) for (const i of pool.segmentsOf.get(id) ?? []) best = Math.min(best, i);
+  return best;
+}
+
+/**
+ * Position of an add_items call. Each item takes the first segment offering its product that no
+ * earlier call has taken, so "Bill 1, Maggi, Bill 2, Maggi" puts the second Maggi after "Bill 2"
+ * instead of next to the first one (which would send it to the wrong bill).
+ */
+function claimPosition(pool: Pool, ids: readonly string[]): number {
+  let best = Number.MAX_SAFE_INTEGER;
+  for (const id of ids) {
+    const all = pool.segmentsOf.get(id) ?? [];
+    const free = all.find((i) => !pool.claimed.has(i));
+    const at = free ?? all[0];
+    if (at === undefined) continue;
+    pool.claimed.add(at);
+    best = Math.min(best, at);
+  }
   return best;
 }
 
@@ -283,7 +333,7 @@ function fixAddItems(args: Record<string, unknown>, pool: Pool, mode: VoiceMode,
     ...(Object.keys(alternatives).length ? { alternatives } : {}),
   };
   const position = Math.min(
-    positionOf(pool, items.map((i) => i.shop_product_id)),
+    claimPosition(pool, items.map((i) => i.shop_product_id)),
     ...[...digestPicks.values()].map((w) => w.index),
   );
   const out: PositionedIntent[] = [{ intent, position }, ...quantityQuestions];
@@ -317,7 +367,28 @@ function validateCall(call: ProposedCall, input: ValidateInput, pool: Pool, note
       notes.push('query_stock: no known ids');
       return null;
     }
-    return [{ intent: { type, shop_product_ids: unique }, position: positionOf(pool, unique) }];
+    // Owner: the exact count is answered for these ids; `shop_product_id` names the primary one.
+    const intent: Intent = { type, shop_product_ids: unique, ...(mode === 'owner' ? { shop_product_id: unique[0] as string } : {}) };
+    return [{ intent, position: positionOf(pool, unique) }];
+  }
+
+  if (type === 'receive_stock') {
+    // Only products the matcher offered (or lines already on a bill): a stock write is never a digest guess.
+    const items: ReceiveStockItem[] = [];
+    const doubtful: string[] = [];
+    for (const raw of Array.isArray(args.items) ? args.items : []) {
+      const parsed = ReceiveStockItemSchema.safeParse(raw);
+      const id = isRecord(raw) && typeof raw.shop_product_id === 'string' ? raw.shop_product_id : '';
+      if (parsed.success && pool.labels.has(parsed.data.shop_product_id) && !qtyTooLarge(parsed.data.qty, null, MAX_RECEIVE_QTY)) items.push(parsed.data);
+      else {
+        notes.push(`receive_stock: dropped item ${id || '(no id)'}`);
+        if (id && pool.labels.has(id)) doubtful.push(id);
+      }
+    }
+    const out: PositionedIntent[] = [];
+    if (items.length) out.push({ intent: { type, items: mergeReceived(items) }, position: positionOf(pool, items.map((i) => i.shop_product_id)) });
+    if (doubtful.length || items.length === 0) out.push(clarification(pool, { hintIds: doubtful, then: 'receive_stock', kind: doubtful.length ? 'quantity' : undefined }));
+    return out;
   }
 
   if (type === 'ask_clarification') {
@@ -344,7 +415,12 @@ function validateCall(call: ProposedCall, input: ValidateInput, pool: Pool, note
       question: clarifyText(pool.language, kind),
       options,
       spoken_phrase: spoken,
-      then: args.then === 'set_qty' ? 'set_qty' : 'add_items',
+      then:
+        args.then === 'set_qty'
+          ? 'set_qty'
+          : mode === 'owner' && (args.then === 'query_stock' || args.then === 'receive_stock')
+            ? args.then
+            : 'add_items',
       ...(typeof args.qty === 'number' && args.qty > 0 && !qtyTooLarge(args.qty, null) ? { qty: args.qty } : {}),
       ...(mode === 'owner' && validBillNo(args.bill_no) ? { bill_no: args.bill_no } : {}),
     };
@@ -401,9 +477,76 @@ export function commandIntents(segments: readonly SegmentInfo[], ctx: VoiceConte
         out.push({ position: s.index, intent: { type: 'mark_order_ready', order_code: c.order_code } });
         break;
       case 'order_pickup':
-        break; // intent added with the hands-free order loop
+        out.push({ position: s.index, intent: { type: 'pickup_order', order_code: c.order_code } });
+        break;
+      case 'mark_paid':
+        out.push({ position: s.index, intent: { type: 'mark_paid', mode: c.mode, ...(c.inferred ? { mode_inferred: true } : {}) } });
+        break;
+      case 'briefing':
+        out.push({ position: s.index, intent: { type: 'briefing', action: c.action } });
+        break;
     }
   }
+  return out;
+}
+
+/** One line per product: "10 Surf, 5 Surf" becomes 15. */
+function mergeReceived(items: readonly ReceiveStockItem[]): ReceiveStockItem[] {
+  const out: ReceiveStockItem[] = [];
+  for (const it of items) {
+    const cur = out.find((o) => o.shop_product_id === it.shop_product_id);
+    if (cur) cur.qty += it.qty;
+    else out.push({ ...it });
+  }
+  return out;
+}
+
+/**
+ * Item segments with a role (owner mode), resolved without the LLM.
+ *  - stock_query:   a usable match (score >= 0.5) -> query_stock for it, plus the other packs that tie
+ *                   with it when nothing locked one ("Surf" = 500 g and 1 kg, each with its count).
+ *  - receive_stock: a locked match >= 0.75 with a spoken, plausible quantity -> one receive_stock for the
+ *                   whole run. Stock is only written for a certain product AND a certain number.
+ * Anything less becomes a clarification whose `then` is the role, so the chip finishes the same action.
+ */
+export function roleIntents(pool: Pool, notes: string[]): PositionedIntent[] {
+  const out: PositionedIntent[] = [];
+  let run: { items: ReceiveStockItem[]; position: number } | null = null;
+  const flush = (): void => {
+    if (run) out.push({ position: run.position, intent: { type: 'receive_stock', items: mergeReceived(run.items) } });
+    run = null;
+  };
+  for (const l of pool.lists) {
+    if (l.role !== 'receive_stock') flush();
+    if (!l.role) continue;
+    const best = l.candidates[0];
+    const usable = best !== undefined && best.score >= WEAK_SCORE;
+    if (l.role === 'stock_query') {
+      if (!best || !usable) {
+        notes.push(`stock query "${l.raw}": no usable match`);
+        out.push(clarification(pool, { index: l.index, then: 'query_stock' }));
+        continue;
+      }
+      const ids = best.locked
+        ? [best.shop_product_id]
+        : l.candidates.filter((c) => c.score >= best.score - QUERY_TIE_WINDOW).slice(0, MAX_OPTIONS).map((c) => c.shop_product_id);
+      out.push({ position: l.index, intent: { type: 'query_stock', shop_product_ids: ids, shop_product_id: ids[0] as string } });
+      continue;
+    }
+    // receive_stock
+    const heard = best && l.explicitQty && !l.suspect ? best.qty : undefined;
+    if (!best || !usable || !best.locked || best.score < LOW_CONFIDENCE) {
+      notes.push(`stock receipt "${l.raw}": product not certain`);
+      out.push(clarification(pool, { index: l.index, then: 'receive_stock', qty: heard, kind: l.suspect ? 'quantity' : undefined }));
+    } else if (heard === undefined) {
+      notes.push(`stock receipt "${l.raw}": no plausible quantity heard`);
+      out.push(clarification(pool, { index: l.index, then: 'receive_stock', kind: 'quantity', first: { shop_product_id: best.shop_product_id, label: best.label } }));
+    } else {
+      run ??= { items: [], position: l.index };
+      run.items.push({ shop_product_id: best.shop_product_id, qty: heard });
+    }
+  }
+  flush();
   return out;
 }
 
@@ -412,7 +555,7 @@ export function validateCalls(input: ValidateInput): ValidateResult {
   const pool = buildPool(input);
   const deterministic = input.mode === 'owner' ? commandIntents(input.segments, input.context) : [];
   const handled = new Set<IntentType>(deterministic.map((d) => d.intent.type));
-  const out: PositionedIntent[] = [];
+  const out: PositionedIntent[] = input.mode === 'owner' ? roleIntents(pool, notes) : [];
 
   for (const call of input.calls) {
     const result = validateCall(call, input, pool, notes);
@@ -440,7 +583,7 @@ export function validateCalls(input: ValidateInput): ValidateResult {
   // A segment whose number cannot be a quantity ("4821", "500 Maggi") always gets a question, even
   // when the LLM was never asked about it or silently skipped it.
   for (const l of pool.lists) {
-    if (!l.suspect) continue;
+    if (!l.suspect || l.role) continue;
     if (out.some((p) => p.intent.type === 'ask_clarification' && p.position === l.index)) continue;
     notes.push(`segment ${l.index} "${l.raw}": number is not a plausible quantity`);
     out.push(clarification(pool, { index: l.index, kind: l.candidates.length ? 'quantity' : 'repeat' }));

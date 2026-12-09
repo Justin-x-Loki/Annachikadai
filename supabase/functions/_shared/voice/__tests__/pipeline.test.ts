@@ -251,6 +251,15 @@ describe('pipeline: deterministic fast path', () => {
     expect(second?.type === 'add_items' && second.bill_no).toBeFalsy();
   });
 
+  it('the same product on two bills lands on the right bills ("Bill 1, Maggi, Bill 2, Maggi")', async () => {
+    const mock = fetchMock();
+    const { response } = await run({ text: 'Bill 1, oru Maggi, Bill 2, rendu Maggi' }, mock);
+    expect(mock.llmCalls()).toBe(0);
+    expect(response.intents.map((i) => (i.type === 'add_items' ? `add x${i.items[0]?.qty}` : i.type === 'switch_bill' ? `bill ${i.bill_no}` : i.type))).toEqual([
+      'bill 1', 'add x1', 'bill 2', 'add x2',
+    ]);
+  });
+
   it('still asks the LLM when any item is not locked at 0.9', async () => {
     for (const text of ['Surf', 'rendu kilo sakkarai, Surf', 'Fortune oil', 'urpalage', 'parleji']) {
       clearCatalogueCache();

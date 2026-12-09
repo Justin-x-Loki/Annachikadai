@@ -67,8 +67,16 @@ describe('validateCalls', () => {
   });
 
   it('rejects an intent that is not allowed in the mode', () => {
-    const owner = run('owner', 'Fortune oil irukka', [call('query_stock', { shop_product_ids: ['sp-fortune1'] })]);
+    const owner = run('owner', 'order pannunga', [call('place_order', {})]);
     expect(owner.map((i) => i.type)).toEqual(['ask_clarification']);
+    for (const [name, args] of [
+      ['pickup_order', { order_code: '4821' }],
+      ['mark_paid', { mode: 'cash' }],
+      ['receive_stock', { items: [{ shop_product_id: 'sp-sugar', qty: 5 }] }],
+      ['briefing', { action: 'play' }],
+    ] as const) {
+      expect(run('customer', 'sakkarai', [call(name, args)]).map((i) => i.type), name).toEqual(['ask_clarification']);
+    }
     const customer = run('customer', 'Bill 1 close', [call('close_bill', { bill_no: 1 })]);
     expect(customer.map((i) => i.type)).toEqual(['ask_clarification']);
     const unknownTool = run('owner', 'Surf', [call('delete_everything', {})]);

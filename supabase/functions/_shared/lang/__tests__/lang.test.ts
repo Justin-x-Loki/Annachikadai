@@ -560,3 +560,219 @@ describe('round 3 normaliser and matcher changes', () => {
     expect(c[0]?.score).toBeLessThanOrEqual(0.88);
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// Round 3 stage 3: hands-free order loop, stock and briefing phrases (deterministic, no LLM)
+// ---------------------------------------------------------------------------------------------
+
+describe('segment: new voice commands', () => {
+  const commandsOf = (text: string): Command[] => core(text).commands;
+  const only = (text: string): Command => {
+    const out = core(text);
+    expect(out.items, text).toHaveLength(0);
+    expect(out.commands, text).toHaveLength(1);
+    return out.commands[0] as Command;
+  };
+
+  it.each([
+    '4821 pickup',
+    'pickup 4821',
+    'bill 4821',
+    'order 4821 kudunga',
+    'order 4821 de do',
+    // variants
+    '4821 pick up',
+    'pickup order 4821',
+    'order number 4821 pickup',
+    'order 4821 kodunga',
+    'order 4821 dijiye',
+    'Bill 4821.',
+    '4821 bill podu',
+    'order 4 8 2 1 de do',
+    'four eight two one pickup',
+    'pickup 48 21',
+    'ஆர்டர் 4821 பிக்கப்',
+  ])('pickup_order: "%s"', (text) => {
+    expect(only(text)).toEqual({ kind: 'order_pickup', order_code: '4821' });
+  });
+
+  it.each([
+    'order 4821 ready',
+    '4821 ready',
+    'ready 4821',
+    'order 4821 redy',
+    '4821 rdy',
+    'order 4821 ready pannu',
+    '4821 ready pannunga',
+    'order 4821 ready karo',
+    'order 4821 is ready',
+    'order 4821 hai ready',
+    '4821 aachu ready',
+    'order 4821 tayar hai',
+    'order 4 8 2 1 redy',
+    'order naalu ettu rendu onnu ready pannu',
+  ])('mark_order_ready: "%s"', (text) => {
+    expect(only(text)).toEqual({ kind: 'order_ready', order_code: '4821' });
+  });
+
+  it('a bill number is still a bill, and "order 4821" alone is not a command', () => {
+    expect(commandsOf('bill 4')).toEqual([{ kind: 'switch_bill', bill_no: 4 }]);
+    expect(commandsOf('bill 4 close')).toEqual([{ kind: 'close_bill', bill_no: 4 }]);
+    expect(commandsOf('order 4821')).toEqual([]);
+    expect(commandsOf('4821 kudunga')).toEqual([]); // give-words count only after "order"
+  });
+
+  it.each([
+    ['cash', 'cash', false],
+    ['Cash.', 'cash', false],
+    ['cash la', 'cash', false],
+    ['UPI', 'upi', false],
+    ['UPI vandhachu', 'upi', false],
+    ['U P I vandhachu', 'upi', false],
+    ['GPay aa gaya', 'upi', false],
+    ['g pay', 'upi', false],
+    ['phone pe done', 'upi', false],
+    ['paid', 'upi', true],
+    ['payment done', 'upi', true],
+    ['panam vandhachu', 'upi', true],
+    ['paid by cash', 'cash', false],
+    ['credit', 'credit', false],
+    ['kadan', 'credit', false],
+    ['udhaar', 'credit', false],
+    ['udhaar likho', 'credit', false],
+    ['khata mein', 'credit', false],
+    ['ok cash', 'cash', false],
+  ] as const)('mark_paid: "%s" -> %s', (text, mode, inferred) => {
+    expect(only(text)).toEqual({ kind: 'mark_paid', mode, inferred });
+  });
+
+  it('payment words inside an item phrase are not payments', () => {
+    for (const text of ['cashew 2 packet', 'cash Maggi', 'credit card holder', 'payment', 'panam']) {
+      expect(commandsOf(text).some((c) => c.kind === 'mark_paid'), text).toBe(false);
+    }
+  });
+
+  it('"Bill 1 close, cash" and "Bill 1 close cash" close then pay', () => {
+    const want: Command[] = [{ kind: 'close_bill', bill_no: 1 }, { kind: 'mark_paid', mode: 'cash', inferred: false }];
+    expect(commandsOf('Bill 1 close, cash')).toEqual(want);
+    expect(commandsOf('Bill 1 close cash')).toEqual(want);
+    expect(commandsOf('4821 pickup, Bill 1 close, UPI vandhachu')).toEqual([
+      { kind: 'order_pickup', order_code: '4821' },
+      { kind: 'close_bill', bill_no: 1 },
+      { kind: 'mark_paid', mode: 'upi', inferred: false },
+    ]);
+  });
+
+  it.each([
+    ['briefing', 'play'],
+    ['Briefing.', 'play'],
+    ['inniku enna', 'play'],
+    ['inniku enna?', 'play'],
+    ['innaiku enna irukku', 'play'],
+    ['aaj ka hisaab', 'play'],
+    ['aaj ka hisab', 'play'],
+    ['morning briefing', 'play'],
+    ["today's briefing", 'play'],
+    ['briefing sollu', 'play'],
+    ['aur batao', 'play'],
+    ['stop', 'stop'],
+    ['Stop.', 'stop'],
+    ['chup', 'stop'],
+    ['chup karo', 'stop'],
+    ['niruthu', 'stop'],
+    ['briefing stop', 'stop'],
+  ] as const)('briefing: "%s" -> %s', (text, action) => {
+    expect(only(text)).toEqual({ kind: 'briefing', action });
+  });
+
+  it('briefing phrases must be the whole phrase', () => {
+    for (const text of ['stop Maggi', 'inniku enna vilai sakkarai', 'aaj ka special Maggi']) {
+      expect(commandsOf(text).some((c) => c.kind === 'briefing'), text).toBe(false);
+    }
+  });
+});
+
+describe('segment: stock questions and stock receipts', () => {
+  const roles = (text: string): { role: string | undefined; top: string; qty: number; phrase: string }[] =>
+    items(segmentUtterance(pre(text))).map((s) => ({
+      role: s.role,
+      top: top(matcher.match(s.chunk)),
+      qty: s.chunk.quantity.value,
+      phrase: s.chunk.product_phrase,
+    }));
+
+  it.each([
+    'Surf evlo irukku?',
+    'Surf kitna bacha?',
+    'how many Surf',
+    // variants
+    'Surf evvalavu irukku',
+    'Surf kitna bacha hai',
+    'Surf kitne bache hain',
+    'how many Surf are left',
+    'how much Surf is left',
+    'how many Surf do we have',
+    'Surf stock evlo',
+    'Surf stock',
+    'Surf evlo stock irukku',
+  ])('query_stock: "%s"', (text) => {
+    const out = roles(text);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ role: 'stock_query', phrase: 'surf' });
+    expect(out[0]?.top.startsWith('sp-surf')).toBe(true);
+    expect(core(text).commands).toEqual([]);
+  });
+
+  it('keeps size words and loose goods in a stock question', () => {
+    expect(roles('chhota Surf evlo irukku')[0]).toMatchObject({ role: 'stock_query', top: 'sp-surf500' });
+    expect(roles('sakkarai kitna bacha hai')[0]).toMatchObject({ role: 'stock_query', top: 'sp-sugar' });
+    expect(roles('how much sugar is left')[0]).toMatchObject({ role: 'stock_query', top: 'sp-sugar' });
+  });
+
+  it('a price or availability question is not a stock count question', () => {
+    expect(roles('Surf evlo')[0]?.role).toBeUndefined(); // "how much is Surf": price
+    expect(roles('Fortune oil irukka')[0]?.role).toBeUndefined();
+    expect(roles('how much is Surf')[0]?.role).toBeUndefined();
+  });
+
+  it.each([
+    ['maal aaya, pathu Surf', 10],
+    ['10 Surf aaya', 10],
+    ['stock vandhachu 5 Surf', 5],
+    // variants
+    ['maal aa gaya, das Surf', 10],
+    ['pathu Surf vandhachu', 10],
+    ['stock aaya 10 Surf', 10],
+    ['saaman aaya, 10 Surf', 10],
+    ['sarakku vandhachu, pathu Surf', 10],
+    ['stock add 10 Surf', 10],
+    ['10 Surf received', 10],
+  ] as const)('receive_stock: "%s"', (text, qty) => {
+    const out = roles(text);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ role: 'receive_stock', phrase: 'surf', qty });
+    expect(core(text).commands).toEqual([]);
+  });
+
+  it('"stock vandhachu 5 Fortune" keeps the product and the quantity', () => {
+    expect(roles('stock vandhachu 5 Fortune')).toEqual([{ role: 'receive_stock', top: expect.stringMatching(/^sp-fortune/), qty: 5, phrase: 'fortune' }]);
+  });
+
+  it('a receipt carries over to the following pieces, until a bill command', () => {
+    const out = roles('maal aaya, pathu chhota Surf, anju Maggi, Bill 1, oru Maggi');
+    expect(out.map((o) => [o.role, o.top, o.qty])).toEqual([
+      ['receive_stock', 'sp-surf500', 10],
+      ['receive_stock', 'sp-maggi', 5],
+      [undefined, 'sp-maggi', 1],
+    ]);
+  });
+
+  it('"UPI vandhachu" is a payment, never a stock receipt', () => {
+    expect(core('UPI vandhachu')).toMatchObject({ commands: [{ kind: 'mark_paid', mode: 'upi' }], items: [] });
+    expect(roles('cash aaya')).toEqual([]);
+  });
+
+  it('ordinary items carry no role', () => {
+    expect(roles('rendu kilo sakkarai, chhota Surf').map((o) => o.role)).toEqual([undefined, undefined]);
+  });
+});
