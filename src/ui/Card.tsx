@@ -47,6 +47,7 @@ export function IconButton({
   label,
   onPress,
   tone = 'light',
+  large = false,
   testID,
 }: {
   icon: IconName;
@@ -54,6 +55,8 @@ export function IconButton({
   onPress: () => void;
   /** `light` = white glass on a coloured header; `plain` = on cream background. */
   tone?: 'light' | 'plain';
+  /** 56 px target (owner screens) instead of 48 px. */
+  large?: boolean;
   testID?: string;
 }) {
   const light = tone === 'light';
@@ -64,7 +67,7 @@ export function IconButton({
       onPress={onPress}
       testID={testID}
       to={0.9}
-      style={[styles.iconBtn, light ? styles.iconBtnLight : styles.iconBtnPlain]}
+      style={[styles.iconBtn, large && styles.iconBtnLarge, light ? styles.iconBtnLight : styles.iconBtnPlain]}
     >
       <Icon name={icon} size={22} color={light ? '#FFFFFF' : colors.text} strokeWidth={2.5} />
     </PressableScale>
@@ -113,6 +116,7 @@ const styles = StyleSheet.create({
   },
   emptyTitle: { fontSize: fontSize.base, fontWeight: '800', color: colors.text, textAlign: 'center' },
   emptyHint: { fontSize: fontSize.small, color: colors.textMuted, textAlign: 'center' },
+  iconBtnLarge: { width: 56, height: 56, borderRadius: 28 },
   iconBtn: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
   iconBtnLight: { backgroundColor: 'rgba(255,255,255,0.2)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.35)' },
   iconBtnPlain: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
@@ -124,5 +128,5 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: radius.pill,
   },
-  pillText: { fontSize: fontSize.small - 2, fontWeight: '900', letterSpacing: 0.5 },
+  pillText: { fontSize: fontSize.small, fontWeight: '900', letterSpacing: 0.5 },
 });

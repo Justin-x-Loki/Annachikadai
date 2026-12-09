@@ -62,7 +62,7 @@ export function CloseBillSheet({ inline = false }: CloseBillSheetProps) {
   if (inline) {
     return visible ? (
       <View style={styles.inlineHost} testID="close-bill-overlay">
-        <SheetBody key={bill.client_bill_id} />
+        <SheetBody key={bill.client_bill_id} inline />
       </View>
     ) : null;
   }
@@ -83,7 +83,7 @@ function useCountdown(endsAt: number | null): number | null {
   return endsAt === null ? null : Math.max(0, Math.ceil((endsAt - now) / 1000));
 }
 
-function SheetBody() {
+function SheetBody({ inline = false }: { inline?: boolean }) {
   const bill = useCloseFlow((s) => s.bill)!;
   const shop = useCloseFlow((s) => s.shop)!;
   const phase = useCloseFlow((s) => s.phase)!;
@@ -157,7 +157,7 @@ function SheetBody() {
 
   return (
     <View style={styles.backdrop}>
-      <View style={styles.sheet} testID="close-bill-sheet">
+      <View style={[styles.sheet, inline && styles.sheetInline]} testID="close-bill-sheet">
         <View style={styles.grabber} />
         <ScrollView contentContainerStyle={styles.content}>
           {phase === 'review' ? (
@@ -270,6 +270,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     alignItems: 'center',
   },
+  sheetInline: { maxHeight: '86%' },
   inlineHost: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 20 },
   headRow: { minHeight: 56, justifyContent: 'center' },
   countRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
@@ -315,8 +316,8 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   shopName: { fontSize: fontSize.large + 2, fontWeight: '900', color: colors.text, textAlign: 'center' },
-  sub: { fontSize: fontSize.small - 2, color: colors.textMuted, fontWeight: '600' },
-  subCenter: { fontSize: fontSize.small - 2, color: colors.textMuted, textAlign: 'center' },
+  sub: { fontSize: fontSize.small, color: colors.textMuted, fontWeight: '600' },
+  subCenter: { fontSize: fontSize.small, color: colors.textMuted, textAlign: 'center' },
   dash: { borderTopWidth: 2, borderTopColor: colors.border, borderStyle: 'dashed', marginVertical: space.xs },
   lines: { gap: space.sm },
   totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },

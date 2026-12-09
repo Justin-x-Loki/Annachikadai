@@ -113,9 +113,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
 const styles = StyleSheet.create({
   host: { position: 'absolute', left: 0, right: 0, bottom: space.xl + 96, alignItems: 'center', paddingHorizontal: space.md },
-  hostTop: { bottom: undefined, top: 84 },
+  hostTop: { bottom: undefined, top: 10 },
   action: {
-    minHeight: 48,
+    minHeight: 56,
     minWidth: 72,
     marginLeft: space.sm,
     paddingHorizontal: space.md,

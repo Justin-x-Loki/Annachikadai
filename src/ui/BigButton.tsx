@@ -78,7 +78,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     overflow: 'hidden',
   },
-  compact: { minHeight: 48, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill },
+  compact: { minHeight: touch.min, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill },
   disabled: { opacity: 0.45 },
   disabledFilled: { backgroundColor: '#EFE5D6', borderColor: '#E2D5C1' },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm },

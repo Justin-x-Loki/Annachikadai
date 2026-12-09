@@ -19,9 +19,13 @@ export interface BriefingCardProps {
   /** Unfolded shows the text; folded is one row with the Play button, so the bill stays in view. */
   open: boolean;
   onToggle(): void;
+  /** One "Today's briefing ▶" row (after the first play of the day): tap to play or stop. */
+  row?: boolean;
 }
 
-export function BriefingCard({ shopId, open, onToggle }: BriefingCardProps) {
+const ROW_LABEL: Record<Language, string> = { en: "Today's briefing", ta: 'இன்றைய நிலவரம் · Today', hi: 'आज का हिसाब · Today' };
+
+export function BriefingCard({ shopId, open, onToggle, row = false }: BriefingCardProps) {
   const status = useBriefingStore((s) => s.status);
   const briefing = useBriefingStore((s) => s.briefing);
   const error = useBriefingStore((s) => s.error);
@@ -43,6 +47,27 @@ export function BriefingCard({ shopId, open, onToggle }: BriefingCardProps) {
     if (s.playing) s.stop();
     else void s.play();
   };
+
+  if (row) {
+    return (
+      <PressableScale
+        accessibilityRole="button"
+        accessibilityLabel={playing ? 'Stop the briefing' : "Play today's briefing"}
+        onPress={toggle}
+        disabled={!script && status !== 'error' && status !== 'idle'}
+        to={0.98}
+        style={[styles.row, shadow.sm]}
+        testID="briefing-row"
+      >
+        <Text style={styles.rowText} numberOfLines={1}>
+          {ROW_LABEL[lang]}
+        </Text>
+        <View style={[styles.rowPlay, playing && styles.rowStop]}>
+          <Icon name={playing ? 'stop' : 'play'} size={22} color="#FFFFFF" strokeWidth={2.75} />
+        </View>
+      </PressableScale>
+    );
+  }
 
   return (
     <View style={[styles.card, shadow.sm]} testID="briefing-card">
@@ -123,7 +148,22 @@ const styles = StyleSheet.create({
     gap: space.sm + 4,
   },
   head: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  titleWrap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 48 },
+  titleWrap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 56 },
+  row: {
+    minHeight: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    paddingLeft: space.md,
+    paddingRight: space.xs,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  rowText: { flex: 1, fontSize: fontSize.small, fontWeight: '800', color: colors.text },
+  rowPlay: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  rowStop: { backgroundColor: colors.danger },
   icon: {
     width: 36,
     height: 36,
@@ -138,7 +178,7 @@ const styles = StyleSheet.create({
   langs: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
   lang: {
     paddingHorizontal: space.md,
-    minHeight: 40,
+    minHeight: 56,
     justifyContent: 'center',
     borderRadius: 999,
     borderWidth: 1,
@@ -146,9 +186,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceAlt,
   },
   langOn: { backgroundColor: colors.primary, borderColor: colors.primary },
-  langText: { fontSize: 16, fontWeight: '800', color: colors.text },
+  langText: { fontSize: fontSize.small, fontWeight: '800', color: colors.text },
   langTextOn: { color: '#FFFFFF' },
   text: { fontSize: fontSize.base - 2, lineHeight: 30, fontWeight: '600', color: colors.text },
-  notice: { fontSize: 15, fontWeight: '700', color: colors.warn },
-  footnote: { fontSize: 14, color: colors.textMuted, fontStyle: 'italic' },
+  notice: { fontSize: fontSize.small, fontWeight: '700', color: colors.warn },
+  footnote: { fontSize: fontSize.small, color: colors.textMuted, fontStyle: 'italic' },
 });

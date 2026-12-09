@@ -10,7 +10,18 @@ export function HeaderBackground() {
 }
 
 /** Header title: icon bubble + title + small caption line. */
-export function HeaderTitle({ title, caption, icon = 'store' }: { title: string; caption?: string; icon?: IconName }) {
+export function HeaderTitle({
+  title,
+  caption,
+  icon = 'store',
+  captionLarge = false,
+}: {
+  title: string;
+  caption?: string;
+  icon?: IconName;
+  /** Caption at body size (owner screens: no text under 18 px). */
+  captionLarge?: boolean;
+}) {
   return (
     <View style={styles.row}>
       <View style={styles.bubble}>
@@ -21,7 +32,7 @@ export function HeaderTitle({ title, caption, icon = 'store' }: { title: string;
           {title}
         </Text>
         {caption ? (
-          <Text style={styles.caption} numberOfLines={1}>
+          <Text style={[styles.caption, captionLarge && styles.captionLarge]} numberOfLines={1}>
             {caption}
           </Text>
         ) : null}
@@ -43,4 +54,5 @@ const styles = StyleSheet.create({
   texts: { flexShrink: 1 },
   title: { fontSize: fontSize.large - 4, fontWeight: '900', color: '#FFFFFF' },
   caption: { fontSize: 14, fontWeight: '700', color: 'rgba(255,255,255,0.85)', letterSpacing: 0.5 },
+  captionLarge: { fontSize: fontSize.small, letterSpacing: 0 },
 });

@@ -1,7 +1,7 @@
 // One talk dock for every owner tab (audit 3.2 step 4, F3). Rendered by app/owner/_layout.tsx
 // above the tab bar, so Counter, Orders and Stock share one button, and the close sheet opens as an
 // overlay above the dock instead of a Modal: the button stays reachable while the QR is showing.
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { useSession } from '@/session';
 import { colors, radius, shadow, space } from '@/ui';
@@ -14,9 +14,11 @@ export interface OwnerDockProps {
   typed?: boolean;
 }
 
-export function OwnerDock({ typed = true }: OwnerDockProps) {
+export function OwnerDock({ typed = false }: OwnerDockProps) {
   const shopId = useSession((s) => s.shop?.id ?? null);
   const busy = useOwnerVoice((s) => s.busy);
+  // Full height (140) when there is room; on a short phone the 96 px version keeps the bill in view.
+  const short = useWindowDimensions().height < 820;
   return (
     <View style={[styles.dock, shadow.lg]} testID="owner-dock">
       <View style={styles.inner}>
@@ -27,7 +29,7 @@ export function OwnerDock({ typed = true }: OwnerDockProps) {
           busy={busy}
           disabled={!shopId}
           prewarm
-          compact
+          compact={short}
         />
       </View>
     </View>

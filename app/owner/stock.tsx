@@ -252,7 +252,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
-  searchInput: { flex: 1, fontSize: fontSize.base, color: colors.text, paddingVertical: space.sm },
+  searchInput: { flex: 1, minWidth: 0, minHeight: 56, fontSize: fontSize.base, color: colors.text },
   row: {
     borderRadius: radius.md,
     backgroundColor: colors.surface,
@@ -267,12 +267,12 @@ const styles = StyleSheet.create({
   name: { fontSize: fontSize.base, fontWeight: '800', color: colors.text },
   count: { alignItems: 'flex-end', minWidth: 72 },
   countNum: { fontSize: fontSize.title, fontWeight: '900', color: colors.text, lineHeight: fontSize.title + 4 },
-  countUnit: { fontSize: 15, fontWeight: '700', color: colors.textMuted },
+  countUnit: { fontSize: fontSize.small, fontWeight: '700', color: colors.textMuted },
   panel: { gap: space.md, padding: space.md, paddingTop: 0 },
   qtyRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
   chip: {
     minWidth: 56,
-    height: 52,
+    height: 56,
     paddingHorizontal: space.sm,
     borderRadius: radius.md,
     alignItems: 'center',
@@ -286,7 +286,7 @@ const styles = StyleSheet.create({
   chipTextOn: { color: '#FFFFFF' },
   qtyInput: {
     width: 96,
-    height: 52,
+    height: 56,
     borderRadius: radius.md,
     borderWidth: 2,
     borderColor: colors.borderStrong,

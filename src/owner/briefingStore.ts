@@ -21,6 +21,8 @@ export interface BriefingState {
   playing: boolean;
   /** One-line message for the card (for example the English fallback). */
   notice: string | null;
+  /** IST day (YYYY-MM-DD) the briefing was last played for this shop; the card folds after that. */
+  playedDay: string | null;
   /** Fetches the briefing for the owner's shop. Keeps the previous one on screen while loading. */
   load(shopId: Uuid): Promise<void>;
   setLang(lang: Language): void;
@@ -41,6 +43,30 @@ function getTts(): Tts | null {
   return tts;
 }
 
+/** Today's calendar day in India (the briefing's day), YYYY-MM-DD. */
+export function istDay(now: number = Date.now()): string {
+  return new Date(now + 5.5 * 3600_000).toISOString().slice(0, 10);
+}
+
+const PLAYED_KEY = 'annachikadai.briefing.played';
+function storage(): Storage | null {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+function readPlayed(shopId: Uuid): string | null {
+  return storage()?.getItem(`${PLAYED_KEY}:${shopId}`) ?? null;
+}
+function writePlayed(shopId: Uuid, day: string): void {
+  try {
+    storage()?.setItem(`${PLAYED_KEY}:${shopId}`, day);
+  } catch {
+    /* storage full or blocked: the card just stays unfolded */
+  }
+}
+
 /** Each play gets a number; an older utterance ending must not flip the newer one to "stopped". */
 let playSeq = 0;
 let loadSeq = 0;
@@ -53,12 +79,13 @@ export const useBriefingStore = create<BriefingState>((set, get) => ({
   lang: 'en',
   playing: false,
   notice: null,
+  playedDay: null,
 
   async load(shopId) {
     const mine = ++loadSeq;
     const other = get().shopId !== shopId;
     if (other) get().stop();
-    set({ shopId, status: 'loading', error: null, ...(other ? { briefing: null } : {}) });
+    set({ shopId, status: 'loading', error: null, playedDay: readPlayed(shopId), ...(other ? { briefing: null } : {}) });
     try {
       const briefing = await getBriefing({ p_shop_id: shopId });
       if (mine === loadSeq) set({ briefing, status: 'ready' });
@@ -86,7 +113,9 @@ export const useBriefingStore = create<BriefingState>((set, get) => ({
       set({ lang, notice: 'No voice for that language on this device. Playing in English.' });
     }
     const mine = ++playSeq;
-    set({ playing: true });
+    const day = istDay();
+    if (get().shopId) writePlayed(get().shopId as Uuid, day);
+    set({ playing: true, playedDay: day });
     voice.speak(buildBriefingScript(briefing, lang).speech, lang, {
       onEnd: () => {
         if (mine === playSeq) set({ playing: false });
@@ -111,3 +140,5 @@ export const loadBriefing = (shopId: Uuid) => useBriefingStore.getState().load(s
 export const playBriefing = () => useBriefingStore.getState().play();
 export const stopBriefing = () => useBriefingStore.getState().stop();
 export const isBriefingPlaying = () => useBriefingStore.getState().playing;
+/** True once the briefing was played today (IST): the counter then shows it as one row. */
+export const selectPlayedToday = (s: Pick<BriefingState, 'playedDay'>) => s.playedDay === istDay();
