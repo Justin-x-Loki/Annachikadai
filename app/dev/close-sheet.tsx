@@ -1,8 +1,9 @@
 // DEV ONLY: renders CloseBillSheet with a fake bill and a mocked close(). Not linked from the app.
 import type { OpenBill } from '@shared/contracts/types.ts';
-import { useState } from 'react';
+import { useEffect } from 'react';
 import { View } from 'react-native';
 
+import { useCloseFlow } from '@/owner/closeFlow';
 import { CloseBillSheet } from '@/owner/CloseBillSheet';
 import { BigButton, ToastProvider } from '@/ui';
 
@@ -17,37 +18,37 @@ const bill: OpenBill = {
   ],
 } as OpenBill;
 
+const shop = { id: 'shop-1', name: 'Annachikadai Stores', upi_vpa: 'annachikadai@upi' };
+
+// MOCK: a close() that never touches the database.
+const close = async () => ({
+  bill_id: 'bill-1',
+  shop_id: 'shop-1',
+  bill_no: 2 as const,
+  total_paise: 38600,
+  created_at: new Date().toISOString(),
+  created: true,
+  lines: bill.lines.map((l) => ({
+    shop_product_id: l.shop_product_id,
+    name: l.name,
+    qty: l.qty,
+    unit: l.unit,
+    rate_paise: l.rate_paise,
+    amount_paise: l.amount_paise,
+  })),
+});
+
 export default function DevCloseSheet() {
-  const [visible, setVisible] = useState(true);
+  useEffect(() => {
+    useCloseFlow.getState().open({ bill, shop, close });
+    return () => useCloseFlow.getState().dismiss();
+  }, []);
   return (
     <ToastProvider>
-      <View style={{ flex: 1, padding: 24 }}>
-        <BigButton label="Open sheet" onPress={() => setVisible(true)} />
-        <CloseBillSheet
-          visible={visible}
-          bill={bill}
-          shop={{ id: 'shop-1', name: 'Annachikadai Stores', upi_vpa: 'annachikadai@upi' }}
-          // MOCK: remove in wave 2
-          close={async () => ({
-            bill_id: 'bill-1',
-            shop_id: 'shop-1',
-            bill_no: 2,
-            total_paise: 38600,
-            created_at: new Date().toISOString(),
-            created: true,
-            lines: bill.lines.map((l) => ({
-              shop_product_id: l.shop_product_id,
-              name: l.name,
-              qty: l.qty,
-              unit: l.unit,
-              rate_paise: l.rate_paise,
-              amount_paise: l.amount_paise,
-            })),
-          })}
-          onClosed={() => {}}
-          onPaid={() => {}}
-          onDismiss={() => setVisible(false)}
-        />
+      <View style={{ flex: 1, padding: 24, gap: 12 }}>
+        <BigButton label="Open sheet (tap path)" onPress={() => useCloseFlow.getState().open({ bill, shop, close })} />
+        <BigButton label="Open sheet (voice path)" onPress={() => useCloseFlow.getState().open({ bill, shop, close, voice: true })} />
+        <CloseBillSheet />
       </View>
     </ToastProvider>
   );

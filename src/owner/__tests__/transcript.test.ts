@@ -85,6 +85,19 @@ describe('summariseIntents', () => {
   });
 });
 
+describe('summariseIntents: hands-free owner intents', () => {
+  it('names pickup, payment, stock and briefing without a bill prefix', () => {
+    expect(run([{ type: 'pickup_order', order_code: '0421' }]).text).toBe('Order 0421 pickup');
+    expect(run([{ type: 'mark_paid', mode: 'cash' }]).text).toBe('paid CASH');
+    expect(run([{ type: 'mark_paid', mode: 'upi', mode_inferred: true }]).text).toBe('paid');
+    expect(run([{ type: 'query_stock', shop_product_ids: ['surf'], shop_product_id: 'surf' }]).text).toBe('stock? Surf Excel 500 g');
+    expect(
+      run([{ type: 'receive_stock', items: [{ shop_product_id: 'surf', qty: 10 }, { shop_product_id: 'sugar', qty: 50 }] }]).text,
+    ).toBe('stock in: 10 Surf Excel 500 g, 50 kg Sugar');
+    expect(run([{ type: 'briefing', action: 'play' }]).text).toBe('briefing');
+  });
+});
+
 describe('echoFor', () => {
   const ask: Intent = { type: 'ask_clarification', question: 'எந்த பொருள்?', options: [], spoken_phrase: 'urpalage', then: 'add_items' };
 

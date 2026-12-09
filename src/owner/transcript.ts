@@ -85,6 +85,32 @@ export function summariseIntents(
       case 'mark_order_ready':
         parts.push(`Order ${intent.order_code} ready`);
         break;
+      case 'pickup_order':
+        parts.push(`Order ${intent.order_code} pickup`);
+        break;
+      case 'mark_paid':
+        parts.push(intent.mode_inferred ? 'paid' : `paid ${intent.mode.toUpperCase()}`);
+        break;
+      case 'query_stock': {
+        const names = intent.shop_product_ids.map(nameOf).filter((n): n is string => n !== null);
+        if (names.length > 0) parts.push(`stock? ${names.join(', ')}`);
+        break;
+      }
+      case 'receive_stock': {
+        const got = intent.items
+          .map((it) => {
+            const cat = catalogue.get(it.shop_product_id);
+            if (!cat) return null;
+            const unit = lineUnit(cat);
+            return unit === 'pcs' ? `${qtyText(it.qty)} ${cleanName(cat.name)}` : `${qtyText(it.qty)} ${unit} ${cleanName(cat.name)}`;
+          })
+          .filter((t): t is string => t !== null);
+        if (got.length > 0) parts.push(`stock in: ${got.join(', ')}`);
+        break;
+      }
+      case 'briefing':
+        parts.push(intent.action === 'play' ? 'briefing' : 'stop briefing');
+        break;
       default:
         break; // clarifications show in their own card; customer-only intents never reach the counter
     }

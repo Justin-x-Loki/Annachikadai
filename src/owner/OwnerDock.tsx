@@ -1,0 +1,45 @@
+// One talk dock for every owner tab (audit 3.2 step 4, F3). Rendered by app/owner/_layout.tsx
+// above the tab bar, so Counter, Orders and Stock share one button, and the close sheet opens as an
+// overlay above the dock instead of a Modal: the button stays reachable while the QR is showing.
+import { StyleSheet, View } from 'react-native';
+
+import { useSession } from '@/session';
+import { colors, radius, shadow, space } from '@/ui';
+import { TalkButton } from '@/voice/TalkButton';
+
+import { useOwnerVoice } from './ownerVoice';
+
+export interface OwnerDockProps {
+  /** Show the typed-entry box under the button (the counter's "More" panel can host it instead). */
+  typed?: boolean;
+}
+
+export function OwnerDock({ typed = true }: OwnerDockProps) {
+  const shopId = useSession((s) => s.shop?.id ?? null);
+  const busy = useOwnerVoice((s) => s.busy);
+  return (
+    <View style={[styles.dock, shadow.lg]} testID="owner-dock">
+      <View style={styles.inner}>
+        <TalkButton
+          onAudio={(wav) => useOwnerVoice.getState().sendAudio(wav)}
+          onText={typed ? (text) => useOwnerVoice.getState().sendText(text) : undefined}
+          onPressStart={() => useOwnerVoice.getState().silence()}
+          busy={busy}
+          disabled={!shopId}
+          prewarm
+          compact
+        />
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  dock: {
+    padding: space.sm + 4,
+    backgroundColor: colors.surface,
+    borderTopLeftRadius: radius.lg + 4,
+    borderTopRightRadius: radius.lg + 4,
+  },
+  inner: { width: '100%', maxWidth: 900, alignSelf: 'center' },
+});

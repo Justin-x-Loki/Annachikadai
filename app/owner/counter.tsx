@@ -1,22 +1,21 @@
 // F1 owner counter (task 2B): bills 1-5, voice/typed intents, "?" lines with choice chips.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+// Voice runs in the owner layout's dock (src/owner/ownerVoice.ts); this screen shows its results.
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import type { Intent, IntentOf } from '@shared/contracts/intents.ts';
-import type { Language, OpenBill, BillNo, CatalogueItem } from '@shared/contracts/types.ts';
-import type { VoiceResponse } from '@shared/contracts/voice.ts';
+import type { BillNo, CatalogueItem, Language } from '@shared/contracts/types.ts';
 
-import { getCatalogue, markOrderReady, upsertAlias } from '@/lib/db';
+import { upsertAlias } from '@/lib/db';
 import { useShopStock } from '@/lib/realtime';
-import { invokeVoice, invokeVoiceAudio, ttsLanguage } from '@/lib/voice';
-import { BILL_NOS, billTotalPaise, openBillNos, type CatalogueIndex } from '@/owner/applyIntents';
+import { BILL_NOS, billTotalPaise } from '@/owner/applyIntents';
 import { useBillStore } from '@/owner/billStore';
 import { BriefingCard } from '@/owner/BriefingCard';
 import { useBriefingStore } from '@/owner/briefingStore';
-import { CloseBillSheet } from '@/owner/CloseBillSheet';
-import { echoFor } from '@/owner/echo';
+import { useOwnerCatalogue } from '@/owner/catalogueStore';
+import { useCloseFlow } from '@/owner/closeFlow';
+import { applyTapIntents, useOwnerVoice } from '@/owner/ownerVoice';
 import { stockTag } from '@/owner/stock';
-import { summariseIntents } from '@/owner/transcript';
+import { RECEIVE_QTY_CHOICES } from '@/owner/voiceActions';
 import { useSession } from '@/session';
 import {
   BigButton,
@@ -37,10 +36,6 @@ import {
   showToast,
   space,
 } from '@/ui';
-import { TalkButton } from '@/voice/TalkButton';
-import { createTts } from '@/voice/tts';
-
-type Clarification = IntentOf<'ask_clarification'>;
 
 export default function Counter() {
   const shop = useSession((s) => s.shop);
@@ -48,43 +43,24 @@ export default function Counter() {
 
   const bills = useBillStore((s) => s.bills);
   const active = useBillStore((s) => s.active);
-  const canUndo = useBillStore((s) => s.history.length > 0);
+  const canUndoBills = useBillStore((s) => s.history.length > 0);
   const store = useBillStore;
 
-  const [catalogue, setCatalogue] = useState<CatalogueItem[]>([]);
+  const catalogue = useOwnerCatalogue((s) => s.items);
+  const index = useOwnerCatalogue((s) => s.index);
   /** Live counts for the small "N left" tag on bill lines. */
   const { levels } = useShopStock(shopId);
-  const [busy, setBusy] = useState(false);
-  /** `summary` is the cleaned line built from the intents; `raw` is what speech-to-text wrote. */
-  const [transcript, setTranscript] = useState<{ summary: string | null; raw: string } | null>(null);
+
+  const heard = useOwnerVoice((s) => s.heard);
+  const feedback = useOwnerVoice((s) => s.feedback);
+  const stockLines = useOwnerVoice((s) => s.stock);
+  const clarifications = useOwnerVoice((s) => s.clarifications);
+  const voiceUndo = useOwnerVoice((s) => s.undo);
+  const qtyPrompt = useOwnerVoice((s) => s.qtyPrompt);
+  const voice = useOwnerVoice.getState;
+
   const [confirmClear, setConfirmClear] = useState(false);
-  const [echo, setEcho] = useState<string | null>(null);
-  const [clarifications, setClarifications] = useState<Clarification[]>([]);
-  const [closing, setClosing] = useState<OpenBill | null>(null);
   const [query, setQuery] = useState('');
-  const lang = useRef<Language>('en');
-  const tts = useMemo(() => createTts(), []);
-
-  const index = useMemo(() => new Map(catalogue.map((c) => [c.shop_product_id, c])), [catalogue]);
-  /** Resolves to the loaded catalogue index. Voice replies wait on it: a reply that lands before the
-   *  catalogue would otherwise have every item skipped as "unknown" (first utterance after load). */
-  const catalogueReady = useRef<Promise<CatalogueIndex>>(Promise.resolve(new Map()));
-
-  useEffect(() => {
-    if (!shopId) return;
-    let cancelled = false;
-    const load = getCatalogue(shopId).then((rows) => {
-      if (!cancelled) setCatalogue(rows);
-      return new Map(rows.map((c) => [c.shop_product_id, c])) as CatalogueIndex;
-    });
-    catalogueReady.current = load;
-    load.catch((e: unknown) => showToast(`Could not load items: ${(e as Error).message}`, 'error'));
-    return () => {
-      cancelled = true;
-    };
-  }, [shopId]);
-
-  useEffect(() => () => tts.cancel(), [tts]);
 
   // Briefing: unfolded on a quiet counter, folded to one row as soon as a bill is open so the
   // bill stays in view; in the shop's first language.
@@ -109,110 +85,36 @@ export default function Counter() {
   const activeBill = active ? (bills[active] ?? null) : null;
   const activeTotal = billTotalPaise(activeBill ?? undefined);
 
-  const openCloseSheet = useCallback((billNo: BillNo) => {
-    const bill = store.getState().bills[billNo];
-    if (bill && bill.lines.length > 0) setClosing({ ...bill, lines: bill.lines.map((l) => ({ ...l })) });
-  }, [store]);
-
-  /** Applies intents to the store and handles everything that is not a bill edit. */
-  const applyBatch = useCallback(
-    (intents: readonly Intent[], echoText: string | null, idx: CatalogueIndex = index) => {
-      const prev = { bills: store.getState().bills, active: store.getState().active };
-      const result = store.getState().applyIntents(intents, idx);
-      setClarifications(result.clarifications);
-      if (echoText !== null) {
-        // One echo path: the server's localised text, shown and spoken as is.
-        setEcho(echoText);
-        if (echoText) tts.speak(echoText, lang.current);
-      }
-      for (const code of result.ordersReady) {
-        markOrderReady({ p_order_code: code })
-          .then(() => showToast(`Order ${code} marked ready`))
-          .catch((e: unknown) => showToast(`Order ${code}: ${(e as Error).message}`, 'error'));
-      }
-      if (result.closeRequested !== null) openCloseSheet(result.closeRequested);
-      return { prev, next: result.state };
+  const openCloseSheet = useCallback(
+    (billNo: BillNo) => {
+      const bill = store.getState().bills[billNo];
+      if (!bill || bill.lines.length === 0 || !shop) return;
+      useCloseFlow.getState().open({
+        bill,
+        shop: { id: shop.id, name: shop.name, upi_vpa: shop.upi_vpa },
+        close: () => store.getState().closeBill(billNo),
+        onClosed: () => useOwnerVoice.setState({ clarifications: [] }),
+      });
     },
-    [index, openCloseSheet, store, tts],
+    [shop, store],
   );
-
-  const handleResponse = useCallback(
-    (resp: VoiceResponse, idx: CatalogueIndex) => {
-      lang.current = ttsLanguage(resp.language);
-      const { prev, next } = applyBatch(resp.intents, echoFor(resp), idx);
-      setTranscript({ summary: summariseIntents(resp.intents, idx, prev, next), raw: resp.transcript });
-    },
-    [applyBatch],
-  );
-
-  const baseRequest = useCallback(() => {
-    const s = store.getState();
-    return {
-      mode: 'owner' as const,
-      shop_id: shopId ?? '',
-      context: {
-        active_bill: s.active,
-        open_bills: openBillNos(s),
-        bill_lines: openBillNos(s).map((n) => ({
-          bill_no: n,
-          lines: (s.bills[n]?.lines ?? []).map((l) => ({ shop_product_id: l.shop_product_id, name: l.name, qty: l.qty })),
-        })),
-      },
-    };
-  }, [shopId, store]);
-
-  const run = useCallback(
-    async (call: () => Promise<VoiceResponse>) => {
-      if (!shopId) return;
-      setBusy(true);
-      try {
-        const [resp, idx] = await Promise.all([call(), catalogueReady.current]);
-        handleResponse(resp, idx);
-      } catch (e) {
-        // A timeout arrives here as "Didn't get that, say it again" (src/lib/voice.ts).
-        showToast((e as Error).message || 'Voice failed. Try again or type.', 'error');
-      } finally {
-        setBusy(false);
-      }
-    },
-    [handleResponse, shopId],
-  );
-
-  const onAudio = useCallback((wav: Blob) => run(() => invokeVoiceAudio(wav, baseRequest())), [run, baseRequest]);
-  const onText = useCallback((text: string) => run(() => invokeVoice({ ...baseRequest(), text })), [run, baseRequest]);
 
   const pickForLine = (billNo: BillNo, lineId: string, spoken: string | undefined, choiceId: string) => {
     const item = index.get(choiceId);
     if (!item) return;
     store.getState().replaceLine(billNo, lineId, item);
     if (spoken) {
-      upsertAlias({ p_phrase: spoken, p_language: lang.current, p_product_id: item.product_id }).catch((e: unknown) =>
+      const lang: Language = firstLanguage ?? 'en';
+      upsertAlias({ p_phrase: spoken, p_language: lang, p_product_id: item.product_id }).catch((e: unknown) =>
         showToast(`Could not save "${spoken}": ${(e as Error).message}`, 'error'),
       );
     }
   };
 
-  const pickForClarification = (c: Clarification, i: number, choiceId: string) => {
-    const item = index.get(choiceId);
-    if (!item) return;
-    const qty = c.qty ?? 1;
-    const intent: Intent =
-      c.then === 'set_qty'
-        ? { type: 'set_qty', ...(c.bill_no ? { bill_no: c.bill_no } : {}), shop_product_id: choiceId, qty }
-        : {
-            type: 'add_items',
-            ...(c.bill_no ? { bill_no: c.bill_no } : {}),
-            items: [{ shop_product_id: choiceId, qty, unit: item.unit, spoken: c.spoken_phrase, confidence: 1 }],
-          };
-    setClarifications((cs) => cs.filter((_, j) => j !== i));
-    applyBatch([intent], null);
-  };
-
   const addFromSearch = (item: CatalogueItem) => {
-    applyBatch(
-      [{ type: 'add_items', items: [{ shop_product_id: item.shop_product_id, qty: 1, unit: item.unit, spoken: item.name, confidence: 1 }] }],
-      null,
-    );
+    applyTapIntents([
+      { type: 'add_items', items: [{ shop_product_id: item.shop_product_id, qty: 1, unit: item.unit, spoken: item.name, confidence: 1 }] },
+    ]);
     setQuery('');
   };
 
@@ -232,12 +134,15 @@ export default function Counter() {
     }
     setConfirmClear(false);
     store.getState().clearAll();
-    setClarifications([]);
-    setTranscript(null);
-    setEcho(null);
+    voice().clear();
     showToast('All bills cleared');
   };
   const billTint = activeBill ? billColors[activeBill.bill_no] : null;
+  const canUndo = voiceUndo !== null || canUndoBills;
+  const undo = () => {
+    if (voiceUndo) void voice().runUndo();
+    else store.getState().undo();
+  };
 
   return (
     <View style={styles.root}>
@@ -273,7 +178,7 @@ export default function Counter() {
                   testID={`bill-tab-${n}`}
                   onPress={() => {
                     if (bills[n]) store.getState().setActive(n);
-                    else applyBatch([{ type: 'switch_bill', bill_no: n }], null);
+                    else applyTapIntents([{ type: 'switch_bill', bill_no: n }]);
                   }}
                 />
               </View>
@@ -281,34 +186,43 @@ export default function Counter() {
           </View>
         </View>
 
-        {transcript ? (
-          <FadeIn key={`t-${transcript.summary}-${transcript.raw}`}>
+        {heard ? (
+          <FadeIn key={`t-${heard.summary}-${heard.raw}`}>
             <View style={styles.bubble}>
               <View style={styles.bubbleIcon}>
                 <Icon name="mic" size={18} color={colors.textMuted} />
               </View>
               <View style={styles.bubbleText}>
-                {transcript.summary ? (
+                {heard.summary ? (
                   <Text style={styles.heard} testID="heard-summary">
-                    {transcript.summary}
+                    {heard.summary}
                   </Text>
                 ) : null}
-                {transcript.raw ? (
+                {heard.raw ? (
                   <Text style={styles.transcript} testID="heard-raw">
-                    “{transcript.raw}”
+                    “{heard.raw}”
                   </Text>
                 ) : null}
               </View>
             </View>
           </FadeIn>
         ) : null}
-        {echo ? (
-          <FadeIn key={`e-${echo}`}>
-            <View style={styles.echoBox}>
-              <View style={styles.echoIcon}>
-                <Icon name="check" size={20} color="#FFFFFF" strokeWidth={3.5} />
+        {feedback ? (
+          <FadeIn key={`e-${feedback.key}`}>
+            <View style={[styles.echoBox, feedback.kind === 'error' && styles.echoError, feedback.kind === 'ask' && styles.echoAsk]} testID="feedback">
+              <View style={[styles.echoIcon, feedback.kind === 'error' && styles.echoIconError, feedback.kind === 'ask' && styles.echoIconAsk]}>
+                <Icon name={feedback.kind === 'error' ? 'alert' : feedback.kind === 'ask' ? 'help' : 'check'} size={20} color="#FFFFFF" strokeWidth={3} />
               </View>
-              <Text style={styles.echo}>{echo}</Text>
+              <View style={styles.flex}>
+                <Text style={[styles.echo, feedback.kind !== 'ok' && styles.echoDark]} testID="feedback-text">
+                  {feedback.text}
+                </Text>
+                {stockLines.map((l) => (
+                  <Text key={l.shop_product_id} style={styles.stockLine} testID={`stock-line-${l.shop_product_id}`}>
+                    {l.text}
+                  </Text>
+                ))}
+              </View>
             </View>
           </FadeIn>
         ) : null}
@@ -361,18 +275,30 @@ export default function Counter() {
 
         {clarifications.map((c, i) => (
           <FadeIn key={`${c.question}-${i}`}>
-            <View style={styles.clarify}>
+            <View style={styles.clarify} testID={`clarify-${i}`}>
               <View style={styles.clarifyHead}>
                 <Icon name="help" size={24} color={colors.warn} />
                 <Text style={styles.clarifyQ}>{c.question}</Text>
               </View>
               <ChoiceChips
                 options={c.options.map((o) => ({ id: o.shop_product_id, label: o.label }))}
-                onSelect={(id) => pickForClarification(c, i, id)}
+                onSelect={(id) => void voice().pickChip(i, id)}
               />
             </View>
           </FadeIn>
         ))}
+        {qtyPrompt ? (
+          <View style={styles.clarify} testID="qty-prompt">
+            <View style={styles.clarifyHead}>
+              <Icon name="box" size={24} color={colors.warn} />
+              <Text style={styles.clarifyQ}>How many {qtyPrompt.label}?</Text>
+            </View>
+            <ChoiceChips
+              options={RECEIVE_QTY_CHOICES.map((q) => ({ id: String(q), label: `+${q}` }))}
+              onSelect={(id) => void voice().pickQty(Number(id))}
+            />
+          </View>
+        ) : null}
 
         <View style={styles.search}>
           <View style={[styles.searchBox, shadow.sm]}>
@@ -403,15 +329,16 @@ export default function Counter() {
         </View>
       </ScrollView>
 
-      <View style={[styles.dock, shadow.lg]}>
+      <View style={styles.actionsBar}>
         <View style={styles.actions}>
           <PressableScale
             accessibilityRole="button"
             accessibilityLabel="Undo"
             accessibilityState={{ disabled: !canUndo }}
             disabled={!canUndo}
-            onPress={() => store.getState().undo()}
+            onPress={undo}
             style={[styles.undo, !canUndo && styles.off]}
+            testID="undo"
           >
             <Icon name="undo" size={24} color={colors.text} strokeWidth={2.75} />
             <Text style={styles.undoText}>Undo</Text>
@@ -423,36 +350,10 @@ export default function Counter() {
             disabled={!activeBill || activeBill.lines.length === 0}
             onPress={() => active && openCloseSheet(active)}
             style={styles.flex}
+            testID="close-active-bill"
           />
         </View>
-        <TalkButton
-          onAudio={onAudio}
-          onText={onText}
-          onPressStart={() => {
-            tts.cancel();
-            useBriefingStore.getState().stop();
-          }}
-          busy={busy}
-          disabled={!shopId}
-          prewarm
-          compact
-        />
       </View>
-
-      {closing && shop ? (
-        <CloseBillSheet
-          visible
-          bill={closing}
-          shop={{ id: shop.id, name: shop.name, upi_vpa: shop.upi_vpa }}
-          close={() => store.getState().closeBill(closing.bill_no)}
-          onClosed={() => setClarifications([])}
-          onPaid={(mode) => {
-            showToast(`Bill ${closing.bill_no} paid (${mode})`);
-            setClosing(null);
-          }}
-          onDismiss={() => setClosing(null)}
-        />
-      ) : null}
     </View>
   );
 }
@@ -521,7 +422,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  echo: { fontSize: fontSize.base, fontWeight: '800', color: colors.leaf, flex: 1 },
+  echo: { fontSize: fontSize.base, fontWeight: '800', color: colors.leaf },
+  echoDark: { color: colors.text },
+  echoError: { backgroundColor: colors.dangerSoft, borderColor: '#FFC9C9' },
+  echoAsk: { backgroundColor: colors.warnBg, borderColor: '#FFE08A' },
+  echoIconError: { backgroundColor: colors.danger },
+  echoIconAsk: { backgroundColor: colors.warn },
+  stockLine: { fontSize: fontSize.small, fontWeight: '800', color: colors.text, marginTop: 2 },
   bill: {
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
@@ -594,12 +501,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   matchText: { fontSize: fontSize.base - 2, fontWeight: '700', color: colors.text, flex: 1 },
-  dock: {
-    padding: space.sm + 4,
-    gap: space.sm,
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: radius.lg + 4,
-    borderTopRightRadius: radius.lg + 4,
+  actionsBar: {
+    paddingHorizontal: space.sm + 4,
+    paddingVertical: space.sm,
+    backgroundColor: colors.bg,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
   },
   actions: { flexDirection: 'row', gap: space.sm, width: '100%', maxWidth: 900, alignSelf: 'center' },
   undo: {

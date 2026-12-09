@@ -1,8 +1,15 @@
-import { Tabs } from 'expo-router';
+import { router } from 'expo-router';
+import { BottomTabBar, Tabs, type BottomTabBarProps } from 'expo-router/tabs';
+import { useEffect, useState } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
+import { useShopStock } from '@/lib/realtime';
+import { useOwnerCatalogue } from '@/owner/catalogueStore';
+import { CloseBillSheet } from '@/owner/CloseBillSheet';
+import { OwnerDock } from '@/owner/OwnerDock';
+import { setOwnerNavigator, setOwnerStockLevels } from '@/owner/ownerVoice';
 import { useSession } from '@/session';
-import { colors, HeaderBackground, HeaderTitle, Icon, IconButton, shadow, space, type IconName } from '@/ui';
+import { colors, HeaderBackground, HeaderTitle, Icon, IconButton, shadow, showToast, space, type IconName } from '@/ui';
 
 function tabIcon(name: IconName) {
   // eslint-disable-next-line react/display-name
@@ -13,15 +20,51 @@ function tabIcon(name: IconName) {
   );
 }
 
+/**
+ * Bottom of every owner tab: the close sheet (as an overlay that grows upward over the screen),
+ * the one talk dock, then the tab bar. The sheet never covers the dock, so "cash" can be spoken
+ * while the QR is up.
+ */
+function OwnerBottom(props: BottomTabBarProps) {
+  const { height } = useWindowDimensions();
+  const [own, setOwn] = useState(0);
+  return (
+    <View style={styles.bottom} onLayout={(e) => setOwn(e.nativeEvent.layout.height)}>
+      <View pointerEvents="box-none" style={[styles.sheetHost, { height: Math.max(0, height - own) }]}>
+        <CloseBillSheet inline />
+      </View>
+      <OwnerDock />
+      <BottomTabBar {...props} />
+    </View>
+  );
+}
+
 export default function OwnerLayout() {
+  const shopId = useSession((s) => s.shop?.id ?? null);
   const shopName = useSession((s) => s.shop?.name ?? 'My shop');
   const area = useSession((s) => s.shop?.area);
   const signOut = useSession((s) => s.signOut);
   // Three tabs do not fit beside their icons on a phone: stack the label under the icon there.
   const narrow = useWindowDimensions().width < 560;
 
+  // Shared by every tab and by the voice loop.
+  const catalogueError = useOwnerCatalogue((s) => s.error);
+  useEffect(() => {
+    void useOwnerCatalogue.getState().load(shopId);
+  }, [shopId]);
+  useEffect(() => {
+    if (catalogueError) showToast(`Could not load items: ${catalogueError}`, 'error');
+  }, [catalogueError]);
+  const { levels } = useShopStock(shopId);
+  useEffect(() => setOwnerStockLevels(levels), [levels]);
+  useEffect(() => {
+    setOwnerNavigator((to) => router.navigate(`/owner/${to}`));
+    return () => setOwnerNavigator(null);
+  }, []);
+
   return (
     <Tabs
+      tabBar={(props) => <OwnerBottom {...props} />}
       screenOptions={{
         title: shopName,
         headerTitle: () => <HeaderTitle title={shopName} caption={area ? `Owner · ${area}` : 'Owner'} />,
@@ -38,7 +81,7 @@ export default function OwnerLayout() {
         tabBarInactiveTintColor: colors.textMuted,
         tabBarLabelStyle: narrow ? styles.tabLabelNarrow : styles.tabLabel,
         tabBarLabelPosition: narrow ? 'below-icon' : 'beside-icon',
-        tabBarStyle: [styles.tabBar, shadow.lg],
+        tabBarStyle: styles.tabBar,
       }}
     >
       {/* `/owner` (where the role guard lands) redirects to the Counter; hidden from the tab bar. */}
@@ -53,6 +96,8 @@ export default function OwnerLayout() {
 const styles = StyleSheet.create({
   header: { height: 76 },
   right: { paddingRight: space.md },
+  bottom: { zIndex: 10, backgroundColor: colors.surface, ...shadow.lg },
+  sheetHost: { position: 'absolute', left: 0, right: 0, bottom: '100%' },
   tabBar: {
     height: 76,
     paddingTop: 8,

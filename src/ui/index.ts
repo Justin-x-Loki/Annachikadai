@@ -9,4 +9,4 @@ export { HeaderBackground, HeaderTitle } from './HeaderTitle';
 export { Icon, type IconName } from './Icon';
 export { MoneyText, type MoneyTextProps } from './MoneyText';
 export { FadeIn, PressableScale, useLoop, usePop } from './motion';
-export { ToastProvider, showToast, useToast } from './Toast';
+export { hideToast, ToastProvider, showToast, useToast, type ToastOptions } from './Toast';
