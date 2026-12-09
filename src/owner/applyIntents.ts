@@ -43,8 +43,33 @@ export function openBillNos(state: BillsState): BillNo[] {
   return BILL_NOS.filter((n) => state.bills[n] !== undefined);
 }
 
+/** A bill that was named (voice "Bill 3", tapped badge) but never got a line. It counts as free. */
+export function isEmptyBill(bill: OpenBill | undefined): boolean {
+  return bill !== undefined && bill.lines.length === 0;
+}
+
+/** Lowest bill number that is unused or empty (an empty bill is reused, audit 3.3). */
 export function lowestFreeBillNo(state: BillsState): BillNo | null {
-  return BILL_NOS.find((n) => state.bills[n] === undefined) ?? null;
+  return BILL_NOS.find((n) => state.bills[n] === undefined || isEmptyBill(state.bills[n])) ?? null;
+}
+
+/** The open bill a customer order is already loaded on, if any. */
+export function billForOrder(state: BillsState, orderId: Uuid): BillNo | null {
+  return BILL_NOS.find((n) => state.bills[n]?.order_id === orderId) ?? null;
+}
+
+/** When every slot is taken: the bill to close first (the one open the longest). */
+export function billToCloseFirst(state: BillsState): BillNo | null {
+  const open = openBillNos(state).filter((n) => !isEmptyBill(state.bills[n]));
+  if (open.length === 0) return null;
+  return open.reduce((a, b) => (state.bills[b]!.opened_at < state.bills[a]!.opened_at ? b : a));
+}
+
+export function noFreeBillMessage(state: BillsState): string {
+  const n = billToCloseFirst(state);
+  return n === null
+    ? 'All 5 bills are in use. Close or cancel one first.'
+    : `All 5 bills are in use. Close or cancel Bill ${n} first, then pick up this order.`;
 }
 
 export function billTotalPaise(bill: OpenBill | undefined): number {

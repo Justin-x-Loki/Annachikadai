@@ -209,7 +209,7 @@ export default function ShopScreen() {
         </FadeIn>
 
         <FadeIn delay={80}>
-          <TalkButton onAudio={onAudio} onText={onText} busy={busy} label="Hold to ask or order" />
+          <TalkButton onAudio={onAudio} onText={onText} onPressStart={() => tts.cancel()} busy={busy} label="Hold to ask or order" />
         </FadeIn>
         {message ? (
           <FadeIn>

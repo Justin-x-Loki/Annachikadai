@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import type { Profile, Shop } from '@shared/contracts/types.ts';
 
 import { getMyProfile, getShop } from '../lib/db.ts';
+import { clearBillScope, setBillScope } from '../owner/billStore.ts';
 import {
   isSupabaseConfigured,
   supabase,
@@ -37,6 +38,7 @@ export const useSession = create<SessionState>((set, get) => {
   async function load(session: Session | null) {
     const seq = ++loadSeq;
     if (!session) {
+      setBillScope(null, null);
       set({ status: 'signed_out', user: null, profile: null, shop: null, error: null });
       return;
     }
@@ -55,6 +57,8 @@ export const useSession = create<SessionState>((set, get) => {
         if (seq !== loadSeq) return;
         if (!shop) throw new Error('Shop not found');
       }
+      // Open bills are stored per shop and user; customers get no bill scope.
+      setBillScope(shop?.id ?? null, shop ? session.user.id : null);
       set({ status: 'ready', user: session.user, profile, shop, error: null });
     } catch (e) {
       if (seq !== loadSeq) return;
@@ -118,6 +122,7 @@ export const useSession = create<SessionState>((set, get) => {
     },
 
     async signOut() {
+      clearBillScope();
       if (isSupabaseConfigured) await supabase.auth.signOut();
       await load(null);
     },

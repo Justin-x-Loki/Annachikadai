@@ -1,5 +1,5 @@
 import { Tabs } from 'expo-router';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { useSession } from '@/session';
 import { colors, HeaderBackground, HeaderTitle, Icon, IconButton, shadow, space, type IconName } from '@/ui';
@@ -17,6 +17,8 @@ export default function OwnerLayout() {
   const shopName = useSession((s) => s.shop?.name ?? 'My shop');
   const area = useSession((s) => s.shop?.area);
   const signOut = useSession((s) => s.signOut);
+  // Three tabs do not fit beside their icons on a phone: stack the label under the icon there.
+  const narrow = useWindowDimensions().width < 560;
 
   return (
     <Tabs
@@ -34,8 +36,8 @@ export default function OwnerLayout() {
         sceneStyle: { backgroundColor: colors.bg },
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.textMuted,
-        tabBarLabelStyle: styles.tabLabel,
-        tabBarLabelPosition: 'beside-icon',
+        tabBarLabelStyle: narrow ? styles.tabLabelNarrow : styles.tabLabel,
+        tabBarLabelPosition: narrow ? 'below-icon' : 'beside-icon',
         tabBarStyle: [styles.tabBar, shadow.lg],
       }}
     >
@@ -43,6 +45,7 @@ export default function OwnerLayout() {
       <Tabs.Screen name="index" options={{ href: null }} />
       <Tabs.Screen name="counter" options={{ tabBarLabel: 'Counter', tabBarIcon: tabIcon('receipt') }} />
       <Tabs.Screen name="orders" options={{ tabBarLabel: 'Orders', tabBarIcon: tabIcon('inbox') }} />
+      <Tabs.Screen name="stock" options={{ tabBarLabel: 'Stock', tabBarIcon: tabIcon('box') }} />
     </Tabs>
   );
 }
@@ -58,6 +61,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 0,
   },
   tabLabel: { fontSize: 22, fontWeight: '800', marginLeft: 6 },
+  tabLabelNarrow: { fontSize: 15, fontWeight: '800' },
   tabIcon: { width: 44, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   tabIconOn: { backgroundColor: colors.primarySoft },
 });

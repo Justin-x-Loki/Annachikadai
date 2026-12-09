@@ -2,11 +2,13 @@ import type { Intent } from '@shared/contracts/intents.ts';
 import type { CatalogueItem, CustomerOrder, CustomerOrderItem } from '@shared/contracts/types.ts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useBillStore } from '../billStore.ts';
+import { billToCloseFirst, lowestFreeBillNo } from '../applyIntents.ts';
+import { clearBillScope, setBillScope, useBillStore } from '../billStore.ts';
+import { pickupBlocker, pickupOrderToBill } from '../pickup.ts';
 
 const closeBillRpc = vi.hoisted(() => vi.fn());
-vi.mock('@/lib/db.ts', () => ({ closeBill: closeBillRpc }));
-
+const pickupRpc = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/db.ts', () => ({ closeBill: closeBillRpc, pickupOrder: pickupRpc }));
 
 const oil: CatalogueItem = {
   shop_product_id: 'oil',
@@ -31,6 +33,7 @@ const add = (qty: number): Intent => ({
 beforeEach(() => {
   useBillStore.setState({ bills: {}, active: null, history: [] });
   closeBillRpc.mockReset();
+  pickupRpc.mockReset();
 });
 
 describe('billStore', () => {
@@ -76,7 +79,7 @@ describe('billStore', () => {
     for (const bn of [3, 4, 5] as const) {
       useBillStore.getState().applyIntents([{ type: 'switch_bill', bill_no: bn }, add(1)], cat);
     }
-    expect(() => useBillStore.getState().loadOrderIntoNewBill(order)).toThrow(/5 bills/);
+    expect(() => useBillStore.getState().loadOrderIntoNewBill({ ...order, id: 'order-2' })).toThrow(/5 bills/);
   });
 
   it('closeBill sends the RPC args and removes the bill on success only', async () => {
@@ -96,5 +99,110 @@ describe('billStore', () => {
     });
     expect(useBillStore.getState().bills[1]).toBeUndefined();
     expect(useBillStore.getState().history).toHaveLength(0);
+  });
+});
+
+describe('billStore: free slots, pickup and scoping (audit 3.3)', () => {
+  const order = (id: string, code: string) =>
+    ({
+      id,
+      order_code: code,
+      items: [{ shop_product_id: 'oil', name: 'Oil 1 L', qty: 2, unit: 'pcs', rate_paise: 14500, amount_paise: 29000 }],
+    }) as unknown as CustomerOrder & { items: CustomerOrderItem[] };
+
+  it('treats a bill with zero lines as free and reuses it', () => {
+    const s = useBillStore.getState();
+    // "Bill 1" … "Bill 5" named but never filled.
+    for (const n of [1, 2, 3, 4, 5] as const) s.applyIntents([{ type: 'switch_bill', bill_no: n }], cat);
+    expect(lowestFreeBillNo(useBillStore.getState())).toBe(1);
+    const n = useBillStore.getState().loadOrderIntoNewBill(order('o1', '4821'));
+    expect(n).toBe(1);
+    expect(useBillStore.getState().bills[1]).toMatchObject({ order_id: 'o1' });
+    expect(useBillStore.getState().bills[1]!.lines).toHaveLength(1);
+  });
+
+  it('skips bills with lines and takes the first empty one', () => {
+    const s = useBillStore.getState();
+    s.applyIntents([{ type: 'switch_bill', bill_no: 1 }, add(1)], cat);
+    s.applyIntents([{ type: 'switch_bill', bill_no: 2 }], cat);
+    s.applyIntents([{ type: 'switch_bill', bill_no: 3 }, add(1)], cat);
+    expect(useBillStore.getState().loadOrderIntoNewBill(order('o1', '4821'))).toBe(2);
+  });
+
+  it('refuses an order that is already on an open bill', () => {
+    useBillStore.getState().loadOrderIntoNewBill(order('o1', '4821'));
+    expect(() => useBillStore.getState().loadOrderIntoNewBill(order('o1', '4821'))).toThrow(/already on Bill 1/);
+    expect(Object.keys(useBillStore.getState().bills)).toHaveLength(1);
+  });
+
+  it('names the bill to close when all five have lines', () => {
+    for (const n of [1, 2, 3, 4, 5] as const) {
+      useBillStore.getState().applyIntents([{ type: 'switch_bill', bill_no: n }, add(1)], cat);
+    }
+    // Make Bill 3 the oldest.
+    useBillStore.setState((st) => ({
+      bills: { ...st.bills, 3: { ...st.bills[3]!, opened_at: '2020-01-01T00:00:00.000Z' } },
+    }));
+    const st = useBillStore.getState();
+    expect(billToCloseFirst(st)).toBe(3);
+    expect(pickupBlocker(st, '4821')).toMatch(/Close or cancel Bill 3 first/);
+    expect(() => st.loadOrderIntoNewBill(order('o9', '4821'))).toThrow(/Bill 3 first/);
+  });
+
+  it('pickupBlocker flags a known order before any RPC', () => {
+    useBillStore.getState().loadOrderIntoNewBill(order('o1', '4821'));
+    const st = useBillStore.getState();
+    expect(pickupBlocker(st, '4821', 'o1')).toBe('Order 4821 is already on Bill 1');
+    expect(pickupBlocker(st, '1111', 'o2')).toBeNull();
+    expect(pickupBlocker(st, '1111')).toBeNull();
+  });
+
+  it('pickupOrderToBill does not call the RPC when no bill is free', async () => {
+    for (const n of [1, 2, 3, 4, 5] as const) {
+      useBillStore.getState().applyIntents([{ type: 'switch_bill', bill_no: n }, add(1)], cat);
+    }
+    await expect(pickupOrderToBill('4821')).rejects.toThrow(/All 5 bills are in use/);
+    expect(pickupRpc).not.toHaveBeenCalled();
+    useBillStore.getState().cancelBill(2);
+    pickupRpc.mockResolvedValueOnce(order('o1', '4821'));
+    await expect(pickupOrderToBill('4821')).resolves.toMatchObject({ billNo: 2 });
+    expect(pickupRpc).toHaveBeenCalledWith({ p_code: '4821' });
+  });
+
+  it('clearAll drops every bill and the undo stack', () => {
+    useBillStore.getState().applyIntents([add(1)], cat);
+    useBillStore.getState().applyIntents([{ type: 'switch_bill', bill_no: 2 }, add(1)], cat);
+    useBillStore.getState().clearAll();
+    expect(useBillStore.getState()).toMatchObject({ bills: {}, active: null, history: [] });
+  });
+
+  it('keeps bills per shop and user, and forgets them on sign-out', () => {
+    setBillScope('shop-a', 'user-1');
+    useBillStore.getState().applyIntents([add(1)], cat);
+    expect(useBillStore.getState().bills[1]).toBeDefined();
+
+    setBillScope('shop-b', 'user-2');
+    expect(useBillStore.getState().bills).toEqual({});
+    useBillStore.getState().applyIntents([{ type: 'switch_bill', bill_no: 4 }, add(3)], cat);
+
+    setBillScope('shop-a', 'user-1'); // back: shop A's bill is restored, shop B's is not visible
+    expect(Object.keys(useBillStore.getState().bills)).toEqual(['1']);
+
+    setBillScope('shop-a', 'user-9'); // same shop, another login
+    expect(useBillStore.getState().bills).toEqual({});
+
+    setBillScope('shop-b', 'user-2');
+    expect(useBillStore.getState().bills[4]!.lines[0]!.qty).toBe(3);
+    clearBillScope(); // sign-out
+    expect(useBillStore.getState().bills).toEqual({});
+    setBillScope('shop-b', 'user-2');
+    expect(useBillStore.getState().bills).toEqual({});
+
+    setBillScope(null, null);
+    useBillStore.getState().applyIntents([add(1)], cat); // unscoped: memory only
+    setBillScope('shop-a', 'user-1');
+    expect(Object.keys(useBillStore.getState().bills)).toEqual(['1']);
+    expect(useBillStore.getState().bills[1]!.lines[0]!.qty).toBe(1);
+    clearBillScope();
   });
 });

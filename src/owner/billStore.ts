@@ -17,8 +17,10 @@ import { closeBill as closeBillRpc } from '@/lib/db.ts';
 
 import {
   applyIntents as reduce,
+  billForOrder,
   EMPTY_BILLS,
   lowestFreeBillNo,
+  noFreeBillMessage,
   newBill,
   openBillNos,
   replaceLineProduct,
@@ -33,13 +35,16 @@ export interface BillStore extends BillsState {
   applyIntents(intents: readonly Intent[], catalogue: CatalogueIndex): ApplyResult;
   undo(): void;
   setActive(billNo: BillNo): void;
-  /** Pickup by order code: opens the lowest free bill number with the order's lines. */
+  /** Pickup by order code: loads the order into the lowest free (unused or empty) bill.
+   *  Throws when the order is already on an open bill or no bill is free. */
   loadOrderIntoNewBill(order: CustomerOrder & { items: CustomerOrderItem[] }): BillNo;
   /** Calls rpc close_bill (idempotent on client_bill_id) and removes the bill on success. */
   closeBill(billNo: BillNo): Promise<RpcReturns<'close_bill'>>;
   cancelBill(billNo: BillNo): void;
   /** Choice-chip tap: swap a line's product, keep qty, clear the "?". */
   replaceLine(billNo: BillNo, lineId: string, item: CatalogueItem): void;
+  /** Rehearsal reset: drops every open bill and the undo stack. */
+  clearAll(): void;
 }
 
 const MAX_HISTORY = 30;
@@ -63,6 +68,27 @@ function storage(): StateStorage {
   }
   return memoryStorage;
 }
+
+// Open bills are persisted per shop and user (audit 3.3): bills from another demo shop or an earlier
+// login must never show up, and they cannot be closed there anyway. With no scope (signed out)
+// nothing is read or written.
+export const BILLS_KEY = 'annachikadai.owner.bills.v2';
+const LEGACY_KEYS = ['annachikadai.owner.bills.v1'];
+let scope: string | null = null;
+
+export function billsStorageKey(shopId: string, userId: string): string {
+  return `${BILLS_KEY}:${shopId}:${userId}`;
+}
+
+const scopedStorage: StateStorage = {
+  getItem: () => (scope === null ? null : storage().getItem(scope)),
+  setItem: (_name, value) => {
+    if (scope !== null) void storage().setItem(scope, value);
+  },
+  removeItem: () => {
+    if (scope !== null) void storage().removeItem(scope);
+  },
+};
 
 const snapshot = (s: BillsState): BillsState => ({ bills: s.bills, active: s.active });
 const same = (a: BillsState, b: BillsState) => a.active === b.active && JSON.stringify(a.bills) === JSON.stringify(b.bills);
@@ -98,8 +124,10 @@ export const useBillStore = create<BillStore>()(
 
       loadOrderIntoNewBill(order) {
         const prev = snapshot(get());
+        const already = billForOrder(prev, order.id);
+        if (already !== null) throw new Error(`Order ${order.order_code} is already on Bill ${already}`);
         const n = lowestFreeBillNo(prev);
-        if (n === null) throw new Error('All 5 bills are open. Close or cancel one before picking up this order.');
+        if (n === null) throw new Error(noFreeBillMessage(prev));
         const lines: BillLine[] = order.items.map((it) => ({
           line_id: newUuid(),
           shop_product_id: it.shop_product_id,
@@ -152,15 +180,40 @@ export const useBillStore = create<BillStore>()(
         if (same(prev, next)) return;
         set((s) => ({ ...next, history: pushHistory(s.history, prev) }));
       },
+
+      clearAll() {
+        set({ ...EMPTY_BILLS, history: [] });
+      },
     }),
     {
-      name: 'annachikadai.owner.bills.v1',
-      version: 1,
-      storage: createJSONStorage(storage),
+      name: BILLS_KEY,
+      version: 2,
+      storage: createJSONStorage(() => scopedStorage),
       partialize: (s) => ({ bills: s.bills, active: s.active, history: s.history }),
     },
   ),
 );
+
+/**
+ * Points the store at one owner's bills. Call when the session becomes ready (shop + user known)
+ * and with nulls when it ends. Switching scope never carries bills across.
+ */
+export function setBillScope(shopId: string | null, userId: string | null): void {
+  const next = shopId && userId ? billsStorageKey(shopId, userId) : null;
+  if (next === scope) return;
+  scope = null; // writes are off while the in-memory state is reset
+  useBillStore.setState({ ...EMPTY_BILLS, history: [] });
+  for (const k of LEGACY_KEYS) void storage().removeItem(k);
+  scope = next;
+  if (scope !== null) void useBillStore.persist.rehydrate();
+}
+
+/** Sign-out: forget this owner's open bills, in memory and in storage. */
+export function clearBillScope(): void {
+  if (scope !== null) void storage().removeItem(scope);
+  scope = null;
+  useBillStore.setState({ ...EMPTY_BILLS, history: [] });
+}
 
 /** Selector hooks (usable by 2E and the counter). */
 export const useActiveBillNo = () => useBillStore((s) => s.active);

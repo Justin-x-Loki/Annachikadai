@@ -103,7 +103,7 @@ describe('seed data', () => {
     expect(new Set(surf.map((p) => `${p.pack_size}${p.unit}`)).size).toBeGreaterThanOrEqual(2);
   });
 
-  it('keeps shop rows unique, deterministic and priced within +/-5% of MRP', () => {
+  it('keeps shop rows unique and deterministic', () => {
     const keys = new Set(shopProducts.map((r) => `${r.shop_id}|${r.sku}`));
     expect(keys.size).toBe(shopProducts.length);
     expect(buildShopProducts()).toEqual(shopProducts);
@@ -112,13 +112,63 @@ describe('seed data', () => {
       expect(n).toBeGreaterThan(PRODUCTS.length * 0.85);
     }
     for (const r of shopProducts) {
-      const mrp = bySku.get(r.sku)!.mrp_paise;
-      expect(r.price_paise).toBeGreaterThanOrEqual(Math.floor(mrp * 0.95));
-      expect(r.price_paise).toBeLessThanOrEqual(Math.ceil(mrp * 1.05));
-      expect(Number.isInteger(r.price_paise)).toBe(true);
       expect(r.stock).toBeGreaterThanOrEqual(0);
       expect(r.reorder_level).toBeGreaterThanOrEqual(0);
     }
+  });
+
+  it('prices pack goods at MRP x 0.92..1.00 and loose goods at the reference rate +/- 5%, in whole rupees', () => {
+    let below = 0;
+    for (const r of shopProducts) {
+      const p = bySku.get(r.sku)!;
+      const where = `${r.shop_id} ${r.sku} ${r.price_paise}`;
+      expect(r.price_paise % 100, where).toBe(0);
+      expect(r.price_paise, where).toBeGreaterThan(0);
+      if (p.is_loose) {
+        expect(r.price_paise, where).toBeGreaterThanOrEqual(p.mrp_paise * 0.95);
+        expect(r.price_paise, where).toBeLessThanOrEqual(p.mrp_paise * 1.05);
+      } else {
+        // Demo fact: no packaged item is ever sold above its printed MRP.
+        expect(r.price_paise, where).toBeLessThanOrEqual(p.mrp_paise);
+        // Whole-rupee rounding may dip a few paise under 92% only when no rupee fits the band.
+        expect(r.price_paise, where).toBeGreaterThanOrEqual(Math.min(p.mrp_paise, Math.ceil(p.mrp_paise * 0.92)));
+        if (r.price_paise < p.mrp_paise) below++;
+      }
+    }
+    // The rule must actually vary prices, not pin everything to MRP.
+    expect(below).toBeGreaterThan(shopProducts.length * 0.4);
+  });
+
+  it('keeps the demo facts the script relies on', () => {
+    const [mylapore, tnagar] = DEMO_SHOP_IDS;
+    const row = (shop: string, sku: string) => {
+      const r = shopProducts.find((x) => x.shop_id === shop && x.sku === sku);
+      expect(r, `${shop} ${sku}`).toBeDefined();
+      return r!;
+    };
+    // T. Nagar: Fortune Sunflower 1 L is out; the substitutes are on the shelf.
+    expect(row(tnagar, 'fortune-sunflower-1l').stock).toBe(0);
+    for (const sku of ['sundrop-heart-1l', 'fortune-rice-bran-1l', 'gold-winner-1l']) {
+      expect(row(tnagar, sku).stock, sku).toBeGreaterThan(0);
+    }
+    // Mylapore: Maggi 70 g is out.
+    expect(row(mylapore, 'maggi-masala-70g').stock).toBe(0);
+    // Counter demo items are in stock in both demo shops.
+    for (const shop of [mylapore, tnagar]) {
+      for (const sku of ['sugar-loose', 'surf-excel-500g', 'surf-excel-1kg', 'parle-g-130g', 'fortune-rice-bran-1l']) {
+        expect(row(shop, sku).stock, `${shop} ${sku}`).toBeGreaterThan(0);
+      }
+    }
+    expect(row(mylapore, 'fortune-sunflower-1l').stock).toBeGreaterThan(0);
+  });
+
+  it('has the speech-recognition spellings heard in recordings as aliases', () => {
+    const target = (phrase: string) => ALIASES.filter((a) => a.phrase === phrase).map((a) => a.sku);
+    expect(target('parleji')).toEqual(['parle-g-130g']);
+    expect(target('parle ji')).toEqual(['parle-g-130g']);
+    expect(target('parlegi')).toEqual(['parle-g-130g']);
+    expect(target('sarkkarai')).toEqual(['sugar-loose']);
+    expect(target('achhota surf')).toEqual(['surf-excel-500g']);
   });
 
   it('has Fortune 1 L out of stock in T. Nagar with 2+ in-stock 1 L oil substitutes', () => {

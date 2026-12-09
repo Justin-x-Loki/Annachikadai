@@ -51,6 +51,7 @@ function isTypingTarget(t: EventTarget | null): boolean {
 export function TalkButton({
   onAudio,
   onText,
+  onPressStart,
   busy = false,
   disabled = false,
   spaceBarHold = true,
@@ -70,10 +71,12 @@ export function TalkButton({
   const activeRef = useRef(false); // recorder is live
   const startingRef = useRef(false);
   const onAudioRef = useRef(onAudio);
+  const onPressStartRef = useRef(onPressStart);
   const busyRef = useRef(busy);
   const viewRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     onAudioRef.current = onAudio;
+    onPressStartRef.current = onPressStart;
     busyRef.current = busy;
   });
   // Adjust state while rendering (React-endorsed) when the parent's busy flag falls: thinking -> done.
@@ -119,6 +122,8 @@ export function TalkButton({
   }, [fail]);
 
   const press = useCallback(async () => {
+    // Even when the press is ignored (still thinking), the owner wants silence now.
+    if (!disabled && !heldRef.current) onPressStartRef.current?.();
     if (disabled || busyRef.current || heldRef.current || startingRef.current || activeRef.current) return;
     heldRef.current = true;
     setErrorKey(null);

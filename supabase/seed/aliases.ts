@@ -11,7 +11,7 @@ const GROUPS: [string, Group][] = [
   [
     'sugar-loose',
     {
-      ta: ['sakkarai', 'sakkara', 'sarkarai', 'sakare', 'randu kilo sakare', 'rendu kilo sakkarai', 'oru kilo sakkarai', 'sakkarai kilo'],
+      ta: ['sakkarai', 'sakkara', 'sarkarai', 'sarkkarai', 'sakare', 'randu kilo sakare', 'rendu kilo sakkarai', 'oru kilo sakkarai', 'sakkarai kilo'],
       hi: ['cheeni', 'chini', 'shakkar', 'do kilo cheeni', 'ek kilo cheeni', 'paanch kilo chini'],
       en: ['sugar', 'white sugar', 'loose sugar', 'sugar kilo'],
     },
@@ -19,9 +19,25 @@ const GROUPS: [string, Group][] = [
   [
     'rice-ponni-loose',
     {
-      ta: ['arisi', 'ponni arisi', 'pacharisi', 'oru kilo arisi', 'anju kilo arisi'],
-      hi: ['chawal', 'chaval', 'ek kilo chawal', 'do kilo chawal'],
+      ta: ['arisi', 'ponni arisi', 'pacharisi', 'pachai arisi', 'pongal arisi', 'oru kilo arisi', 'anju kilo arisi'],
+      hi: ['chawal', 'chaval', 'kachcha chawal', 'ek kilo chawal', 'do kilo chawal'],
       en: ['rice', 'raw rice', 'ponni rice', 'loose rice'],
+    },
+  ],
+  [
+    'jaggery-loose',
+    {
+      ta: ['vellam', 'vellam kilo', 'achu vellam', 'mandai vellam', 'oru kilo vellam', 'vellakatti'],
+      hi: ['gud', 'gur', 'gudh', 'ek kilo gud', 'desi gud'],
+      en: ['jaggery', 'loose jaggery', 'jaggery kilo'],
+    },
+  ],
+  [
+    'cashew-loose',
+    {
+      ta: ['mundhiri', 'munthiri', 'mundhiri paruppu', 'munthiri paruppu'],
+      hi: ['kaju', 'kaaju', 'kaju kilo'],
+      en: ['cashew', 'cashews', 'cashew nut', 'cashew nuts', 'loose cashew'],
     },
   ],
   ['rice-idli-loose', { ta: ['idli arisi'], hi: ['idli chawal'], en: ['idli rice'] }],
@@ -112,7 +128,7 @@ const GROUPS: [string, Group][] = [
 
   // --- snacks ---
   ['parle-g-56g', { en: ['parle g small', 'five rupee parle'], ta: ['chinna parle'], hi: ['chhota parle g'] }],
-  ['parle-g-130g', { en: ['parle', 'parle g', 'parle biscuit', 'parle biscuits', 'biscuit', 'biscuits'], hi: ['laal parle', 'parle biscuit packet', 'biskut'], ta: ['parle biscot', 'biscot'] }],
+  ['parle-g-130g', { en: ['parle', 'parle g', 'parleji', 'parle ji', 'parlegi', 'parle biscuit', 'parle biscuits', 'biscuit', 'biscuits'], hi: ['laal parle', 'parle biscuit packet', 'biskut'], ta: ['parle biscot', 'biscot'] }],
   ['parle-g-250g', { en: ['parle g 250 g', 'medium parle'] }],
   ['parle-g-800g', { en: ['parle g 800 g', 'big parle'], hi: ['bada parle'], ta: ['periya parle'] }],
   ['parle-monaco-63g', { en: ['monaco', 'parle monaco'], hi: ['monaco biscuit'] }],
@@ -156,7 +172,7 @@ const GROUPS: [string, Group][] = [
   // --- detergents ---
   // 'surf' / 'surf excel' also map to the 1 kg pack below: two rows for one phrase = deliberately
   // ambiguous, so plain "Surf" yields the "?" line with 500 g / 1 kg choice chips (PRD OB-9 demo).
-  ['surf-excel-500g', { hi: ['chhota surf', 'chota surf', 'chhota surf excel'], ta: ['cota surf', 'chinna surf', 'chinna surf excel'], en: ['surf', 'surf excel', 'small surf', 'small surf excel', 'surf excel 500', 'surf excel half kilo'] }],
+  ['surf-excel-500g', { hi: ['chhota surf', 'chota surf', 'achhota surf', 'chhota surf excel'], ta: ['cota surf', 'chinna surf', 'chinna surf excel'], en: ['surf', 'surf excel', 'small surf', 'small surf excel', 'surf excel 500', 'surf excel half kilo'] }],
   ['surf-excel-1kg', { en: ['surf', 'surf excel', 'surf powder', 'washing powder', 'detergent', 'surf excel 1 kg'], hi: ['surf excel powder', 'kapde dhone ka powder'], ta: ['surf powder packet', 'thuni powder'] }],
   ['surf-excel-2kg', { hi: ['bada surf', 'bada surf excel'], ta: ['periya surf', 'periya surf excel'], en: ['big surf', 'big surf excel', 'surf excel 2 kg'] }],
   ['rin-powder-1kg', { en: ['rin', 'rin powder'], hi: ['rin powder'], ta: ['rin podi'] }],

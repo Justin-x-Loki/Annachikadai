@@ -1,7 +1,7 @@
 import type { CatalogueItem } from '@shared/contracts/types.ts';
 import { describe, expect, it } from 'vitest';
 
-import { lineQty, lineUnit } from '../lineQty';
+import { lineQty, lineUnit, unitLabel } from '../lineQty';
 
 const item = (over: Partial<CatalogueItem>): CatalogueItem => ({
   shop_product_id: 'sp',
@@ -43,5 +43,19 @@ describe('lineQty / lineUnit', () => {
     expect(lineUnit(sugarLoose)).toBe('kg');
     expect(lineQty({ qty: 2, unit: 'kg' }, sugarLoose)).toBe(2);
     expect(lineQty({ qty: 500, unit: 'g' }, sugarLoose)).toBe(0.5);
+  });
+});
+
+describe('unitLabel', () => {
+  it('never shows "pcs": packs with a size are "pkt", other counted goods "pc"', () => {
+    expect(unitLabel('pcs', 'Surf Excel 500 g')).toBe('pkt');
+    expect(unitLabel('pcs', 'Fortune Sunflower Oil 1 L')).toBe('pkt');
+    expect(unitLabel('pcs', 'Parle-G 130 g')).toBe('pkt');
+    expect(unitLabel('pcs', 'Lifebuoy Soap')).toBe('pc');
+    expect(unitLabel('pcs')).toBe('pc');
+  });
+  it('leaves weights and volumes alone', () => {
+    expect(unitLabel('kg', 'Sugar (loose)')).toBe('kg');
+    expect(unitLabel('l', 'Milk (loose)')).toBe('l');
   });
 });

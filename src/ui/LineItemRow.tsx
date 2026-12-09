@@ -3,6 +3,8 @@ import { StyleSheet, Text, View } from 'react-native';
 import type { Unit } from '@shared/contracts/types.ts';
 import { formatINR } from '@shared/money.ts';
 
+import { unitLabel } from '@/lib/lineQty';
+
 import { FadeIn } from './motion';
 import { colors, fontSize, radius, shadow, space } from './theme';
 
@@ -14,15 +16,18 @@ export interface LineItemRowProps {
   amountPaise: number;
   /** Low-confidence match: shown with a "?" badge, dashed border and "Check" label. */
   uncertain?: boolean;
+  /** Owner counter only: small tag such as "0 left" / "4 left" when stock is at or below the reorder level. */
+  stockTag?: string | null;
   testID?: string;
 }
 
-export function LineItemRow({ name, qty, unit, ratePaise, amountPaise, uncertain = false, testID }: LineItemRowProps) {
+export function LineItemRow({ name, qty, unit, ratePaise, amountPaise, uncertain = false, stockTag, testID }: LineItemRowProps) {
+  const shownUnit = unitLabel(unit, name);
   return (
     <FadeIn from={8}>
       <View
         testID={testID}
-        accessibilityLabel={`${name}, ${qty} ${unit}${uncertain ? ', please check' : ''}`}
+        accessibilityLabel={`${name}, ${qty} ${shownUnit}${uncertain ? ', please check' : ''}`}
         style={[styles.row, uncertain ? styles.uncertain : [styles.certain, shadow.sm]]}
       >
         <View style={[styles.qty, uncertain && styles.qtyUncertain]}>
@@ -30,7 +35,7 @@ export function LineItemRow({ name, qty, unit, ratePaise, amountPaise, uncertain
             {qty}
           </Text>
           <Text style={[styles.qtyUnit, uncertain && styles.qtyNumUncertain]} numberOfLines={1}>
-            {unit}
+            {shownUnit}
           </Text>
         </View>
         <View style={styles.main}>
@@ -42,10 +47,17 @@ export function LineItemRow({ name, qty, unit, ratePaise, amountPaise, uncertain
             ) : null}
             <Text style={styles.name}>{name}</Text>
           </View>
-          <Text style={styles.sub}>
-            {formatINR(ratePaise)} / {unit}
-            {uncertain ? '  ·  Check' : ''}
-          </Text>
+          <View style={styles.subRow}>
+            <Text style={styles.sub}>
+              {formatINR(ratePaise)} / {shownUnit}
+              {uncertain ? '  ·  Check' : ''}
+            </Text>
+            {stockTag ? (
+              <View style={styles.stockTag}>
+                <Text style={styles.stockTagText}>{stockTag}</Text>
+              </View>
+            ) : null}
+          </View>
         </View>
         <Text style={styles.amount}>{formatINR(amountPaise)}</Text>
       </View>
@@ -80,7 +92,10 @@ const styles = StyleSheet.create({
   main: { flex: 1 },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   name: { fontSize: fontSize.base, fontWeight: '800', color: colors.text, flexShrink: 1 },
-  sub: { fontSize: fontSize.small - 1, color: colors.textMuted, marginTop: 2 },
+  subRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap', marginTop: 2 },
+  sub: { fontSize: fontSize.small - 1, color: colors.textMuted },
+  stockTag: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, backgroundColor: colors.dangerSoft },
+  stockTagText: { fontSize: 13, fontWeight: '900', color: colors.danger },
   amount: { fontSize: fontSize.large - 2, fontWeight: '900', color: colors.text },
   q: {
     width: 30,
