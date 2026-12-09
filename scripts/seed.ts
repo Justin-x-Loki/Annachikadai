@@ -2,14 +2,20 @@
 // stock, aliases, demo owner logins). Idempotent: a second run changes nothing.
 //   npm run seed                  load / top up the demo data
 //   npm run seed -- --reset-demo  also wipe demo bills/orders/learned aliases and restore stock + prices
+// Both also load the SIMULATED sales history (last 400 days, supabase/seed/history.ts) and yesterday's
+// simulated bills that the owner briefing reads. They need migration 0011; without it they are skipped.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
 
 import {
+  addDays,
   ALIASES,
+  buildSalesHistory,
   buildShopProducts,
+  buildYesterdayBills,
   DEMO_SHOP_IDS,
   DEMO_SHOPS,
+  HISTORY_DAYS,
   PRODUCTS,
 } from '../supabase/seed/index.ts';
 
@@ -181,6 +187,122 @@ async function seedAliases(productIds: Map<string, string>) {
   bump('aliases', todo.length, 0);
 }
 
+/** Today's calendar date in the shops' time zone (IST, UTC+5:30). get_briefing uses the same. */
+function istToday(): string {
+  return new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+}
+
+const isMissingTable = (e: { code?: string; message: string } | null) =>
+  !!e && (e.code === '42P01' || e.code === 'PGRST205' || /sales_history/.test(e.message));
+
+/**
+ * Simulated daily sales for the last 400 days (deterministic per shop, product and date).
+ * A shop whose newest day is already yesterday is left alone; otherwise its rows are rebuilt.
+ * `--reset-demo` always rebuilds.
+ */
+async function seedSalesHistory(productIds: Map<string, string>) {
+  const today = istToday();
+  const yesterday = addDays(today, -1);
+  const stale: string[] = [];
+  for (const shopId of DEMO_SHOP_IDS) {
+    const { data, error } = await db
+      .from('sales_history')
+      .select('day')
+      .eq('shop_id', shopId)
+      .order('day', { ascending: false })
+      .limit(1);
+    if (isMissingTable(error)) {
+      console.warn('  sales_history: table not found. Apply migration 0011, then run the seed again. Skipped.');
+      return;
+    }
+    fail('select sales_history', error);
+    if (resetDemo || data?.[0]?.day !== yesterday) stale.push(shopId);
+  }
+  if (stale.length === 0) {
+    bump('sales_history', 0, 0);
+    return;
+  }
+  for (const shopId of stale) {
+    const { error } = await db.from('sales_history').delete().eq('shop_id', shopId);
+    fail('delete sales_history', error);
+  }
+  const rows = buildSalesHistory(today, HISTORY_DAYS)
+    .filter((r) => stale.includes(r.shop_id))
+    .map((r) => ({ shop_id: r.shop_id, product_id: productIds.get(r.sku)!, day: r.day, qty: r.qty }));
+  const CHUNK = 2000;
+  const chunks: Row[][] = [];
+  for (let i = 0; i < rows.length; i += CHUNK) chunks.push(rows.slice(i, i + CHUNK));
+  // Four requests at a time: ~175,000 rows in about 90 requests.
+  for (let i = 0; i < chunks.length; i += 4) {
+    const results = await Promise.all(chunks.slice(i, i + 4).map((c) => db.from('sales_history').insert(c)));
+    for (const r of results) fail('insert sales_history', r.error);
+  }
+  bump('sales_history', rows.length, 0);
+}
+
+/**
+ * Yesterday's history as closed, paid bills, so the briefing's "yesterday" line has numbers on a
+ * freshly reset demo. Bill ids are derived from shop + date: a second run inserts nothing.
+ */
+async function seedYesterdayBills(productIds: Map<string, string>) {
+  const yesterday = addDays(istToday(), -1);
+  const shopProductIds = new Map(
+    (await fetchAll('shop_products', 'id, shop_id, product_id', (q) => q.in('shop_id', [...DEMO_SHOP_IDS]))).map((r) => [
+      `${r.shop_id}|${r.product_id}`,
+      r.id as string,
+    ]),
+  );
+  let billsIn = 0;
+  for (const shopId of DEMO_SHOP_IDS) {
+    const bills = buildYesterdayBills(shopId, yesterday);
+    const { data: have, error: haveError } = await db
+      .from('bills')
+      .select('client_bill_id')
+      .in('client_bill_id', bills.map((b) => b.client_bill_id));
+    fail('select bills', haveError);
+    const existing = new Set((have ?? []).map((r) => r.client_bill_id as string));
+    const todo = bills.filter((b) => !existing.has(b.client_bill_id));
+    if (todo.length === 0) continue;
+    const { data: inserted, error } = await db
+      .from('bills')
+      .insert(
+        todo.map((b) => ({
+          shop_id: b.shop_id,
+          client_bill_id: b.client_bill_id,
+          bill_no: b.bill_no,
+          status: 'paid',
+          total_paise: b.total_paise,
+          payment_mode: b.payment_mode,
+          created_at: b.created_at,
+          paid_at: new Date(Date.parse(b.created_at) + 120_000).toISOString(),
+        })),
+      )
+      .select('id, client_bill_id');
+    fail('insert simulated bills', error);
+    const billId = new Map((inserted ?? []).map((r) => [r.client_bill_id as string, r.id as string]));
+    const items: Row[] = [];
+    for (const b of todo) {
+      for (const l of b.lines) {
+        items.push({
+          bill_id: billId.get(b.client_bill_id)!,
+          shop_product_id: shopProductIds.get(`${shopId}|${productIds.get(l.sku)}`)!,
+          name: l.name,
+          qty: l.qty,
+          unit: l.unit,
+          rate_paise: l.rate_paise,
+          amount_paise: l.amount_paise,
+        });
+      }
+    }
+    for (let i = 0; i < items.length; i += 500) {
+      const { error: itemError } = await db.from('bill_items').insert(items.slice(i, i + 500));
+      fail('insert simulated bill_items', itemError);
+    }
+    billsIn += todo.length;
+  }
+  bump('simulated bills (yesterday)', billsIn, 0);
+}
+
 async function findUserByEmail(email: string): Promise<{ id: string; app_metadata: Row } | null> {
   for (let page = 1; ; page++) {
     const { data, error } = await db.auth.admin.listUsers({ page, perPage: 200 });
@@ -258,6 +380,7 @@ async function resetDemoData() {
   await del('bills (+items)', 'bills', (q) => q.in('shop_id', ids));
   await del('customer_orders (+items)', 'customer_orders', (q) => q.in('shop_id', ids));
   await del('learned aliases', 'aliases', (q) => q.in('shop_id', ids));
+  // sales_history is rebuilt by seedSalesHistory (it deletes per shop before inserting).
 }
 
 async function main() {
@@ -267,10 +390,12 @@ async function main() {
   const productIds = await seedProducts();
   await seedShopProducts(productIds);
   await seedAliases(productIds);
+  await seedSalesHistory(productIds);
+  await seedYesterdayBills(productIds);
   await seedOwners();
   let changes = 0;
   for (const [k, v] of Object.entries(summary)) {
-    if (k.includes('(') || k === 'learned aliases' || k === 'stock_movements') continue;
+    if (k.includes('(+') || k === 'learned aliases' || k === 'stock_movements') continue;
     console.log(`  ${k}: ${v.inserted} inserted, ${v.updated} updated`);
     changes += v.inserted + v.updated;
   }

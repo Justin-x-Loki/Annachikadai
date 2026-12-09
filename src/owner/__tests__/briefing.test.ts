@@ -1,0 +1,168 @@
+import type { Language } from '@shared/contracts/types.ts';
+import { describe, expect, it } from 'vitest';
+
+import type { Briefing, BriefingStockItem } from '@/lib/rpcTypes.ts';
+
+import { BRIEFING_MAX_WORDS, buildBriefingScript, countWords, festivalLines, toSpeech, upliftText } from '../briefing.ts';
+
+const stock = (sku: string, name: string, n: number, over: Partial<BriefingStockItem> = {}): BriefingStockItem => ({
+  shop_product_id: `sp-${sku}`,
+  sku,
+  name,
+  unit: 'pcs',
+  is_loose: false,
+  stock: n,
+  reorder_level: 6,
+  ...over,
+});
+
+const base: Briefing = {
+  shop_id: 'shop',
+  generated_at: '2026-12-09T03:00:00Z',
+  today: '2026-12-09',
+  yesterday: { date: '2026-12-08', total_paise: 3064675, bill_count: 44 },
+  out_of_stock_count: 2,
+  out_of_stock: [stock('maggi-masala-70g', 'Maggi Masala 70 g', 0), stock('aavin-curd-500g', 'Aavin Curd 500 g', 0)],
+  low_stock_count: 1,
+  low_stock: [stock('jaggery-loose', 'Jaggery (loose)', 4, { unit: 'kg', is_loose: true, reorder_level: 10 })],
+  pending_orders: 2,
+  ready_orders: 0,
+  festivals: [
+    {
+      name: 'Pongal',
+      name_ta: 'பொங்கல்',
+      name_hi: 'पोंगल',
+      date: '2027-01-14',
+      days_away: 36,
+      last_year_from: '2026-01-10',
+      last_year_to: '2026-01-16',
+      items: [
+        {
+          shop_product_id: 'sp-jaggery',
+          sku: 'jaggery-loose',
+          name: 'Jaggery (loose)',
+          unit: 'kg',
+          is_loose: true,
+          uplift: 2.96,
+          last_year_qty: 57,
+          normal_fortnight_qty: 38.5,
+          expected_need: 57,
+          stock: 4,
+        },
+        {
+          shop_product_id: 'sp-ghee',
+          sku: 'amul-ghee-1l',
+          name: 'Amul Ghee 1 L',
+          unit: 'pcs',
+          is_loose: false,
+          uplift: 2.8,
+          last_year_qty: 28,
+          normal_fortnight_qty: 20,
+          expected_need: 28,
+          stock: 26,
+        },
+      ],
+    },
+  ],
+};
+
+const LANGS: Language[] = ['en', 'ta', 'hi'];
+
+describe('buildBriefingScript', () => {
+  it('ends on the festival line, word for word', () => {
+    const s = buildBriefingScript(base, 'en');
+    expect(s.text.endsWith('Pongal is in 36 days. Last year you sold 3× the jaggery. You have 4 kg.')).toBe(true);
+    expect(s.text).toBe(
+      'Good morning. Yesterday: ₹30,646.75 from 44 bills. Out of stock: Maggi Masala 70 g, Aavin Curd 500 g. ' +
+        'Low: jaggery 4 kg. 2 orders waiting. Pongal is in 36 days. Last year you sold 3× the jaggery. You have 4 kg.',
+    );
+    expect(s.words).toBe(countWords(s.text));
+    expect(s.words).toBeLessThanOrEqual(BRIEFING_MAX_WORDS);
+  });
+
+  it('speaks "3 times", shows "3×"', () => {
+    const s = buildBriefingScript(base, 'en');
+    expect(s.text).toContain('3×');
+    expect(s.speech).toContain('you sold 3 times the jaggery');
+    expect(s.speech).not.toContain('×');
+    expect(toSpeech('2.5× more', 'en')).toBe('2.5 times more');
+  });
+
+  it('writes Tamil and Hindi in their own script, ending on the festival line', () => {
+    const ta = buildBriefingScript(base, 'ta');
+    expect(ta.text.endsWith('பொங்கல் வர இன்னும் 36 நாள். போன வருடம் வெல்லம் 3 மடங்கு விற்றது. இப்போது 4 கிலோ இருக்கு.')).toBe(true);
+    expect(ta.text).toContain('நேற்று விற்பனை ₹30,646.75, 44 பில்.');
+    expect(ta.speech).toBe(ta.text);
+    const hi = buildBriefingScript(base, 'hi');
+    expect(hi.text.endsWith('पोंगल 36 दिन में है. पिछले साल गुड़ 3 गुना बिका. अभी 4 किलो है.')).toBe(true);
+    expect(hi.text).toContain('कल की बिक्री ₹30,646.75, 44 बिल.');
+  });
+
+  it('never exceeds 60 words, however long the lists and names are', () => {
+    const long = (i: number) => stock(`x-${i}`, `Tata Sampann Unpolished Organic Toor Dal Premium Pack ${i} kg`, i);
+    const heavy: Briefing = {
+      ...base,
+      out_of_stock_count: 14,
+      out_of_stock: Array.from({ length: 8 }, (_, i) => long(0 * i)),
+      low_stock_count: 23,
+      low_stock: Array.from({ length: 8 }, (_, i) => long(i + 1)),
+      pending_orders: 7,
+      festivals: [
+        {
+          ...base.festivals[0]!,
+          items: [{ ...base.festivals[0]!.items[0]!, sku: 'x', name: 'Fortune Sunlite Refined Sunflower Oil Family Saver Pouch 1 L', is_loose: false, unit: 'pcs' }],
+        },
+      ],
+    };
+    for (const lang of LANGS) {
+      for (const b of [base, heavy]) {
+        const s = buildBriefingScript(b, lang);
+        expect(s.words, `${lang}: ${s.text}`).toBeLessThanOrEqual(BRIEFING_MAX_WORDS);
+        const tail = festivalLines(b, lang).join(' ');
+        expect(tail.length).toBeGreaterThan(0);
+        expect(s.text.endsWith(tail), `${lang}: ${s.text}`).toBe(true);
+      }
+    }
+    // Lists shrink before anything else is dropped: the counts stay truthful.
+    expect(buildBriefingScript(heavy, 'en').text).toMatch(/Out of stock: .*(and \d+ more|14 items)\./);
+  });
+
+  it('handles a quiet day and no festival', () => {
+    const quiet: Briefing = {
+      ...base,
+      yesterday: { date: '2026-12-08', total_paise: 0, bill_count: 0 },
+      out_of_stock_count: 0,
+      out_of_stock: [],
+      low_stock_count: 0,
+      low_stock: [],
+      pending_orders: 0,
+      festivals: [],
+    };
+    expect(buildBriefingScript(quiet, 'en').text).toBe('Good morning. No bills yesterday.');
+    expect(festivalLines(quiet, 'en')).toEqual([]);
+    for (const lang of LANGS) expect(buildBriefingScript(quiet, lang).text.length).toBeGreaterThan(0);
+  });
+
+  it('phrases near dates, a festival with nothing to stock up on, and an empty shelf', () => {
+    const f = base.festivals[0]!;
+    const at = (days: number, items = f.items): Briefing => ({ ...base, festivals: [{ ...f, days_away: days, items }] });
+    expect(festivalLines(at(0), 'en')[0]).toBe('Pongal is today.');
+    expect(festivalLines(at(1), 'en')[0]).toBe('Pongal is tomorrow.');
+    expect(festivalLines(at(5, []), 'en')).toEqual(['Pongal is in 5 days.', 'Stock looks fine for it.']);
+    expect(festivalLines(at(5, [{ ...f.items[0]!, stock: 0 }]), 'en').at(-1)).toBe('You have none.');
+    expect(festivalLines(at(5, [f.items[1]!]), 'en')).toEqual([
+      'Pongal is in 5 days.',
+      'Last year you sold 3× the Amul Ghee 1 L.',
+      'You have 26 packs.',
+    ]);
+  });
+
+  it('picks the nearest festival and rounds uplift to half steps', () => {
+    const f = base.festivals[0]!;
+    const two: Briefing = { ...base, festivals: [{ ...f, name: 'Later', days_away: 40 }, { ...f, days_away: 12 }] };
+    expect(festivalLines(two, 'en')[0]).toBe('Pongal is in 12 days.');
+    expect(upliftText(2.96)).toBe('3');
+    expect(upliftText(2.43)).toBe('2.5');
+    expect(upliftText(2.2)).toBe('2');
+  });
+});

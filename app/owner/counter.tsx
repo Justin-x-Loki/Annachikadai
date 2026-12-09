@@ -11,6 +11,8 @@ import { useShopStock } from '@/lib/realtime';
 import { invokeVoice, invokeVoiceAudio, ttsLanguage } from '@/lib/voice';
 import { BILL_NOS, billTotalPaise, openBillNos, type CatalogueIndex } from '@/owner/applyIntents';
 import { useBillStore } from '@/owner/billStore';
+import { BriefingCard } from '@/owner/BriefingCard';
+import { useBriefingStore } from '@/owner/briefingStore';
 import { CloseBillSheet } from '@/owner/CloseBillSheet';
 import { echoFor } from '@/owner/echo';
 import { stockTag } from '@/owner/stock';
@@ -83,6 +85,20 @@ export default function Counter() {
   }, [shopId]);
 
   useEffect(() => () => tts.cancel(), [tts]);
+
+  // Briefing: unfolded on a quiet counter, folded to one row as soon as a bill is open so the
+  // bill stays in view; in the shop's first language.
+  const hasBills = Object.keys(bills).length > 0;
+  const [briefingOpen, setBriefingOpen] = useState(!hasBills);
+  const [hadBills, setHadBills] = useState(hasBills);
+  if (hasBills !== hadBills) {
+    setHadBills(hasBills);
+    if (hasBills) setBriefingOpen(false);
+  }
+  const firstLanguage = shop?.languages[0];
+  useEffect(() => {
+    if (firstLanguage) useBriefingStore.getState().setLang(firstLanguage);
+  }, [firstLanguage]);
 
   useEffect(() => {
     if (!confirmClear) return;
@@ -226,6 +242,7 @@ export default function Counter() {
   return (
     <View style={styles.root}>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+        {shopId ? <BriefingCard shopId={shopId} open={briefingOpen} onToggle={() => setBriefingOpen((o) => !o)} /> : null}
         <View style={styles.tabsCard}>
           <View style={styles.tabsHead}>
             <Text style={styles.tabsTitle}>Bills</Text>
@@ -267,7 +284,9 @@ export default function Counter() {
         {transcript ? (
           <FadeIn key={`t-${transcript.summary}-${transcript.raw}`}>
             <View style={styles.bubble}>
-              <Icon name="mic" size={18} color={colors.textMuted} />
+              <View style={styles.bubbleIcon}>
+                <Icon name="mic" size={18} color={colors.textMuted} />
+              </View>
               <View style={styles.bubbleText}>
                 {transcript.summary ? (
                   <Text style={styles.heard} testID="heard-summary">
@@ -409,7 +428,10 @@ export default function Counter() {
         <TalkButton
           onAudio={onAudio}
           onText={onText}
-          onPressStart={() => tts.cancel()}
+          onPressStart={() => {
+            tts.cancel();
+            useBriefingStore.getState().stop();
+          }}
           busy={busy}
           disabled={!shopId}
           prewarm
@@ -465,7 +487,8 @@ const styles = StyleSheet.create({
     maxWidth: '100%',
   },
   bubbleText: { flexShrink: 1, gap: 2 },
-  heard: { fontSize: fontSize.base, fontWeight: '800', color: colors.text },
+  heard: { fontSize: fontSize.small, fontWeight: '800', color: colors.text },
+  bubbleIcon: { width: 20, alignItems: 'center' },
   transcript: { fontSize: 14, color: colors.textMuted, fontStyle: 'italic' },
   clearAll: {
     flexDirection: 'row',

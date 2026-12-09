@@ -141,3 +141,5 @@ export const upsertAlias = (args: RpcArgs<'upsert_alias'>) => callRpc('upsert_al
 export const getSubstitutes = (args: RpcArgs<'get_substitutes'>) => callRpc('get_substitutes', args);
 /** Owner: receive (delta > 0) or correct (delta < 0) stock of one item. Returns the new stock. */
 export const adjustStock = (args: ClientRpcArgs<'adjust_stock'>) => callRpc('adjust_stock', args);
+/** Owner: everything the morning briefing card needs, in one call. */
+export const getBriefing = (args: ClientRpcArgs<'get_briefing'>) => callRpc('get_briefing', args);

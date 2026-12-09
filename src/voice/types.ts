@@ -37,9 +37,17 @@ export interface Recorder {
 
 export type RecorderError = 'permission_denied' | 'no_device' | 'unsupported' | 'too_long';
 
+export interface TtsSpeakOptions {
+  /** Called once when the text has been spoken to the end, was cancelled, or failed. */
+  onEnd?(): void;
+}
+
 export interface Tts {
-  speak(text: string, lang: Language): void;
+  /** Replaces whatever is being spoken. Long text is spoken sentence by sentence. */
+  speak(text: string, lang: Language, opts?: TtsSpeakOptions): void;
   cancel(): void;
+  /** Whether the device has a voice for this language; null when not known (yet). */
+  hasVoice?(lang: Language): boolean | null;
 }
 
 export const MAX_RECORDING_MS = 15_000;

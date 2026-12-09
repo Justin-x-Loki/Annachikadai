@@ -17,8 +17,24 @@ export const HERO_ZERO_STOCK: Record<string, string[]> = {
   [DEMO_SHOP_IDS[2]]: ['colgate-strong-teeth-100g', 'aavin-milk-1l'],
 };
 
+/**
+ * Hero items that are deliberately LOW (at or below the reorder level) in a demo shop.
+ * Jaggery is low in Mylapore and T. Nagar so the briefing's festival line has something to say:
+ * "Pongal is in N days. Last year you sold 3x the jaggery. You have 4 kg."
+ */
+export const HERO_LOW_STOCK: Record<string, Record<string, number>> = {
+  [DEMO_SHOP_IDS[0]]: { 'jaggery-loose': 4 },
+  [DEMO_SHOP_IDS[1]]: { 'jaggery-loose': 3 },
+};
+
 /** Always stocked in every demo shop (demo flows depend on them). */
 const ALWAYS_STOCKED = new Set<string>([
+  // Pongal basket: the festival comparison in get_briefing needs these in every demo shop.
+  'jaggery-loose',
+  'cashew-loose',
+  'moong-dal-loose',
+  'aavin-ghee-200ml',
+  'aavin-ghee-500ml',
   'fortune-sunflower-1l',
   'fortune-sunflower-5l',
   'gold-winner-1l',
@@ -72,11 +88,12 @@ export function buildShopProducts(): SeedShopProduct[] {
   const rows: SeedShopProduct[] = [];
   for (const shopId of DEMO_SHOP_IDS) {
     const zero = new Set(HERO_ZERO_STOCK[shopId] ?? []);
+    const low = HERO_LOW_STOCK[shopId] ?? {};
     for (const p of PRODUCTS) {
       const notStocked = hash32(`range|${shopId}|${p.sku}`) % 100 < 8;
       if (notStocked && !ALWAYS_STOCKED.has(p.sku)) continue;
       const h = hash32(`stock|${shopId}|${p.sku}`);
-      const stock = zero.has(p.sku) ? 0 : p.is_loose ? 15 + (h % 60) : 8 + (h % 45);
+      const stock = zero.has(p.sku) ? 0 : (low[p.sku] ?? (p.is_loose ? 15 + (h % 60) : 8 + (h % 45)));
       rows.push({
         shop_id: shopId,
         sku: p.sku,

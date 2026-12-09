@@ -80,10 +80,32 @@ file into the SQL editor in order). Every file is idempotent. Round 3 adds:
 |---|---|
 | `20261209090000_0009_line_units.sql` | `close_bill` and `place_order` store `pcs` on lines of pack goods (was the pack's `g`/`ml`, which printed "1 g" on receipts); corrects existing lines. |
 | `20261209100000_0010_stock.sql` | `adjust_stock(p_shop_product_id, p_delta, p_reason)`: owner-only RPC that receives (delta > 0) or corrects (delta < 0) stock and writes the `stock_movements` ledger; adds nullable telemetry columns to `voice_events`. |
+| `20261209110000_0011_briefing.sql` | `sales_history` (daily units per shop and product) and `festivals` tables with RLS; seeds Pongal 14 Jan 2027; `get_briefing(p_shop_id)`: owner-only RPC returning yesterday's sales and bill count, out-of-stock and low-stock items, waiting orders, and festival flags (products that sold at least 2x in last year's festival window and are short now). |
 
-After migrating, reload the demo data with `npm run seed -- --reset-demo` (needs
-`SUPABASE_SERVICE_ROLE_KEY` in `.env.local`). It restores stock and the seed prices: pack goods at
-92-100% of MRP, loose goods within 5% of the going rate, all in whole rupees.
+Apply them in order (0009, 0010, 0011), then reload the demo data:
+
+```bash
+npm run seed -- --reset-demo    # needs SUPABASE_SERVICE_ROLE_KEY in .env.local
+```
+
+It wipes demo bills, orders and learned aliases, then restores:
+
+- stock and prices: pack goods at 92-100% of MRP, loose goods within 5% of the going rate, all in
+  whole rupees; jaggery deliberately low in Mylapore and T. Nagar;
+- **simulated** sales history: daily units per product for the last 400 days, with a Pongal spike on
+  10-16 January for jaggery, ghee, moong dal, raw rice, cashew, sugar and cooking oil (about 175,000
+  rows, a minute or two);
+- yesterday's history as closed bills, so the briefing has a "yesterday" to report.
+
+Run it on the day of a demo: "yesterday" and the 400-day window are relative to the day it runs.
+A plain `npm run seed` (no flag) keeps current stock and only tops up what is missing or out of date.
+
+## What is real and what is simulated
+
+Bills, stock movements, orders and prices are real rows written by the app. The **sales history
+behind the briefing's festival line and yesterday's totals on a freshly seeded demo is simulated**
+(`supabase/seed/history.ts`); the briefing card says so. Festival dates come from the `festivals`
+table (Pongal, 14 January 2027).
 
 ## Environment variables
 

@@ -61,7 +61,8 @@ describe('close_bill', () => {
     expect(data.shop_id).toBe(shopA.shopId);
     expect(data.bill_no).toBe(1);
     expect(data.lines).toHaveLength(2);
-    expect(data.lines[0]).toMatchObject({ qty: 2, unit: 'kg', rate_paise: 5000, amount_paise: 10000 });
+    // Test products are pack goods: since migration 0009 their lines are counted in packs ('pcs').
+    expect(data.lines[0]).toMatchObject({ qty: 2, unit: 'pcs', rate_paise: 5000, amount_paise: 10000 });
     expect(data.lines[0].name).toMatch(/^Test Product/);
 
     const { data: bill } = await admin.from('bills').select('*').eq('id', data.bill_id).single();

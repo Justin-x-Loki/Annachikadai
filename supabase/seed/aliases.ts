@@ -19,9 +19,25 @@ const GROUPS: [string, Group][] = [
   [
     'rice-ponni-loose',
     {
-      ta: ['arisi', 'ponni arisi', 'pacharisi', 'oru kilo arisi', 'anju kilo arisi'],
-      hi: ['chawal', 'chaval', 'ek kilo chawal', 'do kilo chawal'],
+      ta: ['arisi', 'ponni arisi', 'pacharisi', 'pachai arisi', 'pongal arisi', 'oru kilo arisi', 'anju kilo arisi'],
+      hi: ['chawal', 'chaval', 'kachcha chawal', 'ek kilo chawal', 'do kilo chawal'],
       en: ['rice', 'raw rice', 'ponni rice', 'loose rice'],
+    },
+  ],
+  [
+    'jaggery-loose',
+    {
+      ta: ['vellam', 'vellam kilo', 'achu vellam', 'mandai vellam', 'oru kilo vellam', 'vellakatti'],
+      hi: ['gud', 'gur', 'gudh', 'ek kilo gud', 'desi gud'],
+      en: ['jaggery', 'loose jaggery', 'jaggery kilo'],
+    },
+  ],
+  [
+    'cashew-loose',
+    {
+      ta: ['mundhiri', 'munthiri', 'mundhiri paruppu', 'munthiri paruppu'],
+      hi: ['kaju', 'kaaju', 'kaju kilo'],
+      en: ['cashew', 'cashews', 'cashew nut', 'cashew nuts', 'loose cashew'],
     },
   ],
   ['rice-idli-loose', { ta: ['idli arisi'], hi: ['idli chawal'], en: ['idli rice'] }],
