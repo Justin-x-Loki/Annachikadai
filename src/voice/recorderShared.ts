@@ -27,3 +27,18 @@ export class NotImplemented extends Error {
     this.name = 'NotImplemented';
   }
 }
+
+/** Native only: `cause` of a 'permission_denied' RecorderException. */
+export interface PermissionDeniedCause {
+  /** false once the user chose "Don't allow" for good: only the system Settings can fix it. */
+  canAskAgain: boolean;
+}
+
+/** True when start() failed because microphone permission is permanently denied (native). */
+export function isPermanentlyDenied(e: unknown): boolean {
+  return (
+    e instanceof RecorderException &&
+    e.code === 'permission_denied' &&
+    (e.cause as Partial<PermissionDeniedCause> | undefined)?.canAskAgain === false
+  );
+}

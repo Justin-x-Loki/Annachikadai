@@ -1,12 +1,24 @@
-// Huge hold-to-talk button (web). Pointer down -> record, up -> send WAV, cancel/leave -> discard.
-// Space-bar hold on desktop. States: idle -> listening (meter) -> thinking (busy) -> done | error.
+// Huge hold-to-talk button. Web: pointer down -> record, up -> send WAV, cancel/leave -> discard,
+// plus space-bar hold on desktop. Native: press in -> record, press out -> send.
+// States: idle -> listening (meter) -> thinking (busy) -> done | error.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import {
+  Animated,
+  Linking,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 
 import { colors, Gradient, gradients, Icon, PressableScale, radius, shadow, useLoop, type IconName } from '@/ui';
 
 // No extension on purpose: Metro must pick recorder.web.ts on web. `./recorder.ts` would load the native stub.
 import { createRecorder, RecorderException, type WarmRecorder } from './recorder';
+import { isPermanentlyDenied } from './recorderShared.ts';
 import type { RecorderError, TalkButtonProps, TalkState } from './types.ts';
 
 const MIN_AUDIO_BYTES = 44 + 16_000 * 2 * 0.3; // shorter than ~300 ms is an accidental tap
@@ -14,16 +26,30 @@ const MIN_AUDIO_BYTES = 44 + 16_000 * 2 * 0.3; // shorter than ~300 ms is an acc
 // Browsers only expose the microphone on HTTPS or localhost; a LAN address over http has no mediaDevices.
 const insecureOrigin = typeof window !== 'undefined' && window.isSecureContext === false;
 
-const ERROR_TEXT: Record<RecorderError | 'too_short' | 'failed', string> = {
-  permission_denied: 'Microphone blocked — allow it in the browser',
-  no_device: 'No microphone found — plug one in or type below',
-  unsupported: insecureOrigin
-    ? 'Microphone needs HTTPS or localhost — open this page on localhost, or type below'
-    : 'Voice is not supported in this browser — type below',
-  too_long: 'Too long — keep it under 15 seconds',
-  too_short: 'Too short — hold the button and speak',
-  failed: 'Something went wrong — try again',
-};
+const isWeb = Platform.OS === 'web';
+
+const ERROR_TEXT: Record<RecorderError | 'too_short' | 'failed', string> = isWeb
+  ? {
+      permission_denied: 'Microphone blocked — allow it in the browser',
+      no_device: 'No microphone found — plug one in or type below',
+      unsupported: insecureOrigin
+        ? 'Microphone needs HTTPS or localhost — open this page on localhost, or type below'
+        : 'Voice is not supported in this browser — type below',
+      too_long: 'Too long — keep it under 15 seconds',
+      too_short: 'Too short — hold the button and speak',
+      failed: 'Something went wrong — try again',
+    }
+  : {
+      permission_denied: 'Microphone not allowed — hold again to allow it, or type below',
+      no_device: 'Microphone busy or missing — close other apps using it, or type below',
+      unsupported: 'Voice is not available on this phone — type below',
+      too_long: 'Too long — keep it under 15 seconds',
+      too_short: 'Too short — hold the button and speak',
+      failed: 'Something went wrong — try again',
+    };
+
+/** Native, permission denied for good: the system dialog will not show again. */
+const BLOCKED_TEXT = 'Microphone blocked — open Settings › Permissions › Microphone';
 
 const FILLS: Record<TalkState, readonly string[]> = {
   idle: gradients.saffron,
@@ -63,6 +89,7 @@ export function TalkButton({
   const [state, setState] = useState<TalkState>('idle');
   const [level, setLevel] = useState(0);
   const [errorKey, setErrorKey] = useState<keyof typeof ERROR_TEXT | null>(null);
+  const [blocked, setBlocked] = useState(false); // native: permission permanently denied
   const [note, setNote] = useState<string | null>(null);
   const [typed, setTyped] = useState('');
 
@@ -127,6 +154,7 @@ export function TalkButton({
     if (disabled || busyRef.current || heldRef.current || startingRef.current || activeRef.current) return;
     heldRef.current = true;
     setErrorKey(null);
+    setBlocked(false);
     setNote(null);
     const rec = getRecorder();
     if (!rec) {
@@ -145,6 +173,7 @@ export function TalkButton({
         setState('idle');
         return;
       }
+      if (!isWeb && isPermanentlyDenied(e)) setBlocked(true);
       fail(e instanceof RecorderException ? e.code : 'failed');
       return;
     }
@@ -250,7 +279,9 @@ export function TalkButton({
       : shown === 'thinking'
         ? 'Thinking…'
         : shown === 'error' && errorKey
-          ? ERROR_TEXT[errorKey]
+          ? blocked && errorKey === 'permission_denied'
+            ? BLOCKED_TEXT
+            : ERROR_TEXT[errorKey]
           : shown === 'done'
             ? 'Done'
             : label;
@@ -280,14 +311,23 @@ export function TalkButton({
           accessibilityLabel={label}
           accessibilityState={{ disabled: disabled || busy, busy }}
           disabled={disabled}
-          // Pointer events (forwarded by react-native-web): down starts, up sends, cancel/leave discards.
-          onPointerDown={(e: { preventDefault?: () => void }) => {
-            e.preventDefault?.();
-            void press();
-          }}
-          onPointerUp={release}
-          onPointerCancel={abort}
-          onPointerLeave={abort}
+          {...(isWeb
+            ? {
+                // Pointer events (forwarded by react-native-web): down starts, up sends, cancel/leave discards.
+                onPointerDown: (e: { preventDefault?: () => void }) => {
+                  e.preventDefault?.();
+                  void press();
+                },
+                onPointerUp: release,
+                onPointerCancel: abort,
+                onPointerLeave: abort,
+              }
+            : {
+                // Native Pressable does not route W3C pointer props: press in starts, press out sends.
+                // Sliding off the button also ends the press (it is sent, like a release).
+                onPressIn: () => void press(),
+                onPressOut: release,
+              })}
           style={[
             styles.button,
             compact && styles.buttonCompact,
@@ -346,6 +386,18 @@ export function TalkButton({
         </Pressable>
       </View>
       {note && shown !== 'error' ? <Text style={styles.note}>{note}</Text> : null}
+      {!isWeb && blocked && shown === 'error' ? (
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel="Open settings to allow the microphone"
+          onPress={() => void Linking.openSettings().catch(() => {})}
+          to={0.95}
+          style={styles.settings}
+        >
+          <Icon name="mic" size={20} color={colors.text} strokeWidth={2.5} />
+          <Text style={styles.settingsText}>Open Settings</Text>
+        </PressableScale>
+      ) : null}
       {spaceBarHold && Platform.OS === 'web' && width >= 700 ? (
         <Text style={styles.hint}>
           or hold <Text style={styles.kbd}> Space </Text>
@@ -437,6 +489,19 @@ const styles = StyleSheet.create({
   meter: { height: 8, backgroundColor: '#FFD43B', borderTopRightRadius: 4, borderBottomRightRadius: 4 },
   text: { color: '#FFFFFF', fontSize: 26, fontWeight: '900', textAlign: 'center', flexShrink: 1 },
   note: { fontSize: 18, color: colors.warn, textAlign: 'center', fontWeight: '700' },
+  settings: {
+    alignSelf: 'center',
+    minHeight: 48,
+    paddingHorizontal: 18,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  settingsText: { fontSize: 18, fontWeight: '800', color: colors.text },
   hint: { fontSize: 16, color: colors.textMuted, textAlign: 'center' },
   kbd: {
     fontWeight: '800',

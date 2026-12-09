@@ -10,6 +10,7 @@ import {
 } from '@shared/contracts/voice.ts';
 import type { FunctionRegion } from '@supabase/supabase-js';
 
+import type { WavClip } from '@/voice/types';
 import { bytesToBase64 } from '@/voice/wav';
 
 import { supabase, SUPABASE_REGION } from './supabase';
@@ -30,7 +31,7 @@ export class VoiceCallError extends Error {
   }
 }
 
-export async function wavToBase64(wav: Blob): Promise<string> {
+export async function wavToBase64(wav: WavClip): Promise<string> {
   return bytesToBase64(new Uint8Array(await wav.arrayBuffer()));
 }
 
@@ -70,7 +71,7 @@ export async function invokeVoice(body: VoiceRequest, timeoutMs: number = VOICE_
 
 /** Convenience: record → send. `rest` is everything in VoiceRequest except the audio/text. */
 export async function invokeVoiceAudio(
-  wav: Blob,
+  wav: WavClip,
   rest: Omit<VoiceRequest, 'audio_base64' | 'audio_mime' | 'text'>,
   timeoutMs: number = VOICE_TIMEOUT_MS,
 ): Promise<VoiceResponse> {

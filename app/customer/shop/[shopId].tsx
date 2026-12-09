@@ -32,6 +32,7 @@ import {
 } from '@/ui';
 import { TalkButton } from '@/voice/TalkButton';
 import { createTts } from '@/voice/tts';
+import type { WavClip } from '@/voice/types';
 
 type Clarification = Extract<Intent, { type: 'ask_clarification' }>;
 
@@ -139,7 +140,7 @@ export default function ShopScreen() {
     }
   };
 
-  const onAudio = (wav: Blob) => run(() => invokeVoiceAudio(wav, voiceBase()));
+  const onAudio = (wav: WavClip) => run(() => invokeVoiceAudio(wav, voiceBase()));
   const onText = (text: string) => run(() => invokeVoice({ ...voiceBase(), text }));
 
   const confirmOrder = async () => {

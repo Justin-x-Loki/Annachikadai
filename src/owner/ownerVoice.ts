@@ -11,7 +11,7 @@ import { invokeVoice, invokeVoiceAudio, ttsLanguage } from '@/lib/voice.ts';
 import { useSession } from '@/session/store.ts';
 import { hideToast, showToast } from '@/ui/Toast';
 import { createTts } from '@/voice/tts';
-import type { Tts } from '@/voice/types.ts';
+import type { Tts, WavClip } from '@/voice/types.ts';
 
 import { billTotalPaise, openBillNos, type BillsState, type CatalogueIndex } from './applyIntents.ts';
 import { useBillStore } from './billStore.ts';
@@ -51,7 +51,7 @@ export interface OwnerVoiceState {
   /** A stock receipt was picked without a number: ask how many. */
   qtyPrompt: { shop_product_id: Uuid; label: string } | null;
   sendText(text: string): Promise<void>;
-  sendAudio(wav: Blob): Promise<void>;
+  sendAudio(wav: WavClip): Promise<void>;
   pickChip(index: number, choiceId: Uuid): Promise<void>;
   pickQty(qty: number): Promise<void>;
   runUndo(): Promise<void>;

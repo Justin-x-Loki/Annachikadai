@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import { bytesToBase64, encodeWav, floatToPcm16, floatToWav16k, resample, rms, wavDurationMs } from '../wav.ts';
+import {
+  bufferToMono,
+  bytesToBase64,
+  encodeWav,
+  floatToPcm16,
+  floatToWav16k,
+  resample,
+  rms,
+  wavClip,
+  wavDurationMs,
+} from '../wav.ts';
 
 const ascii = (b: Uint8Array, off: number, len: number) => String.fromCharCode(...b.slice(off, off + len));
 
@@ -78,5 +88,32 @@ describe('bytesToBase64', () => {
       for (const x of b) bin += String.fromCharCode(x);
       expect(bytesToBase64(b)).toBe(btoa(bin));
     }
+  });
+});
+
+describe('native recorder helpers', () => {
+  it('bufferToMono copies mono float32 and ignores a ragged tail', () => {
+    const src = new Float32Array([0.1, -0.2, 0.3]);
+    const bytes = new Uint8Array(src.byteLength + 2);
+    bytes.set(new Uint8Array(src.buffer));
+    const out = bufferToMono({ data: bytes.buffer, channels: 1 });
+    expect(Array.from(out)).toEqual(Array.from(src));
+    bytes.fill(0);
+    expect(out[1]).toBeCloseTo(-0.2); // a copy, not a view
+  });
+
+  it('bufferToMono averages interleaved stereo', () => {
+    const src = new Float32Array([0.5, -0.5, 1, 0]);
+    expect(Array.from(bufferToMono({ data: src.buffer, channels: 2 }))).toEqual([0, 0.5]);
+  });
+
+  it('wavClip exposes the same size/type/bytes a browser Blob would', async () => {
+    const wav = floatToWav16k(new Float32Array(16_000).fill(0.25), 16_000);
+    const clip = wavClip(wav.subarray(0));
+    expect(clip.size).toBe(44 + 32_000);
+    expect(clip.type).toBe('audio/wav');
+    const back = new Uint8Array(await clip.arrayBuffer());
+    expect(back).toEqual(wav);
+    expect(wavDurationMs(back)).toBe(1000);
   });
 });

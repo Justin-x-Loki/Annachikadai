@@ -4,9 +4,20 @@ import type { Language } from '@shared/contracts/types.ts';
 
 export type TalkState = 'idle' | 'listening' | 'thinking' | 'done' | 'error';
 
+/**
+ * A finished 16 kHz mono 16-bit WAV. On web this is a real `Blob` (type `audio/wav`); on native
+ * React Native's Blob cannot be built from bytes, so the recorder returns a plain object with the
+ * same three members. Consumers only use these.
+ */
+export interface WavClip {
+  readonly size: number;
+  readonly type: string;
+  arrayBuffer(): Promise<ArrayBuffer>;
+}
+
 export interface TalkButtonProps {
   /** Called on release with a 16 kHz mono WAV. */
-  onAudio(wav: Blob): void | Promise<void>;
+  onAudio(wav: WavClip): void | Promise<void>;
   /** Optional typed fallback submit (OB-15). */
   onText?(text: string): void | Promise<void>;
   /** Fires the moment the button (or space bar) goes down, before recording starts.
@@ -28,7 +39,7 @@ export interface Recorder {
   /** Resolves once the mic is live (< 100 ms after permission is granted). */
   start(): Promise<void>;
   /** Stops and returns a 16 kHz mono WAV. */
-  stop(): Promise<Blob>;
+  stop(): Promise<WavClip>;
   cancel(): void;
   /** 0..1 input level for the meter. */
   onLevel(cb: (level: number) => void): () => void;

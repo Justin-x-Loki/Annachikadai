@@ -1,6 +1,6 @@
 // Pure audio helpers (no DOM): resampling, PCM16 conversion, WAV encoding, base64.
 // Runs in the browser, Vitest and Node.
-import { WAV_SAMPLE_RATE } from './types.ts';
+import { WAV_SAMPLE_RATE, type WavClip } from './types.ts';
 
 /**
  * Resample mono float samples from `inRate` to `outRate`. Downsampling averages the input
@@ -108,4 +108,30 @@ export function bytesToBase64(bytes: Uint8Array): string {
     out += i + 2 < n ? B64[b2 & 63] : '=';
   }
   return out;
+}
+
+/**
+ * Mono float32 copy of one native stream buffer (float32 PCM, interleaved when channels > 1).
+ * Always copies: the native side may reuse the memory behind `data` after the event.
+ */
+export function bufferToMono(buf: { data: ArrayBuffer; channels: number }): Float32Array {
+  const all = new Float32Array(buf.data, 0, Math.floor(buf.data.byteLength / 4));
+  const ch = Math.max(1, buf.channels | 0);
+  if (ch === 1) return all.slice();
+  const out = new Float32Array(Math.floor(all.length / ch));
+  for (let i = 0; i < out.length; i++) {
+    let s = 0;
+    for (let c = 0; c < ch; c++) s += all[i * ch + c];
+    out[i] = s / ch;
+  }
+  return out;
+}
+
+/** WAV bytes -> the object the rest of the app treats like a Blob. */
+export function wavClip(bytes: Uint8Array): WavClip {
+  return {
+    size: bytes.byteLength,
+    type: 'audio/wav',
+    arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
+  };
 }
