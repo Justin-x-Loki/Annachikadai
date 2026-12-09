@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { billToCloseFirst, lowestFreeBillNo } from '../applyIntents.ts';
 import { clearBillScope, setBillScope, useBillStore } from '../billStore.ts';
+import { useCloseFlow } from '../closeFlow.ts';
 import { pickupBlocker, pickupOrderToBill } from '../pickup.ts';
 
 const closeBillRpc = vi.hoisted(() => vi.fn());
@@ -204,5 +205,26 @@ describe('billStore: free slots, pickup and scoping (audit 3.3)', () => {
     expect(Object.keys(useBillStore.getState().bills)).toEqual(['1']);
     expect(useBillStore.getState().bills[1]!.lines[0]!.qty).toBe(1);
     clearBillScope();
+  });
+
+  it('sign-out or a shop switch during a voice close countdown cancels it (review regression)', async () => {
+    vi.useFakeTimers();
+    try {
+      setBillScope('shop-a', 'user-1');
+      useBillStore.getState().applyIntents([add(1)], cat);
+      const bill = useBillStore.getState().bills[1]!;
+      const close = vi.fn(() => useBillStore.getState().closeBill(1));
+      useCloseFlow.getState().open({ bill, shop: { id: 'shop-a', name: 'A', upi_vpa: 'a@upi' }, close, voice: true });
+      clearBillScope(); // sign-out mid-countdown
+      setBillScope('shop-b', 'user-2');
+      useBillStore.getState().applyIntents([add(2)], cat); // the next owner's Bill 1
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(close).not.toHaveBeenCalled();
+      expect(useCloseFlow.getState().phase).toBeNull();
+      expect(useBillStore.getState().bills[1]!.lines[0]!.qty).toBe(2);
+    } finally {
+      clearBillScope();
+      vi.useRealTimers();
+    }
   });
 });

@@ -28,6 +28,7 @@ import {
   type BillsState,
   type CatalogueIndex,
 } from './applyIntents.ts';
+import { useCloseFlow } from './closeFlow.ts';
 
 export interface BillStore extends BillsState {
   /** Undo stack: one entry per applied intent batch. */
@@ -201,6 +202,8 @@ export const useBillStore = create<BillStore>()(
 export function setBillScope(shopId: string | null, userId: string | null): void {
   const next = shopId && userId ? billsStorageKey(shopId, userId) : null;
   if (next === scope) return;
+  // A close sheet (and its countdown) belongs to the old owner's bills: never let it fire on the new ones.
+  useCloseFlow.getState().dismiss();
   scope = null; // writes are off while the in-memory state is reset
   useBillStore.setState({ ...EMPTY_BILLS, history: [] });
   for (const k of LEGACY_KEYS) void storage().removeItem(k);
@@ -210,6 +213,7 @@ export function setBillScope(shopId: string | null, userId: string | null): void
 
 /** Sign-out: forget this owner's open bills, in memory and in storage. */
 export function clearBillScope(): void {
+  useCloseFlow.getState().dismiss();
   if (scope !== null) void storage().removeItem(scope);
   scope = null;
   useBillStore.setState({ ...EMPTY_BILLS, history: [] });
