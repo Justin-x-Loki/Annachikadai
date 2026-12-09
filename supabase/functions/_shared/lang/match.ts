@@ -20,6 +20,7 @@ import Fuse from 'fuse.js';
 import type { ItemChunk, Candidate, MatchSource } from '../contracts/lang.ts';
 import type { Alias, CatalogueItem, Unit } from '../contracts/types.ts';
 import { analyse, normalisePhrase, phraseWithSize } from './normalise.ts';
+import { romaniseNativeScript } from './prenormalise.ts';
 
 export interface MatchOptions {
   /** Max candidates (default 5). */
@@ -157,7 +158,9 @@ export function buildMatcher(catalogue: CatalogueItem[], aliases: Alias[]): Matc
   const aliasWordsByProduct = new Map<string, string[]>();
   const seenAlias = new Set<string>();
   const addAlias = (rawPhrase: string, productId: string, shop: boolean): boolean => {
-    const phrase = normalisePhrase(rawPhrase);
+    // Native-script aliases are romanised exactly like transcripts are (prenormalise.ts), so a
+    // Tamil- or Hindi-script alias ("பார்லே ஜி", "चीनी") is an exact hit for the same spoken words.
+    const phrase = normalisePhrase(romaniseNativeScript(rawPhrase));
     if (!phrase || seenAlias.has(`${productId}|${shop ? 1 : 0}|${phrase}`)) return false;
     seenAlias.add(`${productId}|${shop ? 1 : 0}|${phrase}`);
     const row: AliasRow = { phrase, phonetic: phoneticKey(phrase), shop, product_id: productId };
@@ -171,7 +174,7 @@ export function buildMatcher(catalogue: CatalogueItem[], aliases: Alias[]): Matc
   for (const a of aliases) {
     if (!byProduct.has(a.product_id)) continue;
     if (addAlias(a.phrase, a.product_id, a.shop_id !== null)) {
-      aliasWordsByProduct.set(a.product_id, [...(aliasWordsByProduct.get(a.product_id) ?? []), a.phrase]);
+      aliasWordsByProduct.set(a.product_id, [...(aliasWordsByProduct.get(a.product_id) ?? []), romaniseNativeScript(a.phrase)]);
     }
   }
   // Every product's own name (pack size stripped) is an implicit global alias, so saying the full

@@ -776,3 +776,40 @@ describe('segment: stock questions and stock receipts', () => {
     expect(roles('rendu kilo sakkarai, chhota Surf').map((o) => o.role)).toEqual([undefined, undefined]);
   });
 });
+
+describe('native-script aliases', () => {
+  // What the hand-off asks the seed to add: the same words, in the script Sarvam may return them in.
+  const extra = [
+    { id: 'n-1', phrase: 'பார்லே ஜி', language: 'ta' as const, product_id: 'p-parle55', shop_id: null },
+    { id: 'n-2', phrase: 'மேகி', language: 'ta' as const, product_id: 'p-maggi', shop_id: null },
+    { id: 'n-3', phrase: 'ஃபார்ச்சூன் எண்ணெய்', language: 'ta' as const, product_id: 'p-fortune1', shop_id: null },
+    { id: 'n-4', phrase: 'मैगी', language: 'hi' as const, product_id: 'p-maggi', shop_id: null },
+    { id: 'n-5', phrase: 'फॉर्च्यून तेल', language: 'hi' as const, product_id: 'p-fortune1', shop_id: null },
+  ];
+  const native = buildMatcher(catalogue, [...aliases, ...extra]);
+  const best = (text: string): Candidate | undefined => {
+    const seg = items(segmentUtterance(prenormalise(text).text))[0];
+    return seg ? native.match(seg.chunk)[0] : undefined;
+  };
+
+  it.each([
+    ['ஒரு பார்லே ஜி', 'sp-parle55'],
+    ['மூணு மேகி', 'sp-maggi'],
+    ['ஃபார்ச்சூன் எண்ணெய் ஒரு லிட்டர்', 'sp-fortune1'],
+    ['तीन मैगी', 'sp-maggi'],
+    ['फॉर्च्यून तेल एक लीटर', 'sp-fortune1'],
+  ])('"%s" is an exact, locked hit', (text, id) => {
+    const c = best(text);
+    expect(c?.shop_product_id).toBe(id);
+    expect(c?.source).toBe('alias_exact');
+    expect(c?.locked).toBe(true);
+    expect(c?.score).toBeGreaterThanOrEqual(0.9);
+  });
+
+  it('without the alias the same words are only a fuzzy guess, below the fast-path bar', () => {
+    const seg = items(segmentUtterance(prenormalise('ஃபார்ச்சூன் எண்ணெய் ஒரு லிட்டர்').text))[0];
+    const c = seg ? matcher.match(seg.chunk)[0] : undefined;
+    expect(c?.source ?? 'fuzzy').toBe('fuzzy');
+    expect(c?.score ?? 0).toBeLessThan(0.9);
+  });
+});
