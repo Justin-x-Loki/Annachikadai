@@ -46,6 +46,8 @@ function harness(initial: BillsState = EMPTY_BILLS) {
   const history: BillsState[] = [];
   let ids = 0;
   let sheet: { billNo: BillNo; paid: string | null } | null = null;
+  /** True once the countdown has run out (the close is written; Undo is too late). */
+  let closedNow = false;
   const stock = new Map<string, number>([...cat.values()].map((c) => [c.shop_product_id, c.stock]));
   const adj = (id: string, delta: number): StockAdjustment => {
     const next = (stock.get(id) ?? 0) + delta;
@@ -81,8 +83,10 @@ function harness(initial: BillsState = EMPTY_BILLS) {
       sheet = { billNo, paid: null };
       return { billNo, totalPaise: bill.lines.reduce((s, l) => s + l.amount_paise, 0) };
     }),
-    undoClose: vi.fn(() => {
+    undoClose: vi.fn((): boolean => {
+      if (!sheet || closedNow) return false;
       sheet = null;
+      return true;
     }),
     awaitingPayment: vi.fn(() => (sheet && !sheet.paid ? { billNo: sheet.billNo } : null)),
     pay: vi.fn(async (mode: string) => {
@@ -94,7 +98,15 @@ function harness(initial: BillsState = EMPTY_BILLS) {
     briefing: vi.fn(),
     stockOf: vi.fn((id: string) => stock.get(id) ?? null),
   } satisfies OwnerVoiceDeps;
-  return { deps, get state() { return state; }, get sheet() { return sheet; }, stock };
+  return {
+    deps,
+    get state() { return state; },
+    get sheet() { return sheet; },
+    stock,
+    countdownEnds: () => {
+      closedNow = true;
+    },
+  };
 }
 
 const reply = (intents: Intent[], echo = 'echo', extra: Partial<VoiceResponse> = {}) => ({ intents, echo_text: echo, ...extra });
@@ -157,6 +169,14 @@ describe('close_bill by voice', () => {
     await out.undo!.run();
     expect(h.deps.undoClose).toHaveBeenCalled();
     expect(h.state.bills[1]?.lines).toHaveLength(1); // nothing was written; the bill is still open
+  });
+
+  it('Undo after the countdown ran out fails loudly instead of reporting "Undone" (review regression)', async () => {
+    const h = harness();
+    await runIntents(reply(withSugar), h.deps);
+    const out = await runIntents(reply([{ type: 'close_bill', bill_no: 1 }], 'Bill 1 closed, ₹88'), h.deps);
+    h.countdownEnds();
+    await expect(Promise.resolve().then(() => out.undo!.run())).rejects.toThrow('Bill 1 is already closed');
   });
 
   it('an empty bill is not closed and says so', async () => {

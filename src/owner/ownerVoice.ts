@@ -133,8 +133,9 @@ export function liveDeps(index: CatalogueIndex): OwnerVoiceDeps {
       return { billNo, totalPaise: billTotalPaise(bill) };
     },
     undoClose() {
-      useCloseFlow.getState().undo();
-      hideToast();
+      const undone = useCloseFlow.getState().undo();
+      if (undone) hideToast();
+      return undone;
     },
     awaitingPayment() {
       const n = billAwaitingPayment();

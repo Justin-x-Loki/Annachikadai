@@ -73,7 +73,8 @@ export interface OwnerVoiceDeps {
   pickup(code: string): Promise<{ billNo: BillNo }>;
   /** Opens the close sheet in hands-free mode (QR + countdown). Null when the bill has no lines. */
   startClose(billNo: BillNo): { billNo: BillNo; totalPaise: number } | null;
-  undoClose(): void;
+  /** Cancels the close while it is still counting down. False when it is too late (already closing / closed). */
+  undoClose(): boolean;
   /** The bill whose close sheet is open and not paid yet. */
   awaitingPayment(): { billNo: BillNo } | null;
   /** Closes now if still counting down, then rpc mark_bill_paid. Throws on failure. */
@@ -166,7 +167,14 @@ export async function runSteps(
           const c = deps.startClose(r.closeRequested);
           if (c) {
             closePrompt = closePromptText(c.billNo, c.totalPaise);
-            undo = { label: `Undo close`, run: deps.undoClose };
+            const closingNo = c.billNo;
+            undo = {
+              label: `Undo close`,
+              run: () => {
+                // After the countdown the bill is written: never report "Undone" for it.
+                if (!deps.undoClose()) throw new Error(`Bill ${closingNo} is already closed`);
+              },
+            };
           }
         } else if (closeIntent) {
           const n = closeIntent.bill_no ?? r.state.active;
