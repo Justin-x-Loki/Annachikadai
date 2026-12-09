@@ -332,11 +332,35 @@ export function joinOrderCodes(text: string): string {
       end--;
       digits = digits.slice(0, -1);
     }
-    if (end > w && digits.length === 4) {
+    const runEnd = end;
+    let start = w;
+    // "Bill 2, 4 8 2 1 pickup": the bill number runs into the code. Keep the 4 digits next to the
+    // context word: drop leading tokens when the context word follows, trailing ones when it precedes.
+    if (digits.length > 4) {
+      const dig = (k: number): string => digitsOf((words[k] as (typeof words)[number]).c) ?? '';
+      let after = false;
+      let before = false;
+      for (let k = 1; k <= CONTEXT_WINDOW; k++) {
+        if (isContext(end + k)) after = true;
+        if (isContext(w - k)) before = true;
+      }
+      if (after) {
+        while (digits.length > 4 && start < end) {
+          digits = digits.slice(dig(start).length);
+          start++;
+        }
+      } else if (before) {
+        while (digits.length > 4 && end > start) {
+          digits = digits.slice(0, digits.length - dig(end).length);
+          end--;
+        }
+      }
+    }
+    if (end > start && digits.length === 4) {
       let near = false;
-      for (let k = 1; k <= CONTEXT_WINDOW; k++) if (isContext(w - k) || isContext(end + k)) near = true;
+      for (let k = 1; k <= CONTEXT_WINDOW; k++) if (isContext(start - k) || isContext(end + k)) near = true;
       if (near) {
-        const first = words[w] as (typeof words)[number];
+        const first = words[start] as (typeof words)[number];
         const last = words[end] as (typeof words)[number];
         const lead = /^[^\p{L}\p{N}]*/u.exec(first.tok)?.[0] ?? '';
         const trail = /[^\p{L}\p{N}]*$/u.exec(last.tok)?.[0] ?? '';
@@ -344,7 +368,7 @@ export function joinOrderCodes(text: string): string {
         for (let p = first.i + 1; p <= last.i; p++) parts[p] = '';
       }
     }
-    w = end + 1;
+    w = runEnd + 1;
   }
   return parts.join('');
 }

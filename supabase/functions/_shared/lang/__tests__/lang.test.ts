@@ -443,6 +443,21 @@ describe('prenormalise', () => {
     expect(pre('order number 4 8 2 1 ready')).toBe('order number 4821 ready');
   });
 
+  it('keeps the 4 digits next to the context word when a bill number or quantity runs into the code', () => {
+    // Review regression: the bill number made the run 5 digits, so the pickup was lost.
+    expect(pre('Bill 2, 4 8 2 1 pickup')).toBe('Bill 2, 4821 pickup');
+    expect(pre('Bill 3, Maggi 2, 4 8 2 1 pickup')).toBe('Bill 3, Maggi 2, 4821 pickup');
+    expect(pre('pickup 4 8 2 1 2 Maggi')).toBe('pickup 4821 2 Maggi');
+    // Adversarial: ordinary quantities next to order / ready words are never joined.
+    expect(pre('Bill 1 order 2 Maggi')).toBe('Bill 1 order 2 Maggi');
+    expect(pre('2 Maggi ready')).toBe('2 Maggi ready');
+    expect(pre('ready 2 Maggi')).toBe('ready 2 Maggi');
+    expect(pre('2 3 Maggi')).toBe('2 3 Maggi');
+    expect(pre('2 3 4 5 6 Maggi')).toBe('2 3 4 5 6 Maggi');
+    expect(pre('Bill 1, 2 kilo sugar, 3 Maggi')).toBe('Bill 1, 2 kilo sugar, 3 Maggi');
+    expect(pre('Bill 2 Tata Tea Gold')).toBe('Bill 2 Tata Tea Gold');
+  });
+
   it('splits a fused leading number word only when the remainder matches better', () => {
     expect(pre('orupaarleji')).toBe('oru paarleji');
     expect(pre('teenmaggie')).toBe('teen maggie');
