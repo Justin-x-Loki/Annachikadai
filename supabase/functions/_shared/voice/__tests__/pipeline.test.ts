@@ -58,6 +58,23 @@ describe('pipeline: pre-normaliser', () => {
   });
 });
 
+describe('pipeline: adversarial order codes (review)', () => {
+  it('"Bill 2, 4 8 2 1 pickup": switches and picks up, no LLM, no stray item', async () => {
+    const mock = fetchMock();
+    const { response } = await run({ text: 'Bill 2, 4 8 2 1 pickup' }, mock);
+    expect(mock.llmCalls()).toBe(0);
+    expect(response.intents).toEqual([
+      { type: 'switch_bill', bill_no: 2 },
+      { type: 'pickup_order', order_code: '4821' },
+    ]);
+  });
+
+  it('"Bill 1 order 2 Maggi" never becomes an order code or a pickup', async () => {
+    const { response } = await run({ text: 'Bill 1 order 2 Maggi' }, fetchMock());
+    expect(response.intents.some((i) => i.type === 'pickup_order' || i.type === 'mark_order_ready')).toBe(false);
+  });
+});
+
 describe('pipeline: LLM rescue path', () => {
   it('"urpalage": sends the catalogue digest, accepts the digest pick as a "?" line', async () => {
     const mock = fetchMock({
