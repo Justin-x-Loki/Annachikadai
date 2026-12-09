@@ -10,6 +10,7 @@ import { Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-nativ
 import QRCode from 'react-native-qrcode-svg';
 
 import { markBillPaid } from '@/lib/db';
+import { unitLabel } from '@/lib/lineQty';
 import {
   BigButton,
   FadeIn,
@@ -49,7 +50,7 @@ const errMsg = (e: unknown) =>
 function receiptText(shopName: string, r: Closed): string {
   const rows = r.lines.map(
     (l) =>
-      `${l.name}  ${l.qty} ${l.unit} x ${formatINR(l.rate_paise)} = ${formatINR(l.amount_paise)}`,
+      `${l.name}  ${l.qty} ${unitLabel(l.unit, l.name)} x ${formatINR(l.rate_paise)} = ${formatINR(l.amount_paise)}`,
   );
   const when = new Date(r.created_at).toLocaleString();
   return [

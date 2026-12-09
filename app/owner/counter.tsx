@@ -11,7 +11,8 @@ import { invokeVoice, invokeVoiceAudio, ttsLanguage } from '@/lib/voice';
 import { BILL_NOS, billTotalPaise, openBillNos, type CatalogueIndex } from '@/owner/applyIntents';
 import { useBillStore } from '@/owner/billStore';
 import { CloseBillSheet } from '@/owner/CloseBillSheet';
-import { buildEcho } from '@/owner/echo';
+import { echoFor } from '@/owner/echo';
+import { summariseIntents } from '@/owner/transcript';
 import { useSession } from '@/session';
 import {
   BigButton,
@@ -48,7 +49,9 @@ export default function Counter() {
 
   const [catalogue, setCatalogue] = useState<CatalogueItem[]>([]);
   const [busy, setBusy] = useState(false);
-  const [transcript, setTranscript] = useState<string | null>(null);
+  /** `summary` is the cleaned line built from the intents; `raw` is what speech-to-text wrote. */
+  const [transcript, setTranscript] = useState<{ summary: string | null; raw: string } | null>(null);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [echo, setEcho] = useState<string | null>(null);
   const [clarifications, setClarifications] = useState<Clarification[]>([]);
   const [closing, setClosing] = useState<OpenBill | null>(null);
@@ -77,6 +80,12 @@ export default function Counter() {
 
   useEffect(() => () => tts.cancel(), [tts]);
 
+  useEffect(() => {
+    if (!confirmClear) return;
+    const t = setTimeout(() => setConfirmClear(false), 3000);
+    return () => clearTimeout(t);
+  }, [confirmClear]);
+
   const activeBill = active ? (bills[active] ?? null) : null;
   const activeTotal = billTotalPaise(activeBill ?? undefined);
 
@@ -87,14 +96,14 @@ export default function Counter() {
 
   /** Applies intents to the store and handles everything that is not a bill edit. */
   const applyBatch = useCallback(
-    (intents: readonly Intent[], serverEcho: string | null, idx: CatalogueIndex = index) => {
+    (intents: readonly Intent[], echoText: string | null, idx: CatalogueIndex = index) => {
       const prev = { bills: store.getState().bills, active: store.getState().active };
       const result = store.getState().applyIntents(intents, idx);
       setClarifications(result.clarifications);
-      if (serverEcho !== null) {
-        const text = buildEcho(prev, result, serverEcho);
-        setEcho(text);
-        if (text) tts.speak(text, lang.current);
+      if (echoText !== null) {
+        // One echo path: the server's localised text, shown and spoken as is.
+        setEcho(echoText);
+        if (echoText) tts.speak(echoText, lang.current);
       }
       for (const code of result.ordersReady) {
         markOrderReady({ p_order_code: code })
@@ -102,6 +111,7 @@ export default function Counter() {
           .catch((e: unknown) => showToast(`Order ${code}: ${(e as Error).message}`, 'error'));
       }
       if (result.closeRequested !== null) openCloseSheet(result.closeRequested);
+      return { prev, next: result.state };
     },
     [index, openCloseSheet, store, tts],
   );
@@ -109,8 +119,8 @@ export default function Counter() {
   const handleResponse = useCallback(
     (resp: VoiceResponse, idx: CatalogueIndex) => {
       lang.current = ttsLanguage(resp.language);
-      setTranscript(resp.transcript);
-      applyBatch(resp.intents, resp.echo_text, idx);
+      const { prev, next } = applyBatch(resp.intents, echoFor(resp), idx);
+      setTranscript({ summary: summariseIntents(resp.intents, idx, prev, next), raw: resp.transcript });
     },
     [applyBatch],
   );
@@ -139,6 +149,7 @@ export default function Counter() {
         const [resp, idx] = await Promise.all([call(), catalogueReady.current]);
         handleResponse(resp, idx);
       } catch (e) {
+        // A timeout arrives here as "Didn't get that, say it again" (src/lib/voice.ts).
         showToast((e as Error).message || 'Voice failed. Try again or type.', 'error');
       } finally {
         setBusy(false);
@@ -192,6 +203,20 @@ export default function Counter() {
   }, [catalogue, query]);
 
   const openCount = BILL_NOS.filter((n) => bills[n]).length;
+
+  /** Rehearsal reset. Two taps so a stray touch cannot wipe the counter. */
+  const clearAllBills = () => {
+    if (!confirmClear) {
+      setConfirmClear(true);
+      return;
+    }
+    setConfirmClear(false);
+    store.getState().clearAll();
+    setClarifications([]);
+    setTranscript(null);
+    setEcho(null);
+    showToast('All bills cleared');
+  };
   const billTint = activeBill ? billColors[activeBill.bill_no] : null;
 
   return (
@@ -201,6 +226,21 @@ export default function Counter() {
           <View style={styles.tabsHead}>
             <Text style={styles.tabsTitle}>Bills</Text>
             <Text style={styles.tabsSub}>{openCount === 0 ? 'none open' : `${openCount} open`}</Text>
+            <View style={styles.flex} />
+            {openCount > 0 ? (
+              <PressableScale
+                testID="clear-all-bills"
+                accessibilityRole="button"
+                accessibilityLabel="Clear all bills"
+                onPress={clearAllBills}
+                style={[styles.clearAll, confirmClear && styles.clearAllArmed]}
+              >
+                <Icon name="x" size={16} color={confirmClear ? '#FFFFFF' : colors.danger} strokeWidth={3} />
+                <Text style={[styles.clearAllText, confirmClear && styles.clearAllTextArmed]}>
+                  {confirmClear ? 'Tap again to clear' : 'Clear all bills'}
+                </Text>
+              </PressableScale>
+            ) : null}
           </View>
           <View style={styles.tabs}>
             {BILL_NOS.map((n) => (
@@ -221,10 +261,21 @@ export default function Counter() {
         </View>
 
         {transcript ? (
-          <FadeIn key={`t-${transcript}`}>
+          <FadeIn key={`t-${transcript.summary}-${transcript.raw}`}>
             <View style={styles.bubble}>
               <Icon name="mic" size={18} color={colors.textMuted} />
-              <Text style={styles.transcript}>“{transcript}”</Text>
+              <View style={styles.bubbleText}>
+                {transcript.summary ? (
+                  <Text style={styles.heard} testID="heard-summary">
+                    {transcript.summary}
+                  </Text>
+                ) : null}
+                {transcript.raw ? (
+                  <Text style={styles.transcript} testID="heard-raw">
+                    “{transcript.raw}”
+                  </Text>
+                ) : null}
+              </View>
             </View>
           </FadeIn>
         ) : null}
@@ -350,7 +401,15 @@ export default function Counter() {
             style={styles.flex}
           />
         </View>
-        <TalkButton onAudio={onAudio} onText={onText} busy={busy} disabled={!shopId} prewarm compact />
+        <TalkButton
+          onAudio={onAudio}
+          onText={onText}
+          onPressStart={() => tts.cancel()}
+          busy={busy}
+          disabled={!shopId}
+          prewarm
+          compact
+        />
       </View>
 
       {closing && shop ? (
@@ -383,7 +442,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
-  tabsHead: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm },
+  tabsHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   tabsTitle: { fontSize: fontSize.small, fontWeight: '900', color: colors.text, textTransform: 'uppercase', letterSpacing: 1.5 },
   tabsSub: { fontSize: 15, fontWeight: '700', color: colors.textMuted },
   tabs: { flexDirection: 'row', gap: space.sm + 4, flexWrap: 'wrap', paddingTop: space.xs },
@@ -400,7 +459,22 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceAlt,
     maxWidth: '100%',
   },
-  transcript: { fontSize: fontSize.base - 2, color: colors.text, fontStyle: 'italic', flexShrink: 1 },
+  bubbleText: { flexShrink: 1, gap: 2 },
+  heard: { fontSize: fontSize.base, fontWeight: '800', color: colors.text },
+  transcript: { fontSize: 14, color: colors.textMuted, fontStyle: 'italic' },
+  clearAll: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: space.sm + 2,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.danger,
+  },
+  clearAllArmed: { backgroundColor: colors.danger },
+  clearAllText: { fontSize: 14, fontWeight: '800', color: colors.danger },
+  clearAllTextArmed: { color: '#FFFFFF' },
   echoBox: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -4,9 +4,9 @@ import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, TextInput, V
 
 import type { CustomerOrder } from '@shared/contracts/types.ts';
 
-import { markOrderReady, pickupOrder } from '@/lib/db';
+import { markOrderReady } from '@/lib/db';
 import { useShopOrders } from '@/lib/realtime';
-import { useBillStore } from '@/owner/billStore';
+import { pickupOrderToBill } from '@/owner/pickup';
 import { useSession } from '@/session';
 import {
   BigButton,
@@ -125,8 +125,9 @@ export default function Orders() {
     if (code.length !== 4 || picking) return;
     setPicking(true);
     try {
-      const order = await pickupOrder({ p_code: code });
-      const billNo = useBillStore.getState().loadOrderIntoNewBill(order);
+      // Slot and "already on a bill" checks run before the RPC (audit 3.3).
+      const known = orders.find((o) => o.order_code === code && o.status !== 'completed');
+      const { order, billNo } = await pickupOrderToBill(code, known?.id);
       showToast(`Order ${order.order_code} → Bill ${billNo}`);
       setCode('');
       router.navigate('/owner/counter');

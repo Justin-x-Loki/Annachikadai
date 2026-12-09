@@ -9,6 +9,9 @@ export interface TalkButtonProps {
   onAudio(wav: Blob): void | Promise<void>;
   /** Optional typed fallback submit (OB-15). */
   onText?(text: string): void | Promise<void>;
+  /** Fires the moment the button (or space bar) goes down, before recording starts.
+   *  Screens use it to stop text-to-speech so the echo is not recorded or talked over. */
+  onPressStart?(): void;
   /** Driven by the parent while the voice call is in flight. */
   busy?: boolean;
   disabled?: boolean;

@@ -21,7 +21,15 @@
     },
     "web": {
       "output": "single",
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/favicon.png",
+      "name": "Annachikadai",
+      "shortName": "Annachikadai",
+      "lang": "en-IN",
+      "description": "Voice-first billing and ordering for neighbourhood kirana shops.",
+      "themeColor": "#D9480F",
+      "backgroundColor": "#FFF8EE",
+      "display": "standalone",
+      "startUrl": "/"
     },
     "plugins": ["expo-router"],
     "experiments": {
