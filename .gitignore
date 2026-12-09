@@ -43,6 +43,8 @@ yarn-error.*
 # env: .env holds public EXPO_PUBLIC_* values (template: .env.example); .env.local holds the service-role key
 .env
 .env.local
+.env.*
+!.env.example
 
 # Claude Code personal settings
 .claude/settings.local.json

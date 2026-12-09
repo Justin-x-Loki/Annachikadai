@@ -12,7 +12,6 @@
     "format": "prettier --write .",
     "test": "vitest run --project unit",
     "test:int": "vitest run --project integration",
-    "e2e": "playwright test",
     "seed": "tsx scripts/seed.ts"
   },
   "dependencies": {

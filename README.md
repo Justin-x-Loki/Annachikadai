@@ -163,9 +163,10 @@ npm run test:int     # integration tests against a hosted Supabase project (serv
 
 - `docs/spikes.md`: engineering log of the Wave 0 spikes (platform facts, voice and matcher findings).
 - `docs/round3-audit.md`: round 3 audit, bug list and plan.
+- `docs/round3-review.md`: independent review of the round 3 integration (what was executed, what was not).
 
 ## Tech stack
 
 Expo (React Native + Expo Router, TypeScript) on the web via react-native-web; Supabase (Postgres
 with RLS, Auth, Realtime, Edge Functions on Deno); Sarvam AI speech-to-text and an OpenRouter LLM
-behind the `voice` function; zustand, zod, fuse.js; Vitest and Playwright; nginx in Docker.
+behind the `voice` function; zustand, zod, fuse.js; Vitest; nginx in Docker.
