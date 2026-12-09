@@ -1,5 +1,5 @@
-// Owner bill store: zustand + persist (localStorage). Implemented by task 2B.
-// Open bills survive a page refresh; the undo stack holds one snapshot per applied batch.
+// Owner bill store: zustand + persist (localStorage on web, AsyncStorage on native). Task 2B.
+// Open bills survive a page refresh or app restart; the undo stack holds one snapshot per applied batch.
 import type { Intent } from '@shared/contracts/intents.ts';
 import type { RpcReturns } from '@shared/contracts/rpc.ts';
 import type {
@@ -14,6 +14,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
 
 import { closeBill as closeBillRpc } from '@/lib/db.ts';
+import { appStorage } from '@/lib/storage';
 
 import {
   applyIntents as reduce,
@@ -62,12 +63,8 @@ const memoryStorage: StateStorage = {
 };
 
 function storage(): StateStorage {
-  try {
-    if (typeof localStorage !== 'undefined') return localStorage;
-  } catch {
-    /* blocked storage: fall through */
-  }
-  return memoryStorage;
+  // localStorage on web (null when missing or blocked: fall back to memory), AsyncStorage on native.
+  return appStorage() ?? memoryStorage;
 }
 
 // Open bills are persisted per shop and user (audit 3.3): bills from another demo shop or an earlier

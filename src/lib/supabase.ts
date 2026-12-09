@@ -1,6 +1,11 @@
+// Must stay the first import: native URL / crypto polyfills (a no-op file on web).
+import './polyfills';
+
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
+import { attachAuthRefresh } from './authRefresh';
 import type { Database } from './database.types.ts';
+import { authStorage } from './storage';
 
 // Public by design (protected by RLS). Never put the service-role key in the app.
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
@@ -24,7 +29,8 @@ export const supabase: SupabaseClient<Database> = isSupabaseConfigured
       auth: {
         persistSession: true,
         autoRefreshToken: true,
-        // SPA on web uses localStorage (default). Native needs AsyncStorage: post-MVP (§8).
+        // Web: supabase's default (localStorage, same key as before). Native: AsyncStorage.
+        ...(authStorage ? { storage: authStorage } : {}),
         detectSessionInUrl: false,
       },
     })
@@ -38,3 +44,5 @@ export const supabase: SupabaseClient<Database> = isSupabaseConfigured
         },
       },
     ) as SupabaseClient<Database>);
+
+if (isSupabaseConfigured) attachAuthRefresh(supabase);

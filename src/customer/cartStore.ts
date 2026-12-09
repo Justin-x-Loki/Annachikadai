@@ -1,4 +1,4 @@
-// Customer cart: zustand + persist (localStorage on web). Prices shown here are the shop's
+// Customer cart: zustand + persist (localStorage on web, AsyncStorage on native). Prices shown here are the shop's
 // rates for display only; place_order re-prices from the DB.
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
@@ -8,6 +8,7 @@ import type { RpcReturns } from '@shared/contracts/rpc.ts';
 import type { BillLine, CatalogueItem, Uuid } from '@shared/contracts/types.ts';
 
 import { placeOrder as placeOrderRpc } from '@/lib/db';
+import { requireAppStorage } from '@/lib/storage';
 import { lineQty, lineUnit } from '@/lib/lineQty';
 
 export interface CartStore {
@@ -128,7 +129,7 @@ export const useCart = create<CartStore>()(
     }),
     {
       name: 'annachikadai-cart',
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(requireAppStorage),
       partialize: (s) => ({ shopId: s.shopId, lines: s.lines }),
     },
   ),

@@ -4,6 +4,7 @@ import type { Language, Uuid } from '@shared/contracts/types.ts';
 import { create } from 'zustand';
 
 import { getBriefing } from '@/lib/db.ts';
+import { appStorage, type KeyValueStorage } from '@/lib/storage';
 import type { Briefing } from '@/lib/rpcTypes.ts';
 import { createTts } from '@/voice/tts';
 import type { Tts } from '@/voice/types.ts';
@@ -50,19 +51,19 @@ export function istDay(now: number = Date.now()): string {
 }
 
 const PLAYED_KEY = 'annachikadai.briefing.played';
-function storage(): Storage | null {
+function storage(): KeyValueStorage | null {
+  return appStorage(); // localStorage on web (sync), AsyncStorage on native (async)
+}
+function readPlayed(shopId: Uuid): string | null | Promise<string | null> {
   try {
-    return typeof localStorage !== 'undefined' ? localStorage : null;
+    return storage()?.getItem(`${PLAYED_KEY}:${shopId}`) ?? null;
   } catch {
     return null;
   }
 }
-function readPlayed(shopId: Uuid): string | null {
-  return storage()?.getItem(`${PLAYED_KEY}:${shopId}`) ?? null;
-}
 function writePlayed(shopId: Uuid, day: string): void {
   try {
-    storage()?.setItem(`${PLAYED_KEY}:${shopId}`, day);
+    void storage()?.setItem(`${PLAYED_KEY}:${shopId}`, day);
   } catch {
     /* storage full or blocked: the card just stays unfolded */
   }
@@ -86,7 +87,15 @@ export const useBriefingStore = create<BriefingState>((set, get) => ({
     const mine = ++loadSeq;
     const other = get().shopId !== shopId;
     if (other) get().stop();
-    set({ shopId, status: 'loading', error: null, playedDay: readPlayed(shopId), ...(other ? { briefing: null } : {}) });
+    const played = readPlayed(shopId);
+    const playedNow = typeof played === 'string' || played === null ? played : null;
+    set({ shopId, status: 'loading', error: null, playedDay: playedNow, ...(other ? { briefing: null } : {}) });
+    if (played instanceof Promise) {
+      // Native: AsyncStorage answers later. Never overwrite a day set by a play in the meantime.
+      void played.then((day) => {
+        if (day && get().shopId === shopId && get().playedDay === null) set({ playedDay: day });
+      });
+    }
     try {
       const briefing = await withTimeout(getBriefing({ p_shop_id: shopId }));
       if (mine === loadSeq) set({ briefing, status: 'ready' });
