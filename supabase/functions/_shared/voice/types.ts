@@ -1,5 +1,5 @@
 // Types shared by the voice pipeline modules (prompt, validate, echo-text, pipeline).
-import type { Candidate, Command, ParsedQuantity, SizeHint } from '../contracts/lang.ts';
+import type { Candidate, Command, ItemRole, ParsedQuantity, SizeHint } from '../contracts/lang.ts';
 import type { Unit } from '../contracts/types.ts';
 
 /** A matcher candidate plus what the LLM needs to pick it: the line quantity and the shop's rate. */
@@ -17,6 +17,14 @@ export interface ItemSegmentInfo {
   quantity: ParsedQuantity;
   size_hint: SizeHint | null;
   candidates: CandidateLine[];
+  /** The words that name the product; '' when the chunk was only a number. */
+  product_phrase?: string;
+  /** The number heard cannot be an item quantity (bare number >= 1000, or any quantity > 200). */
+  qty_suspect?: boolean;
+  /** No candidate, or top score < 0.5: the LLM may pick from the catalogue digest for this segment. */
+  weak?: boolean;
+  /** Owner mode: a stock question or a stock receipt, resolved without the LLM (see validate.ts). */
+  role?: ItemRole;
 }
 
 export interface CommandSegmentInfo {

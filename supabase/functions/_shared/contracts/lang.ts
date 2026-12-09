@@ -1,7 +1,7 @@
 // Language-core contract (implementation_plan.md §2.1 steps 3–5, task 1C).
 // Produced by _shared/lang/*, consumed by the voice pipeline (2A) and the fast path (3B).
 // Pure types only: runs in Deno, Metro and Vitest.
-import type { BillNo, Language, Unit, Uuid } from './types.ts';
+import type { BillNo, Language, PaymentMode, Unit, Uuid } from './types.ts';
 
 /** Relative size words: "chhota"/"chinna" = smallest pack, "bada"/"periya" = largest. */
 export type SizeHint = 'smallest' | 'largest';
@@ -40,10 +40,24 @@ export type Command =
   | { kind: 'switch_bill'; bill_no: BillNo }
   | { kind: 'close_bill'; bill_no: BillNo | null }
   | { kind: 'cancel_bill'; bill_no: BillNo | null }
-  | { kind: 'order_ready'; order_code: string };
+  | { kind: 'order_ready'; order_code: string }
+  | { kind: 'order_pickup'; order_code: string }
+  /** `inferred`: the speaker said only "paid" / "payment done", no mode. */
+  | { kind: 'mark_paid'; mode: PaymentMode; inferred: boolean }
+  | { kind: 'briefing'; action: 'play' | 'stop' };
+
+/**
+ * What an item chunk is for, when the words around it say so (owner mode only; ignored for customers):
+ *  - stock_query:   "Surf evlo irukku?", "Surf kitna bacha?", "how many Surf"
+ *  - receive_stock: "maal aaya, pathu Surf", "10 Surf aaya", "stock vandhachu 5 Fortune"
+ * Absent = an ordinary item to add to the bill / cart.
+ */
+export type ItemRole = 'stock_query' | 'receive_stock';
 
 /** An utterance split in spoken order. */
-export type Segment = { type: 'command'; raw: string; command: Command } | { type: 'item'; raw: string; chunk: ItemChunk };
+export type Segment =
+  | { type: 'command'; raw: string; command: Command }
+  | { type: 'item'; raw: string; chunk: ItemChunk; role?: ItemRole };
 
 export type MatchSource = 'alias_exact' | 'alias_prefix' | 'fuzzy';
 
@@ -58,5 +72,10 @@ export interface Candidate {
   source: MatchSource;
   /** The alias phrase that hit, for alias sources. */
   alias?: string;
+  /**
+   * True when the matcher settled on this item by itself: one exact alias, or a family narrowed by a
+   * spoken size / pack size. The deterministic fast path needs `locked` and score >= 0.9.
+   */
+  locked?: boolean;
   in_stock: boolean;
 }

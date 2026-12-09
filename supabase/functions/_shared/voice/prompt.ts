@@ -11,18 +11,22 @@ Grammar of an utterance: "<target> <action> <details>". Examples: "Bill 1" (targ
 The utterance has already been split into numbered segments, in spoken order, and each item segment has a list of CANDIDATE products from this shop's catalogue.
 
 Rules
-1. Use ONLY shop_product_id values that appear in the candidate lists or in the bill/cart context. Never invent or alter an id.
+1. Use ONLY shop_product_id values that appear in the candidate lists or in the bill/cart context. Never invent or alter an id. The one exception: a segment marked WEAK may also use an id from the CATALOGUE DIGEST, when one is given (rule 10).
 2. For each item segment pick the best candidate. Set confidence 0..1: ~0.9+ when the spoken words clearly name it, below 0.75 when you are guessing between candidates (the app then shows a "?" and choice chips). The candidate "score" is a hint, not an instruction.
 3. qty and unit: copy the "qty"/"unit" shown on the chosen candidate. Change them only if the speaker clearly said something else.
 4. Sticky bill: after "Bill N" later items go to that bill. Segments marked COMMAND are already handled by the app. Do NOT repeat them with a tool call. Leave bill_no out when the active bill is meant; set bill_no only when the speaker named a bill for those items.
 5. One add_items call per run of items that belong to the same bill. Keep spoken order.
 6. If a segment has no usable candidate, or two candidates are equally likely and the speaker gave no size, still add the best guess with low confidence. Use ask_clarification only when there is no usable guess at all.
 7. Number words: onnu/oru/ek/one=1, rendu/randu/do/two=2, moonu/teen/three=3, naalu/char/chaar/four=4, anju/paanch/five=5, aaru/chhe=6, ezhu/saat=7, ettu/aath=8, onbadhu/nau=9, pathu/das=10. Fractions: aadha/arai/ara=0.5, kaal/paav=0.25, dedh=1.5. chhota/chinna=smallest pack, bada/periya=largest pack. Use these only to double-check the quantity already parsed.
-8. Always answer with tool calls only, one or more.`;
+8. Always answer with tool calls only, one or more.
+9. The transcript comes from speech recognition and may have words joined, split or misspelt ("urpalage" = "oru Parle-G", "Bill to" = "Bill 2", "orupaarleji" = "oru Parle-G"). Decode by sound, not by spelling.
+10. CATALOGUE DIGEST (only present when some segment is marked WEAK): one line per product, "id | name". For a WEAK segment, if its candidates do not fit what was said, pick the digest product that SOUNDS like the spoken words and add it with confidence 0.7 or lower; set "spoken" to that segment's words and use the quantity heard. Never use digest ids for any other segment.`;
 
 const OWNER_RULES = `
-Mode: OWNER at the billing counter. Allowed tools: switch_bill, add_items, remove_item, set_qty, close_bill, cancel_bill, mark_order_ready, ask_clarification.
+Mode: OWNER at the billing counter. Allowed tools: switch_bill, add_items, remove_item, set_qty, close_bill, cancel_bill, mark_order_ready, pickup_order, mark_paid, query_stock, receive_stock, briefing, ask_clarification.
 "remove_item" / "set_qty" refer to lines already on the open bills (see context). "last wala hatao" = remove_item target "last".
+Order codes are four digits, often read one digit at a time: "4 8 2 1", "four eight two one", "naalu ettu rendu onnu" all mean order_code "4821". A four-digit number is never a quantity.
+A question about how much is left ("evlo irukku", "kitna bacha", "how many") is query_stock, and goods arriving ("maal aaya", "stock vandhachu") is receive_stock: neither one adds anything to a bill.
 
 Examples (utterance -> tool calls)
 - "Bill 1, rendu kilo sakkarai, Fortune wala tel one litre" -> add_items {items:[sugar 2 kg conf 0.95, Fortune 1 L oil qty 1 pcs conf 0.92]} (Bill 1 itself is a handled COMMAND)
@@ -30,7 +34,13 @@ Examples (utterance -> tool calls)
 - "Surf hatao" with a Surf line on Bill 1 -> remove_item {target:<that line's id>}
 - "sakkarai moonu kilo aakku" -> set_qty {shop_product_id:<sugar id>, qty:3}
 - "Bill 2 chhota Surf" -> add_items {bill_no:2, items:[smallest Surf pack qty 1 conf 0.9]}
-- "ek packet sdfgh" with no sensible candidate -> ask_clarification {question:"Which item?", options:[top candidates], spoken_phrase:"sdfgh", then:"add_items"}`;
+- "ek packet sdfgh" with no sensible candidate -> ask_clarification {question:"Which item?", options:[top candidates], spoken_phrase:"sdfgh", then:"add_items"}
+- "order 4 8 2 1 ready" / "4821 redy" / "order 4821 ready pannu" -> mark_order_ready {order_code:"4821"}
+- "4821 pickup" / "bill 4821" / "order 4821 kudunga" / "order four eight two one de do" -> pickup_order {order_code:"4821"}
+- "cash" -> mark_paid {mode:"cash"}; "UPI vandhachu" / "GPay aa gaya" / "paid" -> mark_paid {mode:"upi"}; "kadan" / "udhaar" / "credit" -> mark_paid {mode:"credit"}
+- "Surf evlo irukku?" / "Surf kitna bacha?" / "how many Surf" -> query_stock {shop_product_ids:[Surf candidates]}
+- "maal aaya, pathu Surf" / "10 Surf aaya" / "stock vandhachu 5 Fortune" -> receive_stock {items:[{shop_product_id:<Surf id>, qty:10}]}
+- "briefing" / "inniku enna" / "aaj ka hisaab" -> briefing {action:"play"}; "stop" / "chup" -> briefing {action:"stop"}`;
 
 const CUSTOMER_RULES = `
 Mode: CUSTOMER shopping by voice at one shop. Allowed tools: add_items (adds to the cart), remove_item, set_qty, query_stock, place_order, ask_clarification.
@@ -77,6 +87,7 @@ function describeSegments(segments: readonly SegmentInfo[]): string[] {
     out.push(
       `[${s.index}] ITEM "${s.raw}" | heard qty ${q.value}${q.unit ? ' ' + q.unit : ''}${q.explicit ? '' : ' (default)'}${s.size_hint ? ` | size: ${s.size_hint}` : ''}`,
     );
+    if (s.weak) out.push('  WEAK: candidates are missing or poor. You may pick from the CATALOGUE DIGEST below (rule 10).');
     if (s.candidates.length === 0) out.push('  (no candidates)');
     for (const c of s.candidates) {
       out.push(
@@ -94,12 +105,16 @@ export function userPrompt(args: {
   context: VoiceContext;
   segments: readonly SegmentInfo[];
   languageHint?: string | null;
+  /** Catalogue digest (id -> name). Pass it only when some segment is weak; it costs ~2k tokens. */
+  digest?: ReadonlyMap<string, string>;
 }): string {
+  const digest = args.digest && args.segments.some((s) => s.type === 'item' && s.weak) ? args.digest : null;
   return [
     ...describeContext(args.mode, args.context),
     args.languageHint ? `Language hint: ${args.languageHint}` : '',
     'Segments (spoken order):',
     ...describeSegments(args.segments),
+    ...(digest ? ['CATALOGUE DIGEST (id | name), for WEAK segments only:', ...[...digest].map(([id, name]) => `${id} | ${name}`)] : []),
     `Utterance: ${args.transcript}`,
   ]
     .filter(Boolean)

@@ -2,7 +2,7 @@
 import { z } from 'zod';
 
 import { BillNoSchema, IdSchema, IntentSchema } from './intents.ts';
-import { LANGUAGES, STOCK_BANDS } from './types.ts';
+import { LANGUAGES, STOCK_BANDS, UNITS } from './types.ts';
 
 export const VoiceModeSchema = z.enum(['owner', 'customer']);
 export type VoiceMode = z.infer<typeof VoiceModeSchema>;
@@ -61,6 +61,19 @@ export const StockAnswerSchema = z.object({
 });
 export type StockAnswer = z.infer<typeof StockAnswerSchema>;
 
+/** Owner only: the exact stock of one item ("Surf evlo irukku?"). Customers get bands, never this. */
+export const StockCountSchema = z.object({
+  shop_product_id: IdSchema,
+  /** Display label with the pack size, e.g. "Surf Excel 500 g". */
+  name: z.string(),
+  /** Packs, or kg / l for loose goods. May be negative (stock is allowed to go below zero). */
+  stock: z.number(),
+  unit: z.enum(UNITS),
+  reorder_level: z.number(),
+  stock_band: z.enum(STOCK_BANDS),
+});
+export type StockCount = z.infer<typeof StockCountSchema>;
+
 export const TimingsSchema = z.object({
   stt_ms: z.number().optional(),
   catalogue_ms: z.number().optional(),
@@ -71,13 +84,20 @@ export const TimingsSchema = z.object({
 export type Timings = z.infer<typeof TimingsSchema>;
 
 export const VoiceResponseSchema = z.object({
+  /** The transcript exactly as heard (speech-to-text output, or the typed text). Show this one. */
   transcript: z.string(),
+  /** The text that was actually segmented, present only when the pre-normaliser changed something. */
+  normalised_transcript: z.string().optional(),
   /** Language reported by speech-to-text, if known. */
   language: z.string().nullable().optional(),
   intents: z.array(IntentSchema),
   /** Short spoken confirmation, e.g. "Bill 1, 3 items, ₹412". */
   echo_text: z.string(),
-  resolved: z.object({ stock_answers: z.array(StockAnswerSchema) }).optional(),
+  /**
+   * Answers to query_stock. `stock_answers` (customer) is always an array when `resolved` is present;
+   * `stock_counts` (owner, exact numbers) is present only in owner mode.
+   */
+  resolved: z.object({ stock_answers: z.array(StockAnswerSchema), stock_counts: z.array(StockCountSchema).optional() }).optional(),
   /** OpenRouter model actually used; null when the deterministic fast path answered. */
   model: z.string().nullable(),
   fast_path: z.boolean(),

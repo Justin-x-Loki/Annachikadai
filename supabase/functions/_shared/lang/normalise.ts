@@ -33,8 +33,10 @@ const AFTER_NUMBER_UNITS: Readonly<Record<string, Unit>> = { g: 'g', gm: 'g', l:
 
 const SIZE_WORDS: Readonly<Record<string, SizeHint>> = {
   chhota: 'smallest', chota: 'smallest', cota: 'smallest', chhoti: 'smallest', choti: 'smallest',
-  chinna: 'smallest', sinna: 'smallest', small: 'smallest', smallest: 'smallest', mini: 'smallest',
-  bada: 'largest', badi: 'largest', periya: 'largest', peria: 'largest', big: 'largest',
+  achhota: 'smallest', chotta: 'smallest', chhotu: 'smallest',
+  chinna: 'smallest', sinna: 'smallest', sinnadhu: 'smallest', chinnadhu: 'smallest',
+  small: 'smallest', smallest: 'smallest', mini: 'smallest',
+  bada: 'largest', badaa: 'largest', badi: 'largest', periya: 'largest', peria: 'largest', periyadhu: 'largest', big: 'largest',
   large: 'largest', largest: 'largest', biggest: 'largest',
 };
 
@@ -53,6 +55,13 @@ const FILLER_LIST = [
   'you', 'have', 'what',
 ];
 const FILLERS: ReadonlySet<string> = new Set(FILLER_LIST);
+
+/**
+ * Fillers only at the edge of a phrase: a stray "to" / "for" (often a misheard bill number) or a
+ * case marker ("Surf ku", "cart la") must never become a product phrase, but inside a phrase
+ * ("tata ka namak") the word is kept so alias phrases still compare equal.
+ */
+const EDGE_FILLERS: ReadonlySet<string> = new Set(['to', 'too', 'for', 'la', 'ku', 'ka', 'ki', 'ko']);
 
 export function isFillerWord(w: string): boolean {
   return FILLERS.has(w);
@@ -136,6 +145,9 @@ export function analyse(text: string): Tok[] {
     if (FILLERS.has(w)) continue;
     out.push({ k: 'word', w });
   }
+  const isEdge = (t: Tok | undefined): boolean => t !== undefined && t.k === 'word' && EDGE_FILLERS.has(t.w);
+  while (isEdge(out[0])) out.shift();
+  while (isEdge(out[out.length - 1])) out.pop();
   return out;
 }
 

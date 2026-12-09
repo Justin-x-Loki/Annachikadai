@@ -1,8 +1,9 @@
 // Short spoken echo in the user's language. Owner: "Bill 1, 3 items, ₹412". Customer: the stock answer.
 // Tamil and Hindi use native script so the browser's ta-IN / hi-IN voices read them properly.
 import type { Intent } from '../contracts/intents.ts';
-import type { CatalogueItem, Language } from '../contracts/types.ts';
-import type { StockAnswer, VoiceContext, VoiceMode } from '../contracts/voice.ts';
+import type { CatalogueItem, Language, PaymentMode, Unit } from '../contracts/types.ts';
+import type { StockAnswer, StockCount, VoiceContext, VoiceMode } from '../contracts/voice.ts';
+import { labelOf } from '../lang/match.ts';
 import { formatINR, lineAmountPaise } from '../money.ts';
 
 interface Words {
@@ -21,6 +22,17 @@ interface Words {
   out_of_stock: string;
   try: string;
   nothing: string;
+  /** "Order 4821 pickup" */
+  pickup: (code: string) => string;
+  /** Payment recorded, per mode. */
+  paid: Record<PaymentMode, string>;
+  /** Owner stock answer: "Surf Excel 500 g: 12 left". `qty` already carries its unit ("40 kg"). */
+  stock_left: (name: string, qty: string) => string;
+  stock_none: (name: string) => string;
+  /** Head of a stock receipt: "Stock in: 10 x Surf Excel 500 g". */
+  received: string;
+  briefing_play: string;
+  briefing_stop: string;
 }
 
 const WORDS: Record<Language, Words> = {
@@ -40,6 +52,13 @@ const WORDS: Record<Language, Words> = {
     out_of_stock: 'out of stock',
     try: 'Try',
     nothing: "Sorry, I didn't catch that",
+    pickup: (c) => `Order ${c} pickup`,
+    paid: { upi: 'Paid by UPI', cash: 'Paid in cash', credit: 'Put on credit' },
+    stock_left: (name, qty) => `${name}: ${qty} left`,
+    stock_none: (name) => `${name}: out of stock`,
+    received: 'Stock in',
+    briefing_play: "Today's briefing",
+    briefing_stop: 'Briefing stopped',
   },
   ta: {
     bill: (n) => `பில் ${n}`,
@@ -57,6 +76,13 @@ const WORDS: Record<Language, Words> = {
     out_of_stock: 'இல்லை',
     try: 'இது இருக்கு',
     nothing: 'மன்னிக்கவும், புரியவில்லை',
+    pickup: (c) => `ஆர்டர் ${c} பிக்கப்`,
+    paid: { upi: 'யூபிஐ பணம் வந்தாச்சு', cash: 'கேஷ் வாங்கியாச்சு', credit: 'கடன் கணக்கில் எழுதியாச்சு' },
+    stock_left: (name, qty) => `${name}: ${qty} இருக்கு`,
+    stock_none: (name) => `${name}: ஸ்டாக் இல்லை`,
+    received: 'ஸ்டாக் வரவு',
+    briefing_play: 'இன்றைய நிலவரம்',
+    briefing_stop: 'நிறுத்திட்டேன்',
   },
   hi: {
     bill: (n) => `बिल ${n}`,
@@ -74,8 +100,49 @@ const WORDS: Record<Language, Words> = {
     out_of_stock: 'खत्म है',
     try: 'यह मिलेगा',
     nothing: 'माफ़ कीजिए, समझ नहीं आया',
+    pickup: (c) => `ऑर्डर ${c} पिकअप`,
+    paid: { upi: 'यूपीआई से भुगतान मिला', cash: 'नकद भुगतान मिला', credit: 'उधार में लिखा' },
+    stock_left: (name, qty) => `${name}: ${qty} बचा है`,
+    stock_none: (name) => `${name}: स्टॉक खत्म है`,
+    received: 'स्टॉक आया',
+    briefing_play: 'आज का हिसाब',
+    briefing_stop: 'रोक दिया',
   },
 };
+
+/**
+ * Clarification questions. These are the ONLY texts a clarification may carry: the LLM never writes
+ * the question (round 3 audit §3.4, §4.4).
+ *  - which:    the segment had candidates; pick one of the chips.
+ *  - repeat:   nothing usable was heard; say it again or pick a common item.
+ *  - quantity: the product is known but the number heard cannot be a quantity (e.g. "4821").
+ */
+export type ClarifyKind = 'which' | 'repeat' | 'quantity';
+
+const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
+  en: {
+    which: 'Which one did you mean?',
+    repeat: "Didn't catch that. Say it again, or pick one.",
+    quantity: 'How many? Please say the quantity again.',
+  },
+  ta: {
+    which: 'எது வேணும்?',
+    repeat: 'புரியவில்லை. மறுபடி சொல்லுங்க, இல்லை ஒன்றைத் தேர்ந்தெடுங்க.',
+    quantity: 'எவ்வளவு வேணும்? அளவை மறுபடி சொல்லுங்க.',
+  },
+  hi: {
+    which: 'कौन सा चाहिए?',
+    repeat: 'समझ नहीं आया। फिर से बोलिए, या एक चुनिए।',
+    quantity: 'कितना चाहिए? मात्रा फिर से बोलिए।',
+  },
+};
+
+export function clarifyText(language: Language, kind: ClarifyKind): string {
+  return CLARIFY[language][kind];
+}
+
+/** Every string a clarification question can be, for tests and for clients that want to map them. */
+export const CLARIFY_TEXTS: readonly string[] = Object.values(CLARIFY).flatMap((k) => Object.values(k));
 
 /** "ta-IN" -> "ta"; anything unknown -> null. */
 export function languageOf(code: string | null | undefined): Language | null {
@@ -107,6 +174,18 @@ export interface EchoInput {
   byId: ReadonlyMap<string, CatalogueItem>;
   context: VoiceContext;
   stockAnswers?: readonly StockAnswer[];
+  /** Owner mode: exact counts for query_stock. */
+  stockCounts?: readonly StockCount[];
+}
+
+/** "12", "2.5", and the unit for loose goods: "40 kg", "3 l". Packs carry no unit word. */
+export function formatStockQty(qty: number, unit: Unit): string {
+  const n = String(Math.round(qty * 100) / 100);
+  return unit === 'pcs' ? n : `${n} ${unit}`;
+}
+
+function countLine(w: Words, c: StockCount): string {
+  return c.stock > 0 ? w.stock_left(c.name, formatStockQty(c.stock, c.unit)) : w.stock_none(c.name);
 }
 
 function stockLine(w: Words, a: StockAnswer): string {
@@ -180,8 +259,28 @@ export function buildEcho(input: EchoInput): string {
       case 'mark_order_ready':
         put(`order:${intent.order_code}`, `${w.order(intent.order_code)} ${w.ready}`);
         break;
+      case 'pickup_order':
+        put(`order:${intent.order_code}`, w.pickup(intent.order_code));
+        break;
+      case 'mark_paid':
+        put('paid', w.paid[intent.mode]);
+        break;
       case 'query_stock':
         for (const a of input.stockAnswers ?? []) if (intent.shop_product_ids.includes(a.shop_product_id)) put(`stock:${a.shop_product_id}`, stockLine(w, a));
+        for (const c of input.stockCounts ?? []) if (intent.shop_product_ids.includes(c.shop_product_id)) put(`stock:${c.shop_product_id}`, countLine(w, c));
+        break;
+      case 'receive_stock': {
+        const lines = intent.items.map((it) => {
+          const item = byId.get(it.shop_product_id);
+          const unit: Unit = item?.is_loose ? item.unit : 'pcs';
+          const name = item ? labelOf(item) : it.shop_product_id;
+          return unit === 'pcs' ? `${formatStockQty(it.qty, unit)} × ${name}` : `${formatStockQty(it.qty, unit)} ${name}`;
+        });
+        put(`receive:${intent.items.map((i) => i.shop_product_id).join(',')}`, `${w.received}: ${lines.join(', ')}`);
+        break;
+      }
+      case 'briefing':
+        put('briefing', intent.action === 'play' ? w.briefing_play : w.briefing_stop);
         break;
       case 'place_order':
         put('place', `${summary(w, null, cart, byId)}. ${w.confirm}`);

@@ -1,7 +1,33 @@
 // Sarvam speech-to-text (spike a): saaras:v4, mode=translit (romanised output matches how aliases are
-// written), language auto-detect, keyterms (<= 50 brand names) bias recognition.
+// written), language auto-detect, keyterms (<= 50: commands, hero products, brands) bias recognition.
+// One attempt, 6 s: a slow call must fail fast so the counter can say "say it again".
 export const SARVAM_URL = 'https://api.sarvam.ai/speech-to-text';
 export const MAX_KEYTERMS = 50;
+export const MAX_KEYTERM_CHARS = 64;
+export const STT_TIMEOUT_MS = 6_000;
+
+/** Commands the counter depends on. Sent first, on every request, cold isolate or warm. */
+export const COMMAND_KEYTERMS = ['Bill', 'close', 'cancel', 'ready', 'pickup', 'order'] as const;
+export const HERO_KEYTERMS = ['Parle-G', 'Surf Excel', 'Fortune', 'Maggi'] as const;
+
+/**
+ * Keyterm order: fixed command list, then hero products, then the shop's brands (catalogue order;
+ * there is no sales count to sort by yet). Needs no catalogue for the first two groups, so a cold
+ * isolate still biases recognition towards "Bill", "ready", "pickup".
+ */
+export function buildKeyterms(brands: readonly string[] = []): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const term of [...COMMAND_KEYTERMS, ...HERO_KEYTERMS, ...brands]) {
+    const t = term.trim();
+    const key = t.toLowerCase();
+    if (!t || t.length > MAX_KEYTERM_CHARS || seen.has(key)) continue;
+    seen.add(key);
+    out.push(t);
+    if (out.length === MAX_KEYTERMS) break;
+  }
+  return out;
+}
 
 export class SttError extends Error {
   constructor(message: string) {
@@ -51,7 +77,7 @@ export async function transcribe(opts: SttOptions): Promise<SttResult> {
       method: 'POST',
       headers: { 'api-subscription-key': opts.apiKey },
       body: buildSttForm(opts.audioBase64, opts.keyterms),
-      signal: AbortSignal.timeout(opts.timeoutMs ?? 10_000),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? STT_TIMEOUT_MS),
     });
   } catch (e) {
     throw new SttError(`Sarvam request failed: ${e instanceof Error ? e.message : String(e)}`);

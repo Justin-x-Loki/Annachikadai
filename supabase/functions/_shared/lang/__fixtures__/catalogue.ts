@@ -83,6 +83,7 @@ export function makeAliases(): Alias[] {
   return [
     ...alias('sugar', 'en', ['sugar']),
     ...alias('sakkarai', 'ta', ['sugar']),
+    ...alias('sarkarai', 'ta', ['sugar']),
     ...alias('cheeni', 'hi', ['sugar']),
     ...alias('chini', 'hi', ['sugar']),
     ...alias('tel', 'hi', OILS),
