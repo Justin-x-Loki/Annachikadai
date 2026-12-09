@@ -147,4 +147,18 @@ describe('cors', () => {
     expect(corsHeaders('http://localhost:8082')['Access-Control-Allow-Origin']).toBe('http://localhost:8082');
     expect(corsHeaders('https://evil.com')['Access-Control-Allow-Origin']).toBeUndefined();
   });
+
+  it('a request with no Origin (the Android app) gets plain headers and is not rejected', () => {
+    // React Native's fetch sends no Origin header. CORS here is header-only: index.ts never refuses a
+    // request for its origin, so the native app is served; it just gets no Allow-Origin back
+    // (which only browsers check).
+    const extra = parseExtraOrigins('https://annachikadai.vercel.app');
+    for (const origin of [null, undefined, '']) {
+      expect(isAllowedOrigin(origin, extra)).toBe(false);
+      const h = corsHeaders(origin, extra);
+      expect(h['Access-Control-Allow-Origin']).toBeUndefined();
+      expect(h['Access-Control-Allow-Headers']).toContain('authorization');
+      expect(h.Vary).toBe('Origin');
+    }
+  });
 });

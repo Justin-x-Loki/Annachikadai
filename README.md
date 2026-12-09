@@ -136,10 +136,93 @@ before anything is applied, and every write is an owner-checked RPC. The pipelin
 - Seeded shops: three Chennai shops, Annachi Provisions (Mylapore), Sri Murugan Stores (T. Nagar)
   and Lakshmi Mart (Velachery), with demo owner logins.
 
+## Android APK (experimental)
+
+The same code builds as a native Android app (Expo SDK 58, React Native new architecture, Hermes).
+**No APK has been built or run on a device yet**: the native recorder, text-to-speech and storage
+were written against the SDK 58 docs and only checked by bundling (`npx expo export -p android`).
+See the manual checklist below before trusting it.
+
+What differs from the web build: the recorder uses `expo-audio`'s `AudioStream` (PCM, encoded to
+the same 16 kHz mono WAV the web sends), text-to-speech uses the phone's engine through
+`expo-speech`, the session, open bills and cart live in AsyncStorage instead of localStorage, the
+receipt goes through the Android share sheet, and "order ready" shows an in-app banner plus speech
+(no system notification). Space-bar hold and mic pre-warm are web-only.
+
+The `EXPO_PUBLIC_*` values from [Environment variables](#environment-variables) are inlined at build
+time, so a build without them opens on the "Backend key not set" banner.
+
+### Route A: EAS Build in the cloud (needs a free Expo account)
+
+```bash
+npx eas-cli@latest login
+npx eas-cli@latest init                      # links the project, writes extra.eas.projectId into app.json
+# once per variable: .env is gitignored, so EAS never sees it. The preview profile reads "preview".
+npx eas-cli@latest env:set --environment preview --visibility plaintext \
+  --name EXPO_PUBLIC_SUPABASE_URL --value https://<project-ref>.supabase.co
+#   ...repeat for EXPO_PUBLIC_SUPABASE_ANON_KEY, EXPO_PUBLIC_SUPABASE_REGION,
+#   EXPO_PUBLIC_DEMO_OWNER_EMAIL_PREFIX, EXPO_PUBLIC_DEMO_OWNER_PASSWORD
+npx eas-cli@latest build -p android --profile preview
+```
+
+The build ends with a download link and QR code for an installable `.apk` (`eas.json` →
+`build.preview.android.buildType: "apk"`). Let EAS generate the Android keystore when asked.
+Use plain-text or sensitive visibility, not secret: these values are bundled into the app anyway.
+
+### Route B: local Gradle build (needs Android Studio, its JDK and the Android SDK)
+
+```bash
+cp .env.example .env                         # fill in the EXPO_PUBLIC_* values; Metro inlines them
+npm ci
+npx expo prebuild -p android                 # generates ./android (gitignored; never edit it by hand)
+cd android && ./gradlew assembleRelease
+# APK: android/app/build/outputs/apk/release/app-release.apk
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
+
+Set `ANDROID_HOME` (or `android/local.properties` with `sdk.dir=...`) and `JAVA_HOME` to the JDK
+bundled with Android Studio. The generated project signs release builds with the debug keystore,
+which is fine for sideloading a test APK and not for the Play Store. Rerun
+`npx expo prebuild -p android --clean` after changing `app.json` or adding a native package.
+
+### Backend: nothing to change for native requests
+
+CORS is a browser rule. React Native's `fetch` sends no `Origin` header, and
+`supabase/functions/_shared/voice/cors.ts` only decides whether to add
+`Access-Control-Allow-Origin`; `voice/index.ts` never refuses a request because of its origin. A
+request without an `Origin` is processed normally (JWT checked at the gateway and in the function)
+and simply gets no `Access-Control-Allow-Origin` header, which the app does not need.
+`ALLOWED_ORIGINS` therefore needs no entry for the APK (a unit test pins this).
+
+### First-APK checklist (real phone)
+
+1. Install the APK, open it: the start screen shows (no "Backend key not set" banner).
+2. Sign in as a demo owner. Kill the app from recents and reopen: still signed in.
+3. Counter: hold the talk button. Android asks for the microphone: **Deny**. The button says
+   "Microphone not allowed". Hold again, choose **Don't allow** again (or deny twice): it now says
+   "Microphone blocked" and shows **Open Settings**; tapping it opens the app's settings page.
+   Allow the microphone there, come back.
+4. Hold to talk: the yellow meter moves with your voice; release: "Thinking…", then the bill
+   updates and the echo is spoken. Try Tamil ("rendu kilo arisi"), Hindi and English.
+5. Hold for more than 15 seconds: recording stops by itself with "Stopped at 15 seconds" and is sent.
+6. A tap (under ~0.3 s) shows "Too short".
+7. TTS in Tamil: play the briefing in Tamil. If the phone has no Tamil voice it should fall back
+   to English with the notice; install "Tamil" in Settings › Text-to-speech › Google › voice data
+   and retry.
+8. Bill persistence: add two items to a bill, kill the app, reopen: the open bill and its lines
+   are still there; undo still works.
+9. Close the bill by voice ("bill onnu close"): the UPI QR is visible and scannable by a UPI app;
+   Share opens the Android share sheet with the receipt text.
+10. Order ready: on a second phone (or the web app) as a customer, place an order; on the owner
+    phone the Orders tab beeps and highlights it. Mark it ready: the customer phone shows a
+    "ready for pickup" banner and speaks it.
+11. Put the app in the background for a few minutes and return: orders and stock refresh.
+12. Airplane mode, hold to talk: an error message appears within ~10 s, the app does not hang.
+
 ## Tests
 
 ```bash
-npm test             # unit tests: 25 files, 472 tests (currently all passing)
+npm test             # unit tests: 26 files, 482 tests (currently all passing)
 npm run test:int     # integration tests against a hosted Supabase project (service-role key needed)
 ```
 
@@ -147,8 +230,8 @@ npm run test:int     # integration tests against a hosted Supabase project (serv
 
 ## Known limits
 
-- Web app, installable as a PWA. A native Android build does not exist yet; the recorder and
-  text-to-speech are web-only.
+- Web app, installable as a PWA. The Android build (see [Android APK](#android-apk-experimental))
+  is untested on a device.
 - No offline sync: the app needs the network (there is no service worker). Open bills are kept in
   the browser's local storage.
 - No receipt printing.
