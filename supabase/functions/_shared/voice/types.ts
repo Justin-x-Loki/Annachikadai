@@ -17,6 +17,12 @@ export interface ItemSegmentInfo {
   quantity: ParsedQuantity;
   size_hint: SizeHint | null;
   candidates: CandidateLine[];
+  /** The words that name the product; '' when the chunk was only a number. */
+  product_phrase?: string;
+  /** The number heard cannot be an item quantity (bare number >= 1000, or any quantity > 200). */
+  qty_suspect?: boolean;
+  /** No candidate, or top score < 0.5: the LLM may pick from the catalogue digest for this segment. */
+  weak?: boolean;
 }
 
 export interface CommandSegmentInfo {

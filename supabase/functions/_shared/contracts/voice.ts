@@ -71,7 +71,10 @@ export const TimingsSchema = z.object({
 export type Timings = z.infer<typeof TimingsSchema>;
 
 export const VoiceResponseSchema = z.object({
+  /** The transcript exactly as heard (speech-to-text output, or the typed text). Show this one. */
   transcript: z.string(),
+  /** The text that was actually segmented, present only when the pre-normaliser changed something. */
+  normalised_transcript: z.string().optional(),
   /** Language reported by speech-to-text, if known. */
   language: z.string().nullable().optional(),
   intents: z.array(IntentSchema),

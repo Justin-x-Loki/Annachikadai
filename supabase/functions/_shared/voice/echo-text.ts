@@ -77,6 +77,40 @@ const WORDS: Record<Language, Words> = {
   },
 };
 
+/**
+ * Clarification questions. These are the ONLY texts a clarification may carry: the LLM never writes
+ * the question (round 3 audit §3.4, §4.4).
+ *  - which:    the segment had candidates; pick one of the chips.
+ *  - repeat:   nothing usable was heard; say it again or pick a common item.
+ *  - quantity: the product is known but the number heard cannot be a quantity (e.g. "4821").
+ */
+export type ClarifyKind = 'which' | 'repeat' | 'quantity';
+
+const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
+  en: {
+    which: 'Which one did you mean?',
+    repeat: "Didn't catch that. Say it again, or pick one.",
+    quantity: 'How many? Please say the quantity again.',
+  },
+  ta: {
+    which: 'எது வேணும்?',
+    repeat: 'புரியவில்லை. மறுபடி சொல்லுங்க, இல்லை ஒன்றைத் தேர்ந்தெடுங்க.',
+    quantity: 'எவ்வளவு வேணும்? அளவை மறுபடி சொல்லுங்க.',
+  },
+  hi: {
+    which: 'कौन सा चाहिए?',
+    repeat: 'समझ नहीं आया। फिर से बोलिए, या एक चुनिए।',
+    quantity: 'कितना चाहिए? मात्रा फिर से बोलिए।',
+  },
+};
+
+export function clarifyText(language: Language, kind: ClarifyKind): string {
+  return CLARIFY[language][kind];
+}
+
+/** Every string a clarification question can be, for tests and for clients that want to map them. */
+export const CLARIFY_TEXTS: readonly string[] = Object.values(CLARIFY).flatMap((k) => Object.values(k));
+
 /** "ta-IN" -> "ta"; anything unknown -> null. */
 export function languageOf(code: string | null | undefined): Language | null {
   const l = (code ?? '').toLowerCase().slice(0, 2);

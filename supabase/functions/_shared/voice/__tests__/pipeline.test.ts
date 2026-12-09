@@ -1,0 +1,153 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import { VoiceRequestSchema, VoiceResponseSchema, type VoiceRequest } from '../../contracts/voice.ts';
+import { clearCatalogueCache } from '../catalogue-cache.ts';
+import { clarifyText } from '../echo-text.ts';
+import { runPipeline, type PipelineResult } from '../pipeline.ts';
+import { COMMAND_KEYTERMS, HERO_KEYTERMS, MAX_KEYTERMS, STT_TIMEOUT_MS, buildKeyterms } from '../stt.ts';
+import { fakeClient, fetchMock, SHOP_ID, USER_ID, userMessage, type FetchMock } from './fake-backend.ts';
+
+beforeEach(() => clearCatalogueCache());
+
+async function run(
+  req: Partial<VoiceRequest> & ({ text: string } | { audio_base64: string }),
+  mock: FetchMock,
+  backend = fakeClient(),
+): Promise<PipelineResult> {
+  const request = VoiceRequestSchema.parse({ mode: 'owner', shop_id: SHOP_ID, ...req });
+  const result = await runPipeline({
+    client: backend.client,
+    userId: USER_ID,
+    request,
+    env: { sarvamApiKey: 's', openrouterApiKey: 'o', llmModels: ['anthropic/claude-haiku-5.5', 'google/gemini-3.8-flash'], fetchImpl: mock.fetchImpl },
+  });
+  // Whatever the pipeline returns must satisfy the response contract.
+  expect(VoiceResponseSchema.safeParse(result.response).success).toBe(true);
+  return result;
+}
+
+describe('pipeline: pre-normaliser', () => {
+  it('keeps the raw transcript for display and telemetry, and segments the normalised one', async () => {
+    const mock = fetchMock({ llm: () => [{ name: 'add_items', args: { items: [{ shop_product_id: 'sp-surf500', qty: 1, unit: 'pcs', spoken: 'chhota Surf', confidence: 0.93 }] } }] });
+    const { response, event, debug } = await run({ text: 'Bill to chhota Surf' }, mock);
+    expect(response.transcript).toBe('Bill to chhota Surf');
+    expect(response.normalised_transcript).toBe('Bill 2 chhota Surf');
+    expect(event.transcript).toBe('Bill to chhota Surf');
+    expect(debug.normalised_transcript).toBe('Bill 2 chhota Surf');
+    expect(debug.prenormalise).toEqual(['bill_homophone']);
+    expect(response.intents[0]).toEqual({ type: 'switch_bill', bill_no: 2 });
+    expect(response.intents.map((i) => i.type)).toContain('add_items');
+  });
+
+  it('omits normalised_transcript when nothing changed', async () => {
+    const { response } = await run({ text: 'Bill 2 close' }, fetchMock());
+    expect(response.normalised_transcript).toBeUndefined();
+    expect(response.intents).toEqual([{ type: 'close_bill', bill_no: 2 }]);
+  });
+
+  it('handles a native-script transcript end to end ("बिल 2 बंद करो")', async () => {
+    const mock = fetchMock();
+    const { response } = await run({ text: 'बिल 2 बंद करो' }, mock);
+    expect(response.intents).toEqual([{ type: 'close_bill', bill_no: 2 }]);
+    expect(response.transcript).toBe('बिल 2 बंद करो');
+    expect(mock.llmCalls()).toBe(0);
+  });
+});
+
+describe('pipeline: LLM rescue path', () => {
+  it('"urpalage": sends the catalogue digest, accepts the digest pick as a "?" line', async () => {
+    const mock = fetchMock({
+      llm: () => [{ name: 'add_items', args: { items: [{ shop_product_id: 'sp-parle55', qty: 1, unit: 'pcs', spoken: 'urpalage', confidence: 0.9 }] } }],
+    });
+    const { response, debug } = await run({ text: 'urpalage' }, mock);
+    expect(mock.llmCalls()).toBe(1);
+    const user = userMessage(mock.llmBodies[0] as FetchMock['llmBodies'][number]);
+    expect(user).toContain('WEAK');
+    expect(user).toContain('CATALOGUE DIGEST (id | name)');
+    expect(user).toContain('sp-parle55 | Parle-G 55 g');
+    expect(user).toContain('sp-sugar | Sugar (loose)');
+    expect(debug.rescue).toBe(true);
+    const add = response.intents[0];
+    expect(add?.type).toBe('add_items');
+    if (add?.type !== 'add_items') return;
+    expect(add.items).toEqual([{ shop_product_id: 'sp-parle55', qty: 1, unit: 'pcs', spoken: 'urpalage', confidence: 0.7 }]);
+    expect((add.alternatives?.['sp-parle55'] ?? []).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('sends no digest when every segment has a decent candidate', async () => {
+    const mock = fetchMock({ llm: () => [{ name: 'add_items', args: { items: [{ shop_product_id: 'sp-surf500', qty: 1, unit: 'pcs', spoken: 'Surf', confidence: 0.6 }] } }] });
+    const { debug } = await run({ text: 'Surf' }, mock);
+    expect(userMessage(mock.llmBodies[0] as FetchMock['llmBodies'][number])).not.toContain('CATALOGUE DIGEST');
+    expect(debug.rescue).toBe(false);
+  });
+
+  it('marks only the weak segment, and the system prompt carries the decode-by-sound rule', async () => {
+    const mock = fetchMock({ llm: () => [] });
+    await run({ text: 'rendu kilo sakkarai, urpalage' }, mock);
+    const body = mock.llmBodies[0] as FetchMock['llmBodies'][number];
+    const user = userMessage(body);
+    expect(user.match(/WEAK: candidates/g)).toHaveLength(1);
+    expect(user.indexOf('WEAK: candidates')).toBeGreaterThan(user.indexOf('ITEM "urpalage"'));
+    const system = JSON.stringify(body.messages[0]);
+    expect(system).toContain('speech recognition');
+    expect(system).toContain('urpalage');
+    expect(system).toContain('Bill to');
+    expect(system).toContain('Decode by sound');
+  });
+
+  it('a bare "4821" never reaches the LLM and comes back as a fixed-text clarification', async () => {
+    const mock = fetchMock();
+    const { response } = await run({ text: '4821', language_hint: 'ta' }, mock);
+    expect(mock.llmCalls()).toBe(0);
+    expect(response.intents).toHaveLength(1);
+    const c = response.intents[0];
+    expect(c?.type).toBe('ask_clarification');
+    if (c?.type !== 'ask_clarification') return;
+    expect(c.question).toBe(clarifyText('ta', 'repeat'));
+    expect(c.options.length).toBeGreaterThanOrEqual(2);
+    expect(response.echo_text).toBe(clarifyText('ta', 'repeat'));
+  });
+
+  it('an LLM clarification with free text comes back with the fixed string and two or more chips', async () => {
+    const mock = fetchMock({
+      llm: () => [{ name: 'ask_clarification', args: { question: 'enna porul? Sariyaana item sollunga', options: [], spoken_phrase: 'urpalage', then: 'add_items' } }],
+    });
+    const { response } = await run({ text: 'urpalage', language_hint: 'hi' }, mock);
+    const c = response.intents[0];
+    if (c?.type !== 'ask_clarification') throw new Error('expected a clarification');
+    expect(c.question).toBe(clarifyText('hi', 'repeat'));
+    expect(c.options.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('speech-to-text: keyterms and timeout', () => {
+  it('orders keyterms: commands, hero products, then brands; no duplicates; at most 50', () => {
+    const terms = buildKeyterms(['Tata', 'Fortune', 'Aavin', 'surf excel', '']);
+    expect(terms.slice(0, 6)).toEqual(['Bill', 'close', 'cancel', 'ready', 'pickup', 'order']);
+    expect(terms.slice(6, 10)).toEqual(['Parle-G', 'Surf Excel', 'Fortune', 'Maggi']);
+    expect(terms.slice(10)).toEqual(['Tata', 'Aavin']);
+    expect([...COMMAND_KEYTERMS, ...HERO_KEYTERMS]).toHaveLength(10);
+    const many = buildKeyterms(Array.from({ length: 80 }, (_, i) => `Brand ${i}`));
+    expect(many).toHaveLength(MAX_KEYTERMS);
+    expect(buildKeyterms(['x'.repeat(65)])).toHaveLength(10); // over 64 characters: dropped
+    expect(STT_TIMEOUT_MS).toBe(6_000);
+  });
+
+  it('sends the command and hero keyterms on a cold isolate, and adds brands once warm', async () => {
+    const backend = fakeClient();
+    const mock = fetchMock({ transcript: 'Bill 2 close' });
+    const cold = await run({ audio_base64: 'AAAA' }, mock, backend);
+    expect(cold.debug.cold_catalogue).toBe(true);
+    const coldTerms = JSON.parse(String((mock.sttForms[0] as FormData).get('keyterms'))) as string[];
+    expect(coldTerms).toEqual(buildKeyterms());
+    expect(cold.response.intents).toEqual([{ type: 'close_bill', bill_no: 2 }]);
+    expect(cold.response.timings.stt_ms).toBeGreaterThanOrEqual(0);
+
+    const warm = await run({ audio_base64: 'AAAA' }, mock, backend);
+    expect(warm.debug.cold_catalogue).toBe(false);
+    const warmTerms = JSON.parse(String((mock.sttForms[1] as FormData).get('keyterms'))) as string[];
+    expect(warmTerms.slice(0, 10)).toEqual(buildKeyterms());
+    expect(warmTerms).toEqual(expect.arrayContaining(['Tata', 'Aavin', 'Gold Winner']));
+    expect(warmTerms.length).toBeLessThanOrEqual(MAX_KEYTERMS);
+  });
+});

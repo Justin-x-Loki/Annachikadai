@@ -16,10 +16,13 @@ import { isFillerWord, isSizeWord, isUnitWord, parseChunk } from './normalise.ts
 import { isAmbiguousNumberWord, parseNumber, parseNumberToken } from './numbers.ts';
 
 const SEPARATORS = new Set(['and', 'aur', 'um', 'matrum', 'mattrum', '&']);
-const BILL_WORDS = new Set(['bill', 'bil', 'bills']);
+const BILL_WORDS = new Set(['bill', 'bil', 'bills', 'beel']);
 const NUMBER_PREFIX = new Set(['number', 'no', 'num', 'nambar', 'numbar']);
 const READY_WORDS = new Set(['ready', 'redi', 'tayar', 'thayar', 'tayyar']);
 const READY_TAIL = new Set(['ah', 'aachu', 'aayiduchu', 'aayiduchi', 'hai', 'ho', 'gaya', 'gayi', 'please', 'pls', 'ji']);
+/** Allowed between the code and the ready word: "4821 is ready", "4821 hai tayar". */
+const READY_LINK = new Set(['is', 'hai', 'aachu', 'ho', 'now']);
+const PICKUP_WORDS = new Set(['pickup', 'pikup', 'picup', 'pickupu', 'collect']);
 const CLOSE_SINGLE = new Set(['close', 'closed', 'clos', 'mudinjathu', 'mudinjadhu', 'mudinchu', 'mudinjidhu', 'mudinchathu']);
 const CANCEL_SINGLE = new Set(['cancel', 'cancelled', 'canceled', 'raddu', 'radhu', 'ratthu', 'raddhu']);
 const COMMAND_TAIL = new Set(['karo', 'kardo', 'pannunga', 'pannu', 'pannungo', 'kijiye', 'please', 'pls']);
@@ -67,22 +70,56 @@ interface Matched {
   command: Command | null;
 }
 
-/** "[order] [number] 4821 ready" or "ready 4821". */
-function tryOrderReady(cl: string[], i: number): Matched | null {
+const isCode = (w: string | undefined): w is string => w !== undefined && /^\d{4}$/.test(w);
+
+/** Skips "order [number]" and returns the index where the code should be. */
+function afterOrderPrefix(cl: string[], i: number): number {
   let j = i;
   if (cl[j] === 'order') {
     j++;
     if (NUMBER_PREFIX.has(cl[j] ?? '')) j++;
   }
+  return j;
+}
+
+/** "[order] [number] 4821 [is] ready" or "ready 4821". */
+function tryOrderReady(cl: string[], i: number): Matched | null {
+  const j = afterOrderPrefix(cl, i);
   const code = cl[j];
-  if (code !== undefined && /^\d{4}$/.test(code) && READY_WORDS.has(cl[j + 1] ?? '')) {
-    let len = j + 2 - i;
-    while (READY_TAIL.has(cl[i + len] ?? '')) len++;
-    return { len, command: { kind: 'order_ready', order_code: code } };
+  if (isCode(code)) {
+    let k = j + 1;
+    if (READY_LINK.has(cl[k] ?? '') && READY_WORDS.has(cl[k + 1] ?? '')) k++;
+    if (READY_WORDS.has(cl[k] ?? '')) {
+      let len = k + 1 - i;
+      while (READY_TAIL.has(cl[i + len] ?? '')) len++;
+      return { len, command: { kind: 'order_ready', order_code: code } };
+    }
   }
   const nxt = cl[i + 1];
-  if (READY_WORDS.has(cl[i] ?? '') && nxt !== undefined && /^\d{4}$/.test(nxt)) {
+  if (READY_WORDS.has(cl[i] ?? '') && isCode(nxt)) {
     return { len: 2, command: { kind: 'order_ready', order_code: nxt } };
+  }
+  return null;
+}
+
+/** "[order] 4821 pickup", "pickup [order] 4821", "4821 pick up". */
+function tryOrderPickup(cl: string[], i: number): Matched | null {
+  const pickupAt = (k: number): number => (PICKUP_WORDS.has(cl[k] ?? '') ? 1 : cl[k] === 'pick' && cl[k + 1] === 'up' ? 2 : 0);
+  const j = afterOrderPrefix(cl, i);
+  const code = cl[j];
+  if (isCode(code)) {
+    const p = pickupAt(j + 1);
+    if (p > 0) {
+      let len = j + 1 + p - i;
+      while (COMMAND_TAIL.has(cl[i + len] ?? '')) len++;
+      return { len, command: { kind: 'order_pickup', order_code: code } };
+    }
+  }
+  const p = pickupAt(i);
+  if (p > 0) {
+    const k = afterOrderPrefix(cl, i + p);
+    const c = cl[k];
+    if (isCode(c)) return { len: k + 1 - i, command: { kind: 'order_pickup', order_code: c } };
   }
   return null;
 }
@@ -202,7 +239,7 @@ export function segmentUtterance(text: string): Segment[] {
         i++;
         continue;
       }
-      const m = tryOrderReady(cl, i) ?? tryBill(cl, i) ?? tryBareClose(cl, i);
+      const m = tryOrderReady(cl, i) ?? tryOrderPickup(cl, i) ?? tryBill(cl, i) ?? tryBareClose(cl, i);
       if (m) {
         flush();
         if (m.command) out.push({ type: 'command', raw: words.slice(i, i + m.len).join(' '), command: m.command });

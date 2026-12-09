@@ -1,6 +1,7 @@
 // The voice pipeline (implementation_plan.md §2.1), runtime-agnostic: voice/index.ts passes in the
 // caller-scoped supabase client and env values, so everything here runs in Deno and Vitest.
-//   profile + STT + catalogue (parallel) -> segment -> match -> LLM -> validate -> echo / stock answers.
+//   profile + STT + catalogue (parallel) -> prenormalise -> segment -> match -> LLM -> validate -> echo / stock answers.
+// The raw transcript is what the response and voice_events carry; the pre-normalised text is what gets segmented.
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import type { Language } from '../contracts/types.ts';
@@ -13,14 +14,13 @@ import {
   type VoiceError,
   type VoiceResponse,
 } from '../contracts/voice.ts';
-import { matchSegment, resolveLineQuantity } from '../lang/match.ts';
-import { segmentUtterance } from '../lang/segment.ts';
 import { stockBand } from '../stock.ts';
 import { loadCatalogue, peekCatalogue, SHOP_PRODUCT_SELECT, toCatalogueItem, type ShopCatalogue, type ShopProductRow } from './catalogue-cache.ts';
 import { buildEcho, languageOf } from './echo-text.ts';
 import { callLlm, LlmError, type LlmResult } from './llm.ts';
 import { systemPrompt, userPrompt } from './prompt.ts';
-import { SttError, transcribe, type SttResult } from './stt.ts';
+import { buildSegments, catalogueDigest } from './segments.ts';
+import { buildKeyterms, SttError, transcribe, type SttResult } from './stt.ts';
 import { toolsFor } from './tools.ts';
 import type { SegmentInfo } from './types.ts';
 import { validateCalls } from './validate.ts';
@@ -71,7 +71,16 @@ export interface PipelineResult {
   response: VoiceResponse;
   event: VoiceEventRow;
   /** Diagnostics for logs: validation notes, LLM attempts. */
-  debug: { notes: string[]; attempts: LlmResult['attempts']; cold_catalogue: boolean };
+  debug: {
+    notes: string[];
+    attempts: LlmResult['attempts'];
+    cold_catalogue: boolean;
+    /** The text that was segmented, and which pre-normaliser steps changed it. */
+    normalised_transcript: string;
+    prenormalise: string[];
+    /** True when the catalogue digest was sent to the LLM (some segment was weak). */
+    rescue: boolean;
+  };
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -154,8 +163,9 @@ export async function runPipeline(args: {
   const t0 = args.startedAt ?? performance.now();
   if (!UUID.test(req.shop_id)) throw new VoiceHttpError('bad_request', 'shop_id must be a UUID', 400);
 
-  // Cold-cache policy: Sarvam keyterms need the catalogue's brands. STT does NOT wait for a cold
-  // catalogue (that would serialise the two slowest calls); on a cold isolate it runs without keyterms.
+  // Cold-cache policy: STT does NOT wait for a cold catalogue (that would serialise the two slowest
+  // calls). The command and hero keyterms need no catalogue, so they are sent on a cold isolate too;
+  // the shop's brands are appended when the catalogue is already warm.
   const warm = peekCatalogue(req.shop_id);
   const profileP = authorise(client, userId, req);
   const catP = timed(loadCatalogue(client, req.shop_id));
@@ -164,7 +174,7 @@ export async function runPipeline(args: {
         transcribe({
           audioBase64: req.audio_base64,
           apiKey: env.sarvamApiKey,
-          keyterms: warm?.brands.slice(0, 50),
+          keyterms: buildKeyterms(warm?.brands ?? []),
           fetchImpl: env.fetchImpl,
         }),
       )
@@ -189,29 +199,24 @@ export async function runPipeline(args: {
   if (stt) timings.stt_ms = stt.ms;
   const transcript = (req.text ?? stt?.value.transcript ?? '').trim();
 
-  // ---- lang core: segment -> top-5 candidates per item segment
+  // ---- lang core: prenormalise -> segment -> top-5 candidates per item segment
   const tMatch = performance.now();
-  const rawSegments = segmentUtterance(transcript);
-  const segments: SegmentInfo[] = rawSegments.map((s, index): SegmentInfo => {
-    if (s.type === 'command') return { type: 'command', index, raw: s.raw, command: s.command };
-    const candidates = matchSegment(s.chunk, shop.catalogue, shop.aliases, { limit: 5 }).flatMap((c) => {
-      const item = shop.byId.get(c.shop_product_id);
-      if (!item) return [];
-      const { qty, unit } = resolveLineQuantity(s.chunk, item);
-      return [{ ...c, qty, unit, price_paise: item.price_paise }];
-    });
-    return { type: 'item', index, raw: s.raw, quantity: s.chunk.quantity, size_hint: s.chunk.size_hint, candidates };
-  });
+  const built = buildSegments(transcript, shop);
+  const segments: SegmentInfo[] = built.segments;
+  const normalised = built.prenormalised.text;
   // Customers have no bills: bill commands are meaningless there, so drop them.
   const usable = req.mode === 'owner' ? segments : segments.filter((s) => s.type === 'item');
   timings.match_ms = ms(tMatch);
 
-  const chunkLanguages = rawSegments.flatMap((s) => (s.type === 'item' && s.chunk.language ? [s.chunk.language] : []));
   const language: Language =
-    languageOf(stt?.value.language) ?? req.language_hint ?? mostCommon(chunkLanguages) ?? 'en';
+    languageOf(stt?.value.language) ?? req.language_hint ?? mostCommon(built.chunkLanguages) ?? 'en';
 
   // ---- LLM (skipped when there is nothing for it to decide)
-  const needLlm = usable.some((s) => s.type === 'item');
+  // A segment whose number cannot be a quantity ("4821") is never shown to the LLM: validate.ts asks about it.
+  const forLlm = usable.filter((s) => s.type !== 'item' || !s.qty_suspect);
+  const needLlm = forLlm.some((s) => s.type === 'item');
+  // Rescue path: only when a segment is weak does the request carry the catalogue digest.
+  const digest = needLlm && forLlm.some((s) => s.type === 'item' && s.weak) ? catalogueDigest(shop.catalogue) : undefined;
   let llm: LlmResult | null = null;
   if (needLlm) {
     const tLlm = performance.now();
@@ -220,7 +225,7 @@ export async function runPipeline(args: {
         { apiKey: env.openrouterApiKey, models: env.llmModels, fetchImpl: env.fetchImpl },
         {
           system: systemPrompt(req.mode),
-          user: userPrompt({ mode: req.mode, transcript, context: req.context, segments: usable, languageHint: req.language_hint }),
+          user: userPrompt({ mode: req.mode, transcript: normalised, context: req.context, segments: forLlm, languageHint: req.language_hint, digest }),
           tools: toolsFor(req.mode),
         },
       );
@@ -232,7 +237,15 @@ export async function runPipeline(args: {
   }
 
   // ---- validate
-  const validated = validateCalls({ mode: req.mode, calls: llm?.calls ?? [], segments: usable, context: req.context });
+  const validated = validateCalls({
+    mode: req.mode,
+    calls: llm?.calls ?? [],
+    segments: usable,
+    context: req.context,
+    language,
+    fallbackOptions: built.fallbackOptions,
+    digest,
+  });
   const intents = validated.intents.map((p) => p.intent);
 
   // ---- customer query_stock
@@ -247,6 +260,7 @@ export async function runPipeline(args: {
   const model = llm?.model ?? null;
   const response: VoiceResponse = {
     transcript,
+    ...(normalised !== transcript ? { normalised_transcript: normalised } : {}),
     language: stt?.value.language ?? null,
     intents,
     echo_text: echo,
@@ -269,7 +283,14 @@ export async function runPipeline(args: {
       model,
       fast_path: !needLlm,
     },
-    debug: { notes: validated.notes, attempts: llm?.attempts ?? [], cold_catalogue: !warm },
+    debug: {
+      notes: validated.notes,
+      attempts: llm?.attempts ?? [],
+      cold_catalogue: !warm,
+      normalised_transcript: normalised,
+      prenormalise: built.prenormalised.changes,
+      rescue: digest !== undefined,
+    },
   };
 }
 

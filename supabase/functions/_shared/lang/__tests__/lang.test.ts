@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import type { Candidate, Segment } from '../../contracts/lang.ts';
-import type { CatalogueItem } from '../../contracts/types.ts';
+import type { Candidate, Command, Segment } from '../../contracts/lang.ts';
+import type { CatalogueItem, Unit } from '../../contracts/types.ts';
 import { FIXTURE_SHOP_ID, makeAliases, makeCatalogue } from '../__fixtures__/catalogue.ts';
 import { buildMatcher, matchSegment, phoneticKey, resolveLineQuantity } from '../match.ts';
 import { normalisePhrase, parseChunk } from '../normalise.ts';
 import { parseNumber, parseNumberToken } from '../numbers.ts';
+import { HINDI_KEYWORDS, prenormalise, TAMIL_KEYWORDS, transliterateDevanagariWord, transliterateTamilWord } from '../prenormalise.ts';
 import { segmentUtterance } from '../segment.ts';
 
 const catalogue = makeCatalogue();
@@ -302,5 +303,260 @@ describe('match', () => {
     for (let i = 0; i < 20; i++) m.match(parseChunk('Amul dud'));
     const per = (performance.now() - t0) / 20;
     expect(per).toBeLessThan(50);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Round 3: transcript pre-normaliser + "ASR torture" table (docs/round3-audit.md §4.7)
+// ---------------------------------------------------------------------------------------------
+
+const score = (phrase: string): number => matcher.match(parseChunk(phrase), { limit: 1 })[0]?.score ?? 0;
+const pre = (text: string): string => prenormalise(text, { score }).text;
+
+/** The whole language core, as the pipeline runs it: prenormalise -> segment -> match. */
+function core(text: string): { text: string; commands: Command[]; items: { chunk: ItemSeg['chunk']; cands: Candidate[] }[] } {
+  const normalised = pre(text);
+  const segs = segmentUtterance(normalised);
+  return {
+    text: normalised,
+    commands: segs.flatMap((s) => (s.type === 'command' ? [s.command] : [])),
+    items: items(segs).map((s) => ({ chunk: s.chunk, cands: matcher.match(s.chunk) })),
+  };
+}
+
+interface TortureItem {
+  /** Expected top candidate: an id, or a prefix ending in "*" (any pack of the family). */
+  top: string;
+  qty?: number;
+  unit?: Unit | null;
+  minScore?: number;
+}
+interface TortureRow {
+  input: string;
+  commands?: Command[];
+  items?: TortureItem[];
+}
+
+const SURF_SMALL: TortureItem = { top: 'sp-surf500', minScore: 0.85 };
+const SUGAR_2KG: TortureItem = { top: 'sp-sugar', qty: 2, unit: 'kg', minScore: 0.9 };
+const ONE_PARLE: TortureItem = { top: 'sp-parle*', qty: 1 };
+const READY_4821: Command[] = [{ kind: 'order_ready', order_code: '4821' }];
+const PICKUP_4821: Command[] = [{ kind: 'order_pickup', order_code: '4821' }];
+
+const TORTURE: TortureRow[] = [
+  { input: 'Bill to chhota Surf', commands: [{ kind: 'switch_bill', bill_no: 2 }], items: [SURF_SMALL] },
+  { input: 'Bill too, chhota surf', commands: [{ kind: 'switch_bill', bill_no: 2 }], items: [SURF_SMALL] },
+  { input: 'Bill for, oru Parle-G', commands: [{ kind: 'switch_bill', bill_no: 4 }], items: [ONE_PARLE] },
+  { input: 'Bill to close', commands: [{ kind: 'close_bill', bill_no: 2 }], items: [] },
+  { input: 'Bill won, rendu kilo sakkarai', commands: [{ kind: 'switch_bill', bill_no: 1 }], items: [SUGAR_2KG] },
+  { input: 'Achhota Surf', commands: [], items: [SURF_SMALL] },
+  { input: 'Oru Parleji', commands: [], items: [ONE_PARLE] },
+  { input: 'orupaarleji', commands: [], items: [ONE_PARLE] },
+  { input: 'दो किलो चीनी', commands: [], items: [SUGAR_2KG] },
+  { input: 'बिल 2, छोटा सर्फ', commands: [{ kind: 'switch_bill', bill_no: 2 }], items: [SURF_SMALL] },
+  { input: 'பில் ஒன்று, ரெண்டு கிலோ சக்கரை', commands: [{ kind: 'switch_bill', bill_no: 1 }], items: [SUGAR_2KG] },
+  { input: 'order 4 8 2 1 ready', commands: READY_4821, items: [] },
+  { input: 'Order four eight two one ready', commands: READY_4821, items: [] },
+  { input: 'order 48 21 ready', commands: READY_4821, items: [] },
+  { input: 'order 4821 is ready', commands: READY_4821, items: [] },
+  { input: '4821 pickup', commands: PICKUP_4821, items: [] },
+  { input: 'pickup 4821', commands: PICKUP_4821, items: [] },
+  { input: 'rendu kilo sarkkarai', commands: [], items: [SUGAR_2KG] },
+  {
+    input: 'Bill 1, 2 kilo sugar, 3 Maggi',
+    commands: [{ kind: 'switch_bill', bill_no: 1 }],
+    items: [{ top: 'sp-sugar', qty: 2, unit: 'kg', minScore: 0.9 }, { top: 'sp-maggi', qty: 3, unit: null, minScore: 0.9 }],
+  },
+];
+
+describe('ASR torture table (audit §4.7)', () => {
+  it.each(TORTURE)('$input', (row) => {
+    const out = core(row.input);
+    expect(out.commands).toEqual(row.commands ?? []);
+    expect(out.items).toHaveLength((row.items ?? []).length);
+    (row.items ?? []).forEach((want, i) => {
+      const got = out.items[i] as (typeof out.items)[number];
+      const best = got.cands[0];
+      if (want.top.endsWith('*')) expect(best?.shop_product_id.startsWith(want.top.slice(0, -1))).toBe(true);
+      else expect(best?.shop_product_id).toBe(want.top);
+      if (want.minScore !== undefined) expect(best?.score).toBeGreaterThanOrEqual(want.minScore);
+      if (want.qty !== undefined) expect(got.chunk.quantity.value).toBe(want.qty);
+      if (want.unit !== undefined) expect(got.chunk.quantity.unit).toBe(want.unit);
+    });
+  });
+
+  it('"urpalage": no usable candidate from the matcher (the LLM rescue path takes it from here)', () => {
+    const out = core('urpalage');
+    expect(out.commands).toEqual([]);
+    expect(out.items).toHaveLength(1);
+    expect(out.items[0]?.cands[0]?.score ?? 0).toBeLessThan(0.5);
+  });
+
+  it('"4821" alone: no command, no product, never a plausible quantity', () => {
+    const out = core('4821');
+    expect(out.commands).toEqual([]);
+    expect(out.items).toHaveLength(1);
+    expect(out.items[0]?.chunk.product_phrase).toBe('');
+    expect(out.items[0]?.cands).toEqual([]);
+    expect(out.items[0]?.chunk.quantity).toEqual({ value: 4821, unit: null, explicit: true });
+  });
+
+  it('the digit joiner leaves real quantities alone', () => {
+    expect(pre('Bill 1, 2 kilo sugar, 3 Maggi')).toBe('Bill 1, 2 kilo sugar, 3 Maggi');
+    expect(pre('2 Maggi 3 Surf ready')).toBe('2 Maggi 3 Surf ready');
+    expect(pre('1 2 3 4 Maggi')).toBe('1 2 3 4 Maggi'); // no order / ready / pickup / code word nearby
+    expect(pre('order 4 8 2 ready')).toBe('order 4 8 2 ready'); // three digits: not a code
+    expect(pre('order ready, Bill 1, 2 kilo sugar, 3 Maggi')).toBe('order ready, Bill 1, 2 kilo sugar, 3 Maggi');
+  });
+});
+
+describe('prenormalise', () => {
+  it('maps bill homophones only directly after bill / bil / pil / beel (+ optional number)', () => {
+    expect(pre('Bill to')).toBe('Bill 2');
+    expect(pre('bil too')).toBe('bil 2');
+    expect(pre('pil tu')).toBe('bill 2');
+    expect(pre('beel tow')).toBe('bill 2');
+    expect(pre('Bill won')).toBe('Bill 1');
+    expect(pre('bill van')).toBe('bill 1');
+    expect(pre('Bill for')).toBe('Bill 4');
+    expect(pre('bill fore')).toBe('bill 4');
+    expect(pre('Bill free')).toBe('Bill 3');
+    expect(pre('bill tree')).toBe('bill 3');
+    expect(pre('Bill number to')).toBe('Bill 2');
+    expect(pre('bill no for')).toBe('bill 4');
+    expect(pre('pil rendu')).toBe('bill rendu');
+    // Not after "bill": untouched.
+    expect(pre('Surf for Bill 1')).toBe('Surf for Bill 1');
+    expect(pre('too Maggi')).toBe('too Maggi');
+    expect(pre('billing to Ravi')).toBe('billing to Ravi');
+  });
+
+  it('joins spoken or numeric digit runs into a 4-digit code next to order / ready / pickup / code words', () => {
+    expect(pre('order 4 8 2 1 ready')).toBe('order 4821 ready');
+    expect(pre('order 48 21 ready')).toBe('order 4821 ready');
+    expect(pre('Order four eight two one ready')).toBe('Order 4821 ready');
+    expect(pre('order naalu ettu rendu onnu ready')).toBe('order 4821 ready'); // Tamil digit words
+    expect(pre('order chaar aath do ek tayar')).toBe('order 4821 tayar'); // Hindi digit words
+    expect(pre('4 8 2 1 pickup')).toBe('4821 pickup');
+    expect(pre('pickup 4, 8, 2, 1.')).toBe('pickup 4821.');
+    expect(pre('code zero four two one')).toBe('code 0421');
+    expect(pre('order number 4 8 2 1 ready')).toBe('order number 4821 ready');
+  });
+
+  it('splits a fused leading number word only when the remainder matches better', () => {
+    expect(pre('orupaarleji')).toBe('oru paarleji');
+    expect(pre('teenmaggie')).toBe('teen maggie');
+    expect(pre('dosakkarai')).toBe('do sakkarai');
+    // Without a scorer nothing is split; real words that merely start with a number word are kept.
+    expect(prenormalise('orupaarleji').text).toBe('orupaarleji');
+    expect(pre('doodh')).toBe('doodh');
+    expect(pre('teenage')).toBe('teenage');
+  });
+
+  it('strips one stray leading vowel before a size word or a better-matching alias', () => {
+    expect(prenormalise('achota Surf').text).toBe('chota Surf'); // size word: needs no scorer
+    expect(pre('esurf')).toBe('surf');
+    expect(pre('atta')).toBe('atta');
+    expect(pre('aavin paal')).toBe('aavin paal');
+    expect(pre('oil')).toBe('oil');
+  });
+
+  it('transliterates Devanagari (table-driven, final and medial schwa dropped)', () => {
+    expect(transliterateDevanagariWord('नमक')).toBe('namak');
+    expect(transliterateDevanagariWord('चीनी')).toBe('cheenee');
+    expect(transliterateDevanagariWord('सर्फ')).toBe('sarph');
+    expect(transliterateDevanagariWord('पारले')).toBe('paarle');
+    expect(transliterateDevanagariWord('अदरक')).toBe('adrak');
+    expect(transliterateDevanagariWord('नमकीन')).toBe('namkeen');
+    expect(transliterateDevanagariWord('आटा')).toBe('aata');
+    expect(transliterateDevanagariWord('मैगी')).toBe('maigee');
+    expect(transliterateDevanagariWord('करो')).toBe('karo');
+    expect(transliterateDevanagariWord('ज़ीरा')).toBe('zeera');
+    expect(transliterateDevanagariWord('४८२१')).toBe('4821');
+  });
+
+  it('transliterates Tamil with voicing after nasals and between vowels', () => {
+    expect(transliterateTamilWord('சக்கரை')).toBe('sakkarai');
+    expect(transliterateTamilWord('அரிசி')).toBe('arisi');
+    expect(transliterateTamilWord('பருப்பு')).toBe('paruppu');
+    expect(transliterateTamilWord('வெங்காயம்')).toBe('vengaayam');
+    expect(transliterateTamilWord('உப்பு')).toBe('uppu');
+    expect(transliterateTamilWord('பால்')).toBe('paal');
+    expect(transliterateTamilWord('சர்ஃப்')).toBe('sarf');
+  });
+
+  it('maps native-script keywords straight to canonical tokens', () => {
+    expect(pre('பில் ஒன்று, ரெண்டு கிலோ சக்கரை')).toBe('bill 1, 2 kg sakkarai');
+    expect(pre('அரை லிட்டர் பால், பத்து பாக்கெட் மேகி')).toBe('half litre paal, 10 packet megi');
+    expect(pre('ஆர்டர் 4821 ரெடி')).toBe('order 4821 ready');
+    expect(pre('பில் 2 க்ளோஸ்')).toBe('bill 2 close');
+    expect(pre('बिल दो, एक किलो चीनी और तीन मैगी')).toBe('bill do, 1 kg cheenee aur 3 maigee');
+    expect(pre('आधा लीटर दूध, दस पैकेट')).toBe('half litre doodh, 10 packet');
+    expect(pre('ऑर्डर 4821 तैयार')).toBe('order 4821 ready');
+    expect(pre('बिल 1 बंद करो')).toBe('bill 1 close karo');
+    expect(Object.keys(TAMIL_KEYWORDS).length).toBeGreaterThanOrEqual(30);
+    expect(Object.keys(HINDI_KEYWORDS).length).toBeGreaterThanOrEqual(30);
+  });
+
+  it('native-script utterances reach the same commands and items as romanised ones', () => {
+    const hi = core('बिल दो, एक किलो चीनी और तीन मैगी');
+    expect(hi.commands).toEqual([{ kind: 'switch_bill', bill_no: 2 }]);
+    expect(hi.items.map((i) => top(i.cands))).toEqual(['sp-sugar', 'sp-maggi']);
+    expect(hi.items.map((i) => i.chunk.quantity.value)).toEqual([1, 3]);
+    const ta = core('ஆர்டர் 4821 ரெடி, பில் 2, ஒரு கிலோ அரிசி');
+    expect(ta.commands).toEqual([{ kind: 'order_ready', order_code: '4821' }, { kind: 'switch_bill', bill_no: 2 }]);
+    expect(top(ta.items[0]?.cands ?? [])).toBe('sp-ponni');
+    expect(core('बिल 1 बंद करो').commands).toEqual([{ kind: 'close_bill', bill_no: 1 }]);
+  });
+
+  it('reports what it changed and keeps the raw transcript', () => {
+    const r = prenormalise('Bill to, order 4 8 2 1 ready', { score });
+    expect(r.raw).toBe('Bill to, order 4 8 2 1 ready');
+    expect(r.text).toBe('Bill 2, order 4821 ready');
+    expect(r.changes).toEqual(['bill_homophone', 'order_code']);
+    expect(r.native_script).toBe(false);
+    expect(prenormalise('दो किलो चीनी').native_script).toBe(true);
+    expect(prenormalise('rendu kilo sakkarai', { score }).changes).toEqual([]);
+  });
+});
+
+describe('round 3 normaliser and matcher changes', () => {
+  it('knows the extra size words', () => {
+    for (const w of ['achhota', 'chotta', 'chhotu', 'sinnadhu', 'chinnadhu']) expect(parseChunk(`${w} Surf`).size_hint).toBe('smallest');
+    for (const w of ['periyadhu', 'badaa']) expect(parseChunk(`${w} Surf`).size_hint).toBe('largest');
+    expect(parseChunk('Achhota Surf').product_phrase).toBe('surf');
+  });
+
+  it('treats to / too / for / la / ku / ka / ki / ko as fillers only at chunk edges', () => {
+    expect(parseChunk('to chhota Surf').product_phrase).toBe('surf');
+    expect(parseChunk('Surf ku').product_phrase).toBe('surf');
+    expect(parseChunk('for Maggi ko').product_phrase).toBe('maggi');
+    expect(parseChunk('too').normalised).toBe('');
+    expect(segmentUtterance('too')).toEqual([]); // a stray "too" never becomes a product phrase
+    // Inside a phrase the word is kept, so alias phrases still compare equal.
+    expect(parseChunk('tata ka namak').product_phrase).toBe('tata ka namak');
+    expect(normalisePhrase('kapde dhone ka powder')).toBe('kapde dhone ka powder');
+  });
+
+  it('phoneticKey keeps non-Latin text instead of silently dropping it', () => {
+    expect(phoneticKey('சக்கரை')).not.toBe('');
+    expect(phoneticKey('चीनी sugar')).toBe('चीनी sugar');
+    expect(phoneticKey('Parle-G')).toBe('parle g');
+  });
+
+  it('prefix bonus: "parleji" matches "parle", "fortuneoil" matches Fortune', () => {
+    const parle = matcher.match(parseChunk('parleji'));
+    expect(parle[0]?.shop_product_id.startsWith('sp-parle')).toBe(true);
+    expect(parle[0]?.score).toBeGreaterThanOrEqual(0.6);
+    expect(matcher.match(parseChunk('fortuneoil'))[0]?.shop_product_id.startsWith('sp-fortune')).toBe(true);
+    // Fewer than four characters of overlap earns nothing.
+    expect(matcher.match(parseChunk('sur')).every((c) => c.source !== 'fuzzy')).toBe(true);
+  });
+
+  it('whole-chunk compact fuzzy pass catches joined + misspelt brands', () => {
+    const c = matcher.match(parseChunk('serfexel'));
+    expect(c[0]?.label.startsWith('Surf Excel')).toBe(true);
+    expect(c[0]?.source).toBe('fuzzy');
+    expect(c[0]?.score).toBeLessThanOrEqual(0.88);
   });
 });

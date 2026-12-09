@@ -35,12 +35,20 @@ export interface Matcher {
 const AMBIGUOUS_SCORE = 0.7;
 const CAP_WINDOW = 0.05;
 const FUZZY_MAX = 0.88;
+/** Prefix bonus: "parleji" vs vocabulary "parle" (one is a prefix of the other, >= 4 chars overlap). */
+const PREFIX_SIM = 0.7;
+const PREFIX_MIN_OVERLAP = 4;
+/** Longest glued tail for the alias-prefix rule ("parle" + "ji"). */
+const PREFIX_MAX_TAIL = 3;
+/** Whole-chunk compact pass (only when the word-level pass finds nothing). */
+const COMPACT_MIN_SIM = 0.6;
 
 /** Light phonetic key: collapses spelling variation between Tamil/Hindi/English romanisations and ASR. */
 export function phoneticKey(text: string): string {
   return text
     .toLowerCase()
-    .split(/[^a-z0-9]+/)
+    // Letters, combining marks and digits of any script: non-Latin text is kept, not silently dropped.
+    .split(/[^\p{L}\p{M}\p{N}]+/u)
     .filter(Boolean)
     .map(phoneticWord)
     .join(' ');
@@ -63,7 +71,7 @@ function phoneticWord(w: string): string {
     .replace(/x/g, 'ks')
     .replace(/w/g, 'v')
     .replace(/z/g, 'j')
-    .replace(/ai|ei|ay/g, 'e')
+    .replace(/ai|ei|ay|ey/g, 'e')
     .replace(/ie|ee/g, 'i')
     .replace(/oo|ou/g, 'u')
     .replace(/aa/g, 'a')
@@ -82,7 +90,8 @@ function packText(item: CatalogueItem): string | null {
   return `${item.pack_size} ${u}`;
 }
 
-function labelOf(item: CatalogueItem): string {
+/** Display label with the pack size: "Surf Excel 500 g". */
+export function labelOf(item: CatalogueItem): string {
   const pack = packText(item);
   if (!pack) return item.name;
   // Name already ends with a pack size ("Surf Excel 500 g")?
@@ -183,6 +192,27 @@ export function buildMatcher(catalogue: CatalogueItem[], aliases: Alias[]): Matc
     { keys: ['w'], includeScore: true, threshold: 0.4, ignoreLocation: true, ignoreFieldNorm: true, minMatchCharLength: 2 },
   );
 
+  const vocabWords = [...vocab.keys()];
+  const compactFuse = new Fuse(
+    [...compact.keys()].map((k) => ({ k })),
+    { keys: ['k'], includeScore: true, threshold: 0.35, ignoreLocation: true, ignoreFieldNorm: true, minMatchCharLength: 3 },
+  );
+
+  /** "surfexel", "serfexcel": the whole chunk, spaces removed, against every compact alias key. */
+  function compactFuzzy(phrase: string, out: Map<number, Internal>): void {
+    const key = compactKey(phrase);
+    if (key.length < 5) return;
+    for (const r of compactFuse.search(key, { limit: 8 })) {
+      const k = r.item.k;
+      const lenRatio = Math.min(k.length, key.length) / Math.max(k.length, key.length);
+      const sim = (1 - (r.score ?? 1)) * lenRatio;
+      if (sim < COMPACT_MIN_SIM) continue;
+      for (const row of compact.get(k) ?? []) {
+        for (const e of byProduct.get(row.product_id) ?? []) put(out, { idx: e.idx, score: sim * FUZZY_MAX, source: 'fuzzy', locked: false });
+      }
+    }
+  }
+
   function fuzzy(phraseWords: string[], out: Map<number, Internal>): void {
     const tokens = phraseWords.map(phoneticWord).filter((t) => t.length >= 1);
     if (tokens.length === 0) return;
@@ -199,6 +229,10 @@ export function buildMatcher(catalogue: CatalogueItem[], aliases: Alias[]): Matc
           const lenRatio = Math.min(w.length, t.length) / Math.max(w.length, t.length);
           const sim = (1 - (r.score ?? 1)) * lenRatio;
           if (sim >= 0.62 && sim > (sims.get(w) ?? 0)) sims.set(w, sim);
+        }
+        for (const w of vocabWords) {
+          if (w === t || Math.min(w.length, t.length) < PREFIX_MIN_OVERLAP) continue;
+          if ((w.startsWith(t) || t.startsWith(w)) && (sims.get(w) ?? 0) < PREFIX_SIM) sims.set(w, PREFIX_SIM);
         }
       }
       for (const [w, sim] of sims) {
@@ -250,10 +284,17 @@ export function buildMatcher(catalogue: CatalogueItem[], aliases: Alias[]): Matc
 
   function prefixAlias(key: string, out: Map<number, Internal>): void {
     if (key.length < 3) return;
+    const ck = compactKey(key);
     for (const r of aliasRows) {
       let score = 0;
       if (r.phrase !== key && r.phrase.startsWith(key)) score = 0.55 + 0.3 * (key.length / r.phrase.length);
       else if (r.phrase.length >= 3 && key.startsWith(r.phrase + ' ')) score = 0.55 + 0.3 * (r.phrase.length / key.length);
+      else {
+        // ASR glues a short tail onto the alias: "parleji" = alias "parle" + "ji". Compared by sound, spaces ignored.
+        const rk = compactKey(r.phrase);
+        const tail = ck.length - rk.length;
+        if (rk.length >= PREFIX_MIN_OVERLAP && tail >= 1 && tail <= PREFIX_MAX_TAIL && ck.startsWith(rk)) score = 0.55 + 0.3 * (rk.length / ck.length);
+      }
       if (score === 0) continue;
       if (r.shop) score += 0.03;
       for (const e of byProduct.get(r.product_id) ?? []) put(out, { idx: e.idx, score, source: 'alias_prefix', alias: r.phrase, locked: false });
@@ -272,6 +313,7 @@ export function buildMatcher(catalogue: CatalogueItem[], aliases: Alias[]): Matc
     if (!hadExact) {
       prefixAlias(phrase, found);
       fuzzy(phrase.split(' '), found);
+      if (found.size === 0) compactFuzzy(phrase, found);
     }
     if (found.size === 0) return [];
 

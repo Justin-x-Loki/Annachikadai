@@ -40,7 +40,8 @@ export type Command =
   | { kind: 'switch_bill'; bill_no: BillNo }
   | { kind: 'close_bill'; bill_no: BillNo | null }
   | { kind: 'cancel_bill'; bill_no: BillNo | null }
-  | { kind: 'order_ready'; order_code: string };
+  | { kind: 'order_ready'; order_code: string }
+  | { kind: 'order_pickup'; order_code: string };
 
 /** An utterance split in spoken order. */
 export type Segment = { type: 'command'; raw: string; command: Command } | { type: 'item'; raw: string; chunk: ItemChunk };

@@ -11,14 +11,16 @@ Grammar of an utterance: "<target> <action> <details>". Examples: "Bill 1" (targ
 The utterance has already been split into numbered segments, in spoken order, and each item segment has a list of CANDIDATE products from this shop's catalogue.
 
 Rules
-1. Use ONLY shop_product_id values that appear in the candidate lists or in the bill/cart context. Never invent or alter an id.
+1. Use ONLY shop_product_id values that appear in the candidate lists or in the bill/cart context. Never invent or alter an id. The one exception: a segment marked WEAK may also use an id from the CATALOGUE DIGEST, when one is given (rule 10).
 2. For each item segment pick the best candidate. Set confidence 0..1: ~0.9+ when the spoken words clearly name it, below 0.75 when you are guessing between candidates (the app then shows a "?" and choice chips). The candidate "score" is a hint, not an instruction.
 3. qty and unit: copy the "qty"/"unit" shown on the chosen candidate. Change them only if the speaker clearly said something else.
 4. Sticky bill: after "Bill N" later items go to that bill. Segments marked COMMAND are already handled by the app. Do NOT repeat them with a tool call. Leave bill_no out when the active bill is meant; set bill_no only when the speaker named a bill for those items.
 5. One add_items call per run of items that belong to the same bill. Keep spoken order.
 6. If a segment has no usable candidate, or two candidates are equally likely and the speaker gave no size, still add the best guess with low confidence. Use ask_clarification only when there is no usable guess at all.
 7. Number words: onnu/oru/ek/one=1, rendu/randu/do/two=2, moonu/teen/three=3, naalu/char/chaar/four=4, anju/paanch/five=5, aaru/chhe=6, ezhu/saat=7, ettu/aath=8, onbadhu/nau=9, pathu/das=10. Fractions: aadha/arai/ara=0.5, kaal/paav=0.25, dedh=1.5. chhota/chinna=smallest pack, bada/periya=largest pack. Use these only to double-check the quantity already parsed.
-8. Always answer with tool calls only, one or more.`;
+8. Always answer with tool calls only, one or more.
+9. The transcript comes from speech recognition and may have words joined, split or misspelt ("urpalage" = "oru Parle-G", "Bill to" = "Bill 2", "orupaarleji" = "oru Parle-G"). Decode by sound, not by spelling.
+10. CATALOGUE DIGEST (only present when some segment is marked WEAK): one line per product, "id | name". For a WEAK segment, if its candidates do not fit what was said, pick the digest product that SOUNDS like the spoken words and add it with confidence 0.7 or lower; set "spoken" to that segment's words and use the quantity heard. Never use digest ids for any other segment.`;
 
 const OWNER_RULES = `
 Mode: OWNER at the billing counter. Allowed tools: switch_bill, add_items, remove_item, set_qty, close_bill, cancel_bill, mark_order_ready, ask_clarification.
@@ -77,6 +79,7 @@ function describeSegments(segments: readonly SegmentInfo[]): string[] {
     out.push(
       `[${s.index}] ITEM "${s.raw}" | heard qty ${q.value}${q.unit ? ' ' + q.unit : ''}${q.explicit ? '' : ' (default)'}${s.size_hint ? ` | size: ${s.size_hint}` : ''}`,
     );
+    if (s.weak) out.push('  WEAK: candidates are missing or poor. You may pick from the CATALOGUE DIGEST below (rule 10).');
     if (s.candidates.length === 0) out.push('  (no candidates)');
     for (const c of s.candidates) {
       out.push(
@@ -94,12 +97,16 @@ export function userPrompt(args: {
   context: VoiceContext;
   segments: readonly SegmentInfo[];
   languageHint?: string | null;
+  /** Catalogue digest (id -> name). Pass it only when some segment is weak; it costs ~2k tokens. */
+  digest?: ReadonlyMap<string, string>;
 }): string {
+  const digest = args.digest && args.segments.some((s) => s.type === 'item' && s.weak) ? args.digest : null;
   return [
     ...describeContext(args.mode, args.context),
     args.languageHint ? `Language hint: ${args.languageHint}` : '',
     'Segments (spoken order):',
     ...describeSegments(args.segments),
+    ...(digest ? ['CATALOGUE DIGEST (id | name), for WEAK segments only:', ...[...digest].map(([id, name]) => `${id} | ${name}`)] : []),
     `Utterance: ${args.transcript}`,
   ]
     .filter(Boolean)
