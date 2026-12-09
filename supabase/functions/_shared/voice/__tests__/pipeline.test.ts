@@ -1,11 +1,15 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { VoiceRequestSchema, VoiceResponseSchema, type VoiceRequest } from '../../contracts/voice.ts';
+import type { CatalogueItem } from '../../contracts/types.ts';
+import { makeCatalogue } from '../../lang/__fixtures__/catalogue.ts';
 import { clearCatalogueCache } from '../catalogue-cache.ts';
 import { clarifyText } from '../echo-text.ts';
+import { CONTEXT_WORDS, fastPathCalls, hasContextWord } from '../fastpath.ts';
 import { runPipeline, type PipelineResult } from '../pipeline.ts';
 import { COMMAND_KEYTERMS, HERO_KEYTERMS, MAX_KEYTERMS, STT_TIMEOUT_MS, buildKeyterms } from '../stt.ts';
 import { fakeClient, fetchMock, SHOP_ID, USER_ID, userMessage, type FetchMock } from './fake-backend.ts';
+import { segmentsFor } from './helpers.ts';
 
 beforeEach(() => clearCatalogueCache());
 
@@ -149,5 +153,151 @@ describe('speech-to-text: keyterms and timeout', () => {
     expect(warmTerms.slice(0, 10)).toEqual(buildKeyterms());
     expect(warmTerms).toEqual(expect.arrayContaining(['Tata', 'Aavin', 'Gold Winner']));
     expect(warmTerms.length).toBeLessThanOrEqual(MAX_KEYTERMS);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Deterministic fast path (audit §4.6)
+// ---------------------------------------------------------------------------------------------
+
+/** The fixture catalogue plus the product the demo phrase names. No alias is added: the product name itself must lock. */
+function demoCatalogue(): CatalogueItem[] {
+  const riceBran: CatalogueItem = {
+    shop_product_id: 'sp-ricebran',
+    product_id: 'p-ricebran',
+    name: 'Fortune Rice Bran Oil 1 L',
+    brand: 'Fortune',
+    category: 'Edible Oil',
+    pack_size: 1,
+    unit: 'l',
+    is_loose: false,
+    price_paise: 17800,
+    mrp_paise: 17800,
+    stock: 9,
+    reorder_level: 3,
+  };
+  return [...makeCatalogue(), riceBran];
+}
+
+describe('pipeline: deterministic fast path', () => {
+  const DEMO = 'Bill 1, rendu kilo sakkarai, Fortune rice bran oil one litre';
+
+  it(`makes zero LLM calls for "${DEMO}"`, async () => {
+    const mock = fetchMock();
+    const { response, event } = await run({ text: DEMO, language_hint: 'en' }, mock, fakeClient({ catalogue: demoCatalogue() }));
+    expect(mock.llmCalls()).toBe(0);
+    expect(response.fast_path).toBe(true);
+    expect(response.model).toBeNull();
+    expect(response.intents).toEqual([
+      { type: 'switch_bill', bill_no: 1 },
+      {
+        type: 'add_items',
+        items: [
+          { shop_product_id: 'sp-sugar', qty: 2, unit: 'kg', spoken: 'sakkarai', confidence: 0.95 },
+          { shop_product_id: 'sp-ricebran', qty: 1, unit: 'pcs', spoken: 'fortune rice bran oil', confidence: 0.95 },
+        ],
+      },
+    ]);
+    // Same echo as the LLM path builds: 2 kg x Rs 44 + Rs 178.
+    expect(response.echo_text).toBe('Bill 1, 2 items, ₹266');
+    expect(event.fast_path).toBe(true);
+    expect(event.model).toBeNull();
+    expect(event.confidence).toBe(0.95);
+  });
+
+  it('gives exactly the response the LLM path gives for the same utterance', async () => {
+    const backend = (): ReturnType<typeof fakeClient> => fakeClient({ catalogue: demoCatalogue() });
+    const fast = await run({ text: DEMO, language_hint: 'en' }, fetchMock(), backend());
+    clearCatalogueCache();
+    // Force the LLM path with a context word the LLM ignores, then compare everything but timings and flags.
+    const viaLlm = fetchMock({
+      llm: () => [
+        {
+          name: 'add_items',
+          args: {
+            items: [
+              { shop_product_id: 'sp-sugar', qty: 2, unit: 'kg', spoken: 'sakkarai', confidence: 0.95 },
+              { shop_product_id: 'sp-ricebran', qty: 1, unit: 'pcs', spoken: 'fortune rice bran oil', confidence: 0.95 },
+            ],
+          },
+        },
+      ],
+    });
+    const slow = await run({ text: `${DEMO} karo`, language_hint: 'en' }, viaLlm, backend());
+    expect(viaLlm.llmCalls()).toBe(1);
+    expect(slow.response.fast_path).toBe(false);
+    expect(slow.response.intents).toEqual(fast.response.intents);
+    expect(slow.response.echo_text).toBe(fast.response.echo_text);
+    expect(Object.keys(slow.response).sort()).toEqual(Object.keys(fast.response).sort());
+  });
+
+  it('makes exactly one LLM call for "Surf hatao"', async () => {
+    const context = { active_bill: 1, open_bills: [1], bill_lines: [{ bill_no: 1, lines: [{ shop_product_id: 'sp-surf500', name: 'Surf Excel 500 g', qty: 1 }] }] };
+    const mock = fetchMock({ llm: () => [{ name: 'remove_item', args: { target: 'sp-surf500' } }] });
+    const { response } = await run({ text: 'Surf hatao', context }, mock);
+    expect(mock.llmCalls()).toBe(1);
+    expect(response.fast_path).toBe(false);
+    expect(response.model).toBe('anthropic/claude-haiku-5.5');
+    expect(response.intents).toEqual([{ type: 'remove_item', target: 'sp-surf500' }]);
+  });
+
+  it('keeps the sticky bill across several bills without the LLM', async () => {
+    const mock = fetchMock();
+    const { response } = await run({ text: 'Bill 1, rendu kilo sakkarai, Bill 2, chhota Surf, teen Maggi, Bill 1 close' }, mock);
+    expect(mock.llmCalls()).toBe(0);
+    expect(response.intents.map((i) => i.type)).toEqual(['switch_bill', 'add_items', 'switch_bill', 'add_items', 'close_bill']);
+    const second = response.intents[3];
+    expect(second?.type === 'add_items' && second.items.map((i) => [i.shop_product_id, i.qty])).toEqual([['sp-surf500', 1], ['sp-maggi', 3]]);
+    expect(second?.type === 'add_items' && second.bill_no).toBeFalsy();
+  });
+
+  it('still asks the LLM when any item is not locked at 0.9', async () => {
+    for (const text of ['Surf', 'rendu kilo sakkarai, Surf', 'Fortune oil', 'urpalage', 'parleji']) {
+      clearCatalogueCache();
+      const mock = fetchMock({ llm: () => [] });
+      const { response } = await run({ text }, mock);
+      expect(mock.llmCalls(), text).toBe(1);
+      expect(response.fast_path, text).toBe(false);
+    }
+  });
+
+  it('still asks the LLM for every context-dependent word', async () => {
+    for (const word of ['hatao', 'remove', 'aakku', 'karo', 'last', 'illa', 'nahi', 'change']) {
+      expect(CONTEXT_WORDS.has(word)).toBe(true);
+      clearCatalogueCache();
+      const mock = fetchMock({ llm: () => [] });
+      await run({ text: `rendu kilo sakkarai ${word}` }, mock);
+      expect(mock.llmCalls(), word).toBe(1);
+    }
+    expect(hasContextWord('Sakkarai moonu kilo AAKKU.')).toBe(true);
+    expect(hasContextWord('lastic band')).toBe(false); // whole words only
+  });
+
+  it('never takes the fast path in customer mode (a question is not an order)', async () => {
+    const mock = fetchMock({ llm: () => [{ name: 'query_stock', args: { shop_product_ids: ['sp-sugar'] } }] });
+    const { response } = await run({ text: 'sakkarai irukka', mode: 'customer' }, mock, fakeClient({ role: 'customer' }));
+    expect(mock.llmCalls()).toBe(1);
+    expect(response.fast_path).toBe(false);
+    expect(fastPathCalls('customer', 'rendu kilo sakkarai', segmentsFor('rendu kilo sakkarai'))).toBeNull();
+  });
+
+  it('a number that cannot be a quantity is asked about, and the locked items still go through without the LLM', async () => {
+    const mock = fetchMock();
+    const { response } = await run({ text: 'rendu kilo sakkarai, 4821 Maggi' }, mock);
+    expect(mock.llmCalls()).toBe(0);
+    expect(response.intents.map((i) => i.type)).toEqual(['add_items', 'ask_clarification']);
+    expect(response.intents[0]?.type === 'add_items' && response.intents[0].items.map((i) => i.shop_product_id)).toEqual(['sp-sugar']);
+  });
+
+  it('records stt_ms, llm_ms and total_ms in the telemetry row on both paths', async () => {
+    const fast = await run({ text: 'rendu kilo sakkarai' }, fetchMock());
+    expect(fast.event.timings).toMatchObject({ stt_ms: 0, llm_ms: 0 });
+    expect(typeof fast.event.timings.total_ms).toBe('number');
+    expect(fast.event.latency_ms).toBe(fast.event.timings.total_ms);
+    expect(fast.response.timings).toEqual(fast.event.timings);
+    clearCatalogueCache();
+    const audio = await run({ audio_base64: 'AAAA' }, fetchMock({ transcript: 'Surf', llm: () => [] }));
+    for (const k of ['stt_ms', 'llm_ms', 'total_ms', 'match_ms', 'catalogue_ms'] as const) expect(typeof audio.event.timings[k]).toBe('number');
+    expect(audio.event.fast_path).toBe(false);
   });
 });

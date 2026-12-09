@@ -17,6 +17,7 @@ import {
 import { stockBand } from '../stock.ts';
 import { loadCatalogue, peekCatalogue, SHOP_PRODUCT_SELECT, toCatalogueItem, type ShopCatalogue, type ShopProductRow } from './catalogue-cache.ts';
 import { buildEcho, languageOf } from './echo-text.ts';
+import { fastPathCalls } from './fastpath.ts';
 import { callLlm, LlmError, type LlmResult } from './llm.ts';
 import { systemPrompt, userPrompt } from './prompt.ts';
 import { buildSegments, catalogueDigest } from './segments.ts';
@@ -195,8 +196,9 @@ export async function runPipeline(args: {
   const shop = cat.value;
   if (shop.catalogue.length === 0) throw new VoiceHttpError('bad_request', 'Unknown shop or empty catalogue', 400);
 
-  const timings: Timings = { total_ms: 0, catalogue_ms: cat.ms };
-  if (stt) timings.stt_ms = stt.ms;
+  // stt_ms / llm_ms / total_ms are always present (0 = that stage did not run), so voice_events.timings
+  // can be compared across the fast path and the LLM path without null handling.
+  const timings: Timings = { total_ms: 0, stt_ms: stt ? stt.ms : 0, llm_ms: 0, catalogue_ms: cat.ms };
   const transcript = (req.text ?? stt?.value.transcript ?? '').trim();
 
   // ---- lang core: prenormalise -> segment -> top-5 candidates per item segment
@@ -214,7 +216,9 @@ export async function runPipeline(args: {
   // ---- LLM (skipped when there is nothing for it to decide)
   // A segment whose number cannot be a quantity ("4821") is never shown to the LLM: validate.ts asks about it.
   const forLlm = usable.filter((s) => s.type !== 'item' || !s.qty_suspect);
-  const needLlm = forLlm.some((s) => s.type === 'item');
+  // Deterministic fast path: every item locked by the matcher and nothing context-dependent said.
+  const fastCalls = fastPathCalls(req.mode, normalised, forLlm);
+  const needLlm = fastCalls === null && forLlm.some((s) => s.type === 'item');
   // Rescue path: only when a segment is weak does the request carry the catalogue digest.
   const digest = needLlm && forLlm.some((s) => s.type === 'item' && s.weak) ? catalogueDigest(shop.catalogue) : undefined;
   let llm: LlmResult | null = null;
@@ -239,7 +243,7 @@ export async function runPipeline(args: {
   // ---- validate
   const validated = validateCalls({
     mode: req.mode,
-    calls: llm?.calls ?? [],
+    calls: llm?.calls ?? fastCalls ?? [],
     segments: usable,
     context: req.context,
     language,

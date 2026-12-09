@@ -59,5 +59,10 @@ export interface Candidate {
   source: MatchSource;
   /** The alias phrase that hit, for alias sources. */
   alias?: string;
+  /**
+   * True when the matcher settled on this item by itself: one exact alias, or a family narrowed by a
+   * spoken size / pack size. The deterministic fast path needs `locked` and score >= 0.9.
+   */
+  locked?: boolean;
   in_stock: boolean;
 }

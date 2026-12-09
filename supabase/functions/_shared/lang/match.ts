@@ -155,18 +155,28 @@ export function buildMatcher(catalogue: CatalogueItem[], aliases: Alias[]): Matc
   const compact = new Map<string, AliasRow[]>();
   const compactKey = (k: string): string => phoneticKey(k).replace(/ /g, '');
   const aliasWordsByProduct = new Map<string, string[]>();
-  for (const a of aliases) {
-    if (!byProduct.has(a.product_id)) continue;
-    const phrase = normalisePhrase(a.phrase);
-    if (!phrase) continue;
-    const row: AliasRow = { phrase, phonetic: phoneticKey(phrase), shop: a.shop_id !== null, product_id: a.product_id };
+  const seenAlias = new Set<string>();
+  const addAlias = (rawPhrase: string, productId: string, shop: boolean): boolean => {
+    const phrase = normalisePhrase(rawPhrase);
+    if (!phrase || seenAlias.has(`${productId}|${shop ? 1 : 0}|${phrase}`)) return false;
+    seenAlias.add(`${productId}|${shop ? 1 : 0}|${phrase}`);
+    const row: AliasRow = { phrase, phonetic: phoneticKey(phrase), shop, product_id: productId };
     aliasRows.push(row);
     literal.set(phrase, [...(literal.get(phrase) ?? []), row]);
     phonetic.set(row.phonetic, [...(phonetic.get(row.phonetic) ?? []), row]);
     const ck = compactKey(phrase);
     compact.set(ck, [...(compact.get(ck) ?? []), row]);
-    aliasWordsByProduct.set(a.product_id, [...(aliasWordsByProduct.get(a.product_id) ?? []), a.phrase]);
+    return true;
+  };
+  for (const a of aliases) {
+    if (!byProduct.has(a.product_id)) continue;
+    if (addAlias(a.phrase, a.product_id, a.shop_id !== null)) {
+      aliasWordsByProduct.set(a.product_id, [...(aliasWordsByProduct.get(a.product_id) ?? []), a.phrase]);
+    }
   }
+  // Every product's own name (pack size stripped) is an implicit global alias, so saying the full
+  // name ("Fortune rice bran oil one litre") is an exact hit even when nobody wrote that alias.
+  for (const e of entries) addAlias(stripPack(e.item.name), e.item.product_id, false);
 
   // Word-level vocabulary for fuse.js.
   const vocab = new Map<string, VocabEntry[]>();
@@ -412,6 +422,7 @@ export function buildMatcher(catalogue: CatalogueItem[], aliases: Alias[]): Matc
         in_stock: item.stock > 0,
       };
       if (c.alias !== undefined && c.source !== 'fuzzy') cand.alias = c.alias;
+      if (c.locked) cand.locked = true;
       return cand;
     });
   }
