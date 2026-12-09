@@ -9,8 +9,9 @@ import type { RpcReturns } from '@shared/contracts/rpc.ts';
 import type { PaymentMode } from '@shared/contracts/types.ts';
 import { formatINR } from '@shared/money.ts';
 import { buildUpiUri } from '@shared/upi.ts';
+import * as Clipboard from 'expo-clipboard';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Platform, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 
 import { unitLabel } from '@/lib/lineQty';
@@ -112,6 +113,20 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
   const share = useCallback(async () => {
     if (!result) return;
     const text = receiptText(shop.name, result);
+    if (Platform.OS !== 'web') {
+      // Native: the system share sheet (WhatsApp, SMS, …); copy to the clipboard if it fails.
+      try {
+        await Share.share({ title: `${shop.name} bill ${result.bill_no}`, message: text });
+      } catch {
+        try {
+          await Clipboard.setStringAsync(text);
+          showToast('Receipt copied');
+        } catch {
+          showToast('Could not share the receipt', 'error');
+        }
+      }
+      return;
+    }
     try {
       const nav = Platform.OS === 'web' && typeof navigator !== 'undefined' ? navigator : undefined;
       if (nav && typeof nav.share === 'function') {

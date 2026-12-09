@@ -1,11 +1,12 @@
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { CustomerOrder } from '@shared/contracts/types.ts';
 
 import { markOrderReady } from '@/lib/db';
 import { useShopOrders } from '@/lib/realtime';
+import { beep } from '@/owner/beep';
 import { pickupOrderToBill } from '@/owner/pickup';
 import { useSession } from '@/session';
 import {
@@ -27,30 +28,6 @@ import {
   space,
   type IconName,
 } from '@/ui';
-
-/** Short double beep. Web Audio only; silently does nothing elsewhere or when blocked. */
-function beep() {
-  if (Platform.OS !== 'web') return;
-  try {
-    const Ctx =
-      window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctx) return;
-    const ctx = new Ctx();
-    [0, 0.22].forEach((at) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.frequency.value = 880;
-      gain.gain.setValueAtTime(0.2, ctx.currentTime + at);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + at + 0.18);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(ctx.currentTime + at);
-      osc.stop(ctx.currentTime + at + 0.2);
-    });
-    setTimeout(() => void ctx.close(), 800);
-  } catch {
-    // autoplay policy or no audio device: ignore
-  }
-}
 
 function ageText(iso: string, now: number): string {
   const mins = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60000));

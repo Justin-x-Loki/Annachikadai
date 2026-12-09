@@ -1,6 +1,6 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type { CustomerOrder, CustomerOrderItem, OrderStatus } from '@shared/contracts/types.ts';
 
@@ -20,6 +20,7 @@ import {
   radius,
   SectionTitle,
   shadow,
+  showToast,
   space,
 } from '@/ui';
 import { createTts } from '@/voice/tts';
@@ -93,6 +94,8 @@ export default function OrderScreen() {
       } catch {
         /* notifications unsupported in this context */
       }
+      // Native has no web Notification: an in-app banner plus the spoken line.
+      if (Platform.OS !== 'web') showToast(`Order ${code} is ready for pickup`);
       tts.speak(`Your order ${code} is ready`, 'en');
     }
   }, [status, code, tts]);

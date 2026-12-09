@@ -2,7 +2,8 @@
 // postgres_changes. Realtime SUBSCRIBED fires before the server attaches the postgres_changes
 // listener (docs/spikes.md (d)), so the channel counts as live only after the `system` message
 // { extension: 'postgres_changes', status: 'ok' }, and we refetch then to close the gap. We also
-// refetch whenever the channel re-subscribes (that message arrives again) and on web focus.
+// refetch whenever the channel re-subscribes (that message arrives again), on web focus and when
+// the native app returns to the foreground.
 import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -10,6 +11,7 @@ import type { CustomerOrder, CustomerOrderItem, OrderStatus, StockBand, Uuid } f
 import { stockBand } from '@shared/stock.ts';
 
 import type { Database } from './database.types.ts';
+import { onAppForeground } from './foreground';
 import { supabase } from './supabase.ts';
 
 type OrderRow = Database['public']['Tables']['customer_orders']['Row'];
@@ -150,8 +152,10 @@ function useLive(opts: LiveOptions): () => Promise<void> {
     const hasDocument = typeof document !== 'undefined' && typeof document.addEventListener === 'function';
     if (hasWindow) window.addEventListener('focus', onVisible);
     if (hasDocument) document.addEventListener('visibilitychange', onVisible);
+    const offForeground = onAppForeground(run); // native only; a no-op on web
     return () => {
       cancelled = true;
+      offForeground();
       if (hasWindow) window.removeEventListener('focus', onVisible);
       if (hasDocument) document.removeEventListener('visibilitychange', onVisible);
       void supabase.removeChannel(channel);
