@@ -7,11 +7,13 @@ import type { Language, OpenBill, BillNo, CatalogueItem } from '@shared/contract
 import type { VoiceResponse } from '@shared/contracts/voice.ts';
 
 import { getCatalogue, markOrderReady, upsertAlias } from '@/lib/db';
+import { useShopStock } from '@/lib/realtime';
 import { invokeVoice, invokeVoiceAudio, ttsLanguage } from '@/lib/voice';
 import { BILL_NOS, billTotalPaise, openBillNos, type CatalogueIndex } from '@/owner/applyIntents';
 import { useBillStore } from '@/owner/billStore';
 import { CloseBillSheet } from '@/owner/CloseBillSheet';
 import { echoFor } from '@/owner/echo';
+import { stockTag } from '@/owner/stock';
 import { summariseIntents } from '@/owner/transcript';
 import { useSession } from '@/session';
 import {
@@ -48,6 +50,8 @@ export default function Counter() {
   const store = useBillStore;
 
   const [catalogue, setCatalogue] = useState<CatalogueItem[]>([]);
+  /** Live counts for the small "N left" tag on bill lines. */
+  const { levels } = useShopStock(shopId);
   const [busy, setBusy] = useState(false);
   /** `summary` is the cleaned line built from the intents; `raw` is what speech-to-text wrote. */
   const [transcript, setTranscript] = useState<{ summary: string | null; raw: string } | null>(null);
@@ -313,6 +317,7 @@ export default function Counter() {
                     ratePaise={l.rate_paise}
                     amountPaise={l.amount_paise}
                     uncertain={l.uncertain}
+                    stockTag={stockTag(levels[l.shop_product_id] ?? index.get(l.shop_product_id))}
                   />
                   {l.uncertain && l.choices && l.choices.length > 0 ? (
                     <ChoiceChips

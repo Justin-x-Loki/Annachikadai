@@ -27,6 +27,20 @@ export interface OrderChannelResult {
   loading: boolean;
 }
 
+export interface StockLevels {
+  stock: number;
+  reorder_level: number;
+}
+
+export interface ShopStockResult {
+  /** Exact counts keyed by shop_product_id. Owner screens only (customers see bands). */
+  levels: Record<Uuid, StockLevels>;
+  loading: boolean;
+  refetch(): Promise<void>;
+  /** Apply a known change at once (the adjust_stock result), without waiting for Realtime. */
+  setLevel(shopProductId: Uuid, stock: number): void;
+}
+
 export interface StockChannelResult {
   /** Keyed by shop_product_id. */
   bands: Record<Uuid, StockBand>;
@@ -297,3 +311,70 @@ export function useStockChannel(shopId: Uuid | null): StockChannelResult {
     loading: shopId !== null && !(current && state.loaded),
   };
 }
+
+/** Owner Stock tab and counter: live exact stock per item of the owner's shop. */
+export function useShopStock(shopId: Uuid | null): ShopStockResult {
+  const seq = useRef(0);
+  const [state, setState] = useState<{ shopId: Uuid | null; levels: Record<Uuid, StockLevels>; loaded: boolean }>({
+    shopId: null,
+    levels: {},
+    loaded: false,
+  });
+
+  const load = useCallback(async () => {
+    if (!shopId) return;
+    const mine = ++seq.current;
+    const levels: Record<Uuid, StockLevels> = {};
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await supabase
+        .from('shop_products')
+        .select('id, stock, reorder_level')
+        .eq('shop_id', shopId)
+        .order('id')
+        .range(from, from + 999);
+      if (error) throw error;
+      for (const r of data) levels[r.id] = { stock: Number(r.stock), reorder_level: Number(r.reorder_level) };
+      if (data.length < 1000) break;
+    }
+    if (mine === seq.current) setState({ shopId, levels, loaded: true });
+  }, [shopId]);
+
+  const onChange = useCallback((change: Change) => {
+    if (change.eventType === 'DELETE') {
+      const id = (change.old as { id?: string }).id;
+      if (id) {
+        setState((s) => {
+          const levels = { ...s.levels };
+          delete levels[id];
+          return { ...s, levels };
+        });
+      }
+      return;
+    }
+    const row = change.new as { id: string; stock: number; reorder_level: number };
+    setState((s) => ({
+      ...s,
+      levels: { ...s.levels, [row.id]: { stock: Number(row.stock), reorder_level: Number(row.reorder_level) } },
+    }));
+  }, []);
+
+  const refetch = useLive({ key: shopId, table: 'shop_products', filter: `shop_id=eq.${shopId}`, load, onChange });
+
+  const setLevel = useCallback((shopProductId: Uuid, stock: number) => {
+    setState((s) => {
+      const old = s.levels[shopProductId];
+      if (!old) return s;
+      return { ...s, levels: { ...s.levels, [shopProductId]: { ...old, stock } } };
+    });
+  }, []);
+
+  const current = state.shopId === shopId;
+  return {
+    levels: current ? state.levels : EMPTY_LEVELS,
+    loading: shopId !== null && !(current && state.loaded),
+    refetch,
+    setLevel,
+  };
+}
+
+const EMPTY_LEVELS: Record<Uuid, StockLevels> = {};

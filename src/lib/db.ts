@@ -1,8 +1,9 @@
 // Typed reads and RPC wrappers. RLS decides what each caller sees (0003_rls.sql).
-import type { RpcArgs, RpcName, RpcReturns } from '@shared/contracts/rpc.ts';
+import type { RpcArgs } from '@shared/contracts/rpc.ts';
 import type { CatalogueItem, Language, Profile, Role, Shop, Unit, Uuid } from '@shared/contracts/types.ts';
 
 import type { Database } from './database.types.ts';
+import type { ClientRpcArgs, ClientRpcName, ClientRpcReturns } from './rpcTypes.ts';
 import { supabase } from './supabase.ts';
 
 type ProductRow = Database['public']['Tables']['products']['Row'];
@@ -121,14 +122,14 @@ export async function getMyProfile(): Promise<Profile | null> {
  * Generic RPC call. The RPCs arrive in Wave 2 and database.types.ts has no Functions yet,
  * so the client call is cast here, once.
  */
-export async function callRpc<N extends RpcName>(name: N, args: RpcArgs<N>): Promise<RpcReturns<N>> {
+export async function callRpc<N extends ClientRpcName>(name: N, args: ClientRpcArgs<N>): Promise<ClientRpcReturns<N>> {
   const rpc = supabase.rpc as unknown as (
     fn: string,
     a: unknown,
   ) => PromiseLike<{ data: unknown; error: PgErrorLike | null }>;
   const { data, error } = await rpc.call(supabase, name, args);
   if (error) throw toDbError(error);
-  return data as RpcReturns<N>;
+  return data as ClientRpcReturns<N>;
 }
 
 export const closeBill = (args: RpcArgs<'close_bill'>) => callRpc('close_bill', args);
@@ -138,3 +139,5 @@ export const markOrderReady = (args: RpcArgs<'mark_order_ready'>) => callRpc('ma
 export const pickupOrder = (args: RpcArgs<'pickup_order'>) => callRpc('pickup_order', args);
 export const upsertAlias = (args: RpcArgs<'upsert_alias'>) => callRpc('upsert_alias', args);
 export const getSubstitutes = (args: RpcArgs<'get_substitutes'>) => callRpc('get_substitutes', args);
+/** Owner: receive (delta > 0) or correct (delta < 0) stock of one item. Returns the new stock. */
+export const adjustStock = (args: ClientRpcArgs<'adjust_stock'>) => callRpc('adjust_stock', args);

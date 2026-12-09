@@ -167,6 +167,16 @@ const ICONS = {
   sparkle: (
     <Path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z" />
   ),
+  box: (
+    <>
+      <Path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5z" />
+      <Polyline points="3.5 7.5 12 12 20.5 7.5" />
+      <Line x1={12} y1={12} x2={12} y2={21} />
+    </>
+  ),
+  minus: <Line x1={5} y1={12} x2={19} y2={12} />,
+  play: <Path d="M7 4.5v15l12-7.5z" />,
+  stop: <Rect x={6} y={6} width={12} height={12} rx={2} />,
   arrowLeft: (
     <>
       <Line x1={19} y1={12} x2={5} y2={12} />

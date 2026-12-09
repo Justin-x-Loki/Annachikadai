@@ -79,6 +79,7 @@ file into the SQL editor in order). Every file is idempotent. Round 3 adds:
 | File | What it does |
 |---|---|
 | `20261209090000_0009_line_units.sql` | `close_bill` and `place_order` store `pcs` on lines of pack goods (was the pack's `g`/`ml`, which printed "1 g" on receipts); corrects existing lines. |
+| `20261209100000_0010_stock.sql` | `adjust_stock(p_shop_product_id, p_delta, p_reason)`: owner-only RPC that receives (delta > 0) or corrects (delta < 0) stock and writes the `stock_movements` ledger; adds nullable telemetry columns to `voice_events`. |
 
 After migrating, reload the demo data with `npm run seed -- --reset-demo` (needs
 `SUPABASE_SERVICE_ROLE_KEY` in `.env.local`). It restores stock and the seed prices: pack goods at
