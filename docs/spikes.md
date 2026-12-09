@@ -1,6 +1,6 @@
 # Wave 0 spike notes (30 Nov 2026)
 
-Project `veggwicexklpikmnqfmi`, region **ap-south-1** (Mumbai). Scripts: `scripts/spike-voice.ts`, `scripts/llm-bench.ts`, `scripts/spike-realtime.ts`.
+Project `veggwicexklpikmnqfmi`, region **ap-south-1** (Mumbai). Scripts: `scripts/spike-realtime.ts` (the voice and LLM spike scripts were deleted in round 3: the `spike` request modes they used no longer exist in `voice`; see git history).
 
 ## Platform facts checked against current docs
 

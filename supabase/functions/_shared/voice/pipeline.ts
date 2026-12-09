@@ -68,6 +68,12 @@ export interface VoiceEventRow {
   timings: Timings;
   model: string | null;
   fast_path: boolean;
+  /** Columns added by migration 0010 (all nullable). Deploy this function only after 0010. */
+  raw_transcript: string;
+  normalised_transcript: string | null;
+  stt_ms: number | null;
+  llm_ms: number | null;
+  total_ms: number;
 }
 
 export interface PipelineResult {
@@ -327,6 +333,11 @@ export async function runPipeline(args: {
       timings,
       model,
       fast_path: !needLlm,
+      raw_transcript: transcript,
+      normalised_transcript: normalised !== transcript ? normalised : null,
+      stt_ms: timings.stt_ms ?? null,
+      llm_ms: timings.llm_ms ?? null,
+      total_ms: timings.total_ms,
     },
     debug: {
       notes: validated.notes,

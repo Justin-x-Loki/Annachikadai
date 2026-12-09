@@ -54,7 +54,7 @@ describe('seed data', () => {
       expect(a.phrase.length).toBeGreaterThan(0);
       expect(a.phrase).toBe(a.phrase.toLowerCase().trim());
       expect(a.phrase).not.toMatch(/\s{2,}/);
-      expect(a.phrase).not.toMatch(/[^\p{L}\p{N} ]/u);
+      expect(a.phrase).not.toMatch(/[^\p{L}\p{M}\p{N} ]/u);
       const key = `${a.phrase}|${a.sku}`;
       expect(seen.has(key), key).toBe(false);
       seen.add(key);

@@ -303,6 +303,7 @@ describe('pipeline: deterministic fast path', () => {
     expect(fast.event.timings).toMatchObject({ stt_ms: 0, llm_ms: 0 });
     expect(typeof fast.event.timings.total_ms).toBe('number');
     expect(fast.event.latency_ms).toBe(fast.event.timings.total_ms);
+    expect(fast.event).toMatchObject({ stt_ms: 0, llm_ms: 0, total_ms: fast.event.timings.total_ms, raw_transcript: fast.response.transcript });
     expect(fast.response.timings).toEqual(fast.event.timings);
     clearCatalogueCache();
     const audio = await run({ audio_base64: 'AAAA' }, fetchMock({ transcript: 'Surf', llm: () => [] }));

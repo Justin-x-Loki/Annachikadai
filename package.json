@@ -13,9 +13,7 @@
     "test": "vitest run --project unit",
     "test:int": "vitest run --project integration",
     "e2e": "playwright test",
-    "seed": "tsx scripts/seed.ts",
-    "latency": "tsx scripts/latency.ts",
-    "llm:bench": "tsx scripts/llm-bench.ts"
+    "seed": "tsx scripts/seed.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.119.2",

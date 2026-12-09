@@ -77,7 +77,7 @@ const GROUPS: [string, Group][] = [
   ['sundrop-heart-1l', { en: ['sundrop', 'sundrop oil', 'sundrop heart'], hi: ['sundrop tel'], ta: ['sundrop ennai'] }],
   ['saffola-gold-1l', { en: ['saffola', 'saffola oil', 'saffola gold'], hi: ['saffola tel'], ta: ['saffola ennai'] }],
   ['fortune-kachi-ghani-1l', { en: ['mustard oil', 'kachi ghani'], hi: ['sarson ka tel', 'sarson tel'], ta: ['kadugu ennai'] }],
-  ['fortune-rice-bran-1l', { en: ['rice bran oil'], hi: ['rice bran tel'], ta: ['rice bran ennai'] }],
+  ['fortune-rice-bran-1l', { en: ['rice bran oil', 'fortune rice bran oil'], hi: ['rice bran tel'], ta: ['rice bran ennai'] }],
   ['dhara-groundnut-1l', { en: ['groundnut oil', 'peanut oil', 'dhara oil'], ta: ['kadalai ennai', 'verkadalai ennai'], hi: ['moongphali tel'] }],
   ['idhayam-gingelly-500ml', { ta: ['nalla ennai', 'idhayam nalla ennai', 'ellu ennai'], hi: ['til ka tel', 'til tel'], en: ['gingelly oil', 'sesame oil', 'idhayam oil', 'idhayam'] }],
   ['idhayam-gingelly-1l', { ta: ['periya nalla ennai'], en: ['gingelly oil 1 litre', 'idhayam 1 litre'] }],
@@ -220,6 +220,17 @@ const GROUPS: [string, Group][] = [
   ['bisleri-1l', { en: ['water bottle', 'bisleri', 'drinking water', 'mineral water'], hi: ['pani bottle', 'paani bottle', 'bisleri bottle'], ta: ['thanni bottle', 'thanneer bottle'] }],
   ['coca-cola-750ml', { en: ['coke', 'coca cola', 'cola'], hi: ['coke bottle', 'cold drink'], ta: ['coke bottle', 'cool drinks'] }],
   ['maaza-600ml', { en: ['maaza', 'mango drink'], hi: ['maaza bottle'], ta: ['maaza bottle'] }],
+
+  // --- native script (Tamil / Devanagari), for transcripts Sarvam returns in script ---
+  // The matcher romanises these exactly like a transcript (romaniseNativeScript), so spell them the
+  // way Sarvam writes the word. Checked against shop 1's catalogue: each is an exact, locked hit,
+  // except the bare Surf words, which tie 500 g and 1 kg on purpose (like the romanised 'surf').
+  ['parle-g-130g', { ta: ['பார்லே ஜி', 'பார்லேஜி'], hi: ['पारले जी', 'पारले-जी'] }],
+  ['surf-excel-500g', { ta: ['சர்ஃப்', 'சர்ப்', 'சர்ஃப் எக்செல்', 'சின்ன சர்ஃப்'], hi: ['सर्फ', 'सर्फ एक्सेल', 'छोटा सर्फ'] }],
+  ['surf-excel-1kg', { ta: ['சர்ஃப்', 'சர்ப்', 'சர்ஃப் எக்செல்'], hi: ['सर्फ', 'सर्फ एक्सेल'] }],
+  ['fortune-sunflower-1l', { ta: ['ஃபார்ச்சூன்', 'ஃபார்ச்சூன் ஆயில்', 'ஃபார்ச்சூன் எண்ணெய்'], hi: ['फॉर्च्यून', 'फॉर्च्यून तेल'] }],
+  ['maggi-masala-70g', { ta: ['மேகி', 'மேக்கி'], hi: ['मैगी'] }],
+  ['sugar-loose', { ta: ['சக்கரை', 'சர்க்கரை', 'சீனி'], hi: ['चीनी', 'शक्कर'] }],
 ];
 
 function build(): SeedAlias[] {

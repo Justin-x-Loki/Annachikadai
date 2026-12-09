@@ -8,11 +8,16 @@ export function hash32(input: string): number {
   return h >>> 0;
 }
 
-/** Normalise a spoken phrase the way the aliases table requires. */
+/**
+ * Normalise a spoken phrase the way the aliases table requires. Combining marks (\p{M}) are kept:
+ * Tamil and Devanagari vowel signs and viramas are category M, and dropping them would split
+ * "பார்லே ஜி" into loose consonants.
+ */
 export function normalisePhrase(s: string): string {
   return s
+    .normalize('NFC')
     .toLowerCase()
     .replace(/['’]/g, '')
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
     .trim();
 }
