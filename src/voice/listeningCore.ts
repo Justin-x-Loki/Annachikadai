@@ -165,14 +165,19 @@ export function createListeningCore(opts: ListeningOptions, deps: ListeningDeps)
     }
   };
 
-  async function openMic(): Promise<boolean> {
-    const my = gen;
+  /** The mic start in progress, if any. Starts are serialised: one FrameSource holds one stream, so a
+   *  second start() while the first is pending (double tap on "asleep", stop + start during the
+   *  permission prompt) would overwrite the first stream and leave it running (mic never released). */
+  let opening: Promise<boolean> | null = null;
+
+  async function openMicNow(my: number): Promise<boolean> {
+    if (my !== gen) return false;
     micOpen = true;
     try {
       await deps.source.start(onFrame);
     } catch (e) {
+      if (my !== gen) return false; // a newer run owns micOpen now
       micOpen = false;
-      if (my !== gen) return false;
       const code = (e as { code?: RecorderError } | null)?.code;
       opts.onError?.(code ?? 'failed', e);
       return false;
@@ -182,6 +187,18 @@ export function createListeningCore(opts: ListeningOptions, deps: ListeningDeps)
       return false;
     }
     return true;
+  }
+
+  function openMic(): Promise<boolean> {
+    const my = gen;
+    const prev = opening;
+    const p = prev ? prev.then(() => openMicNow(my), () => openMicNow(my)) : openMicNow(my);
+    opening = p;
+    const done = (): void => {
+      if (opening === p) opening = null;
+    };
+    p.then(done, done);
+    return p;
   }
 
   function closeMic(): void {
@@ -220,6 +237,7 @@ export function createListeningCore(opts: ListeningOptions, deps: ListeningDeps)
 
   const openWindow = async (): Promise<void> => {
     if (state !== 'armed' && state !== 'asleep') return;
+    if (micOpen || opening) return; // already opening (double tap / wake word fired twice)
     if (await openMic()) toListening();
   };
 

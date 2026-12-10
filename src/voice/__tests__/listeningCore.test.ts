@@ -282,3 +282,75 @@ describe('wake word mode', () => {
     expect(session.state).toBe('off');
   });
 });
+
+// Review round 4: one FrameSource holds one stream, so two overlapping start() calls leaked the
+// first microphone stream (never released) and fed the VAD duplicated frames.
+class SlowSource implements FrameSource {
+  pending: (() => void)[] = [];
+  live = 0;
+  maxLive = 0;
+  starts = 0;
+  stops = 0;
+  start() {
+    this.starts++;
+    return new Promise<void>((resolve) => {
+      this.pending.push(() => {
+        this.live++;
+        this.maxLive = Math.max(this.maxLive, this.live);
+        resolve();
+      });
+    });
+  }
+  stop() {
+    this.stops++;
+    this.live = Math.max(0, this.live - 1);
+  }
+  grant() {
+    this.pending.shift()?.();
+  }
+}
+
+describe('mic starts never overlap (review round 4)', () => {
+  const make = (src: SlowSource, sleepAfterMs = 1000) =>
+    createListeningCore({ onUtterance: () => {}, sleepAfterMs }, { source: src, encode: () => new Blob([]) });
+
+  it('a double tap on "asleep" opens the microphone once', async () => {
+    const src = new SlowSource();
+    const s = make(src);
+    const first = s.start();
+    src.grant();
+    await first;
+    vi.advanceTimersByTime(1100);
+    expect(s.state).toBe('asleep');
+    const a = s.wakeNow();
+    const b = s.wakeNow();
+    const c = s.start();
+    src.grant();
+    src.grant();
+    await Promise.all([a, b, c]);
+    expect(src.starts).toBe(2); // the first run + one wake
+    expect(src.live).toBe(1);
+    expect(s.state).toBe('listening');
+    s.stop();
+    expect(src.live).toBe(0);
+  });
+
+  it('stop then start while the permission prompt is open: the old stream is released before the new one opens', async () => {
+    const src = new SlowSource();
+    const s = make(src, 60_000);
+    const first = s.start();
+    s.stop();
+    const second = s.start();
+    expect(src.starts).toBe(1); // the second start waits for the first to settle
+    src.grant(); // first resolves: stale, released
+    await flush();
+    expect(src.starts).toBe(2);
+    src.grant();
+    await Promise.all([first, second]);
+    expect(src.maxLive).toBe(1);
+    expect(src.live).toBe(1);
+    expect(s.state).toBe('listening');
+    s.stop();
+    expect(src.live).toBe(0);
+  });
+});
