@@ -10,7 +10,7 @@ export const BARCODE_SCAN_INTERVAL_MS = 200;
 
 export class BarcodeDebouncer {
   private candidate: { code: string; at: number } | null = null;
-  private accepted: { code: string; seen: number } | null = null;
+  private accepted: { code: string; seen: number; sticky?: boolean } | null = null;
 
   constructor(private readonly ttlMs: number = BARCODE_TTL_MS) {}
 
@@ -34,10 +34,19 @@ export class BarcodeDebouncer {
     return null;
   }
 
-  /** The accepted code while it is fresh (seen within ttlMs), else null. */
+  /**
+   * Scan-fix: a code the owner typed, or read from a captured still. Accepted at once and "sticky":
+   * it stays current until another code is accepted or the sheet resets, not just for ttlMs.
+   */
+  force(code: string, now: number): void {
+    this.accepted = { code, seen: now, sticky: true };
+    this.candidate = null;
+  }
+
+  /** The accepted code while it is fresh (seen within ttlMs, or forced), else null. */
   current(now: number): string | null {
     if (!this.accepted) return null;
-    return now - this.accepted.seen <= this.ttlMs ? this.accepted.code : null;
+    return this.accepted.sticky || now - this.accepted.seen <= this.ttlMs ? this.accepted.code : null;
   }
 
   reset(): void {

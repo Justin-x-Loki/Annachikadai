@@ -41,6 +41,7 @@ export function OwnerScanSheet() {
   const qtyPrompt = useOwnerVoice((s) => s.qtyPrompt);
   const clarifications = useOwnerVoice((s) => s.clarifications);
   const learn = useOwnerVoice((s) => s.learnBarcode);
+  const confirming = useOwnerVoice((s) => s.proposal !== null || s.priceConfirm !== null);
   const items = useOwnerCatalogue((s) => s.items);
   const camera = useRef<CameraSheetHandle>(null);
   const [barcode, setBarcode] = useState<string | null>(null);
@@ -93,6 +94,7 @@ export function OwnerScanSheet() {
       onAudio={sendOwnerAudio}
       hint={reading ? t('scan.reading') : undefined}
       onBarcode={setBarcode}
+      hideTools={confirming}
     >
       {chip}
       {reading ? (

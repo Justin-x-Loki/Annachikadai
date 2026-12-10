@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { cameraErrorProblem, cameraProblem, fitWithin } from '../cameraTypes.ts';
+import { normalizeGtin } from '@shared/barcode.ts';
+
+import { cameraErrorProblem, cameraProblem, fitWithin, focusConstraints, supportsTorch, torchConstraints, typedGtin, videoConstraints } from '../cameraTypes.ts';
 
 describe('camera helpers', () => {
   it('needs HTTPS or localhost, then getUserMedia', () => {
@@ -17,5 +19,29 @@ describe('camera helpers', () => {
   it('fits frames within 1024 px', () => {
     expect(fitWithin(1920, 1080)).toEqual({ w: 1024, h: 576 });
     expect(fitWithin(640, 480)).toEqual({ w: 640, h: 480 });
+  });
+});
+
+describe('scan-fix: camera constraints and typed barcodes', () => {
+  it('asks for 1080p with a 720p minimum, and retries without the minimum', () => {
+    expect(videoConstraints(true)).toMatchObject({ width: { ideal: 1920, min: 1280 }, height: { ideal: 1080, min: 720 }, facingMode: { ideal: 'environment' } });
+    expect(videoConstraints(false).width).toEqual({ ideal: 1920 });
+  });
+  it('continuous focus and the torch only when the track offers them', () => {
+    expect(focusConstraints({ focusMode: ['manual', 'continuous'] })).toEqual({ advanced: [{ focusMode: 'continuous' }] });
+    expect(focusConstraints({ focusMode: ['manual'] })).toBeNull();
+    expect(focusConstraints(null)).toBeNull();
+    expect(supportsTorch({ torch: true })).toBe(true);
+    expect(supportsTorch({})).toBe(false);
+    expect(torchConstraints(true)).toEqual({ advanced: [{ torch: true }] });
+  });
+  it('typedGtin validates the check digit and canonicalises (spaces / dashes allowed)', () => {
+    const n = (d: string) => normalizeGtin(d);
+    expect(typedGtin('2001234567893', n)).toBe('2001234567893');
+    expect(typedGtin(' 2001 2345-67893 ', n)).toBe('2001234567893');
+    expect(typedGtin('2001234567894', n)).toBeNull();
+    expect(typedGtin('12345', n)).toBeNull();
+    expect(typedGtin('abc', n)).toBeNull();
+    expect(typedGtin('036000291452', n)).toBe('0036000291452'); // UPC-A -> 13 digits
   });
 });

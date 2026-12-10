@@ -55,3 +55,19 @@ describe('BarcodeDebouncer', () => {
     expect(d.current(5000)).toBeNull();
   });
 });
+
+describe('scan-fix: force (typed code / captured still)', () => {
+  it('is accepted at once and stays current past the TTL until another code is accepted', () => {
+    const d = new BarcodeDebouncer(1000);
+    d.force('2001234567893', 0);
+    expect(d.current(0)).toBe('2001234567893');
+    expect(d.current(60_000)).toBe('2001234567893');
+    d.push('8900000000012', 61_000);
+    expect(d.current(61_000)).toBe('2001234567893');
+    expect(d.push('8900000000012', 61_200)).toBe('8900000000012');
+    expect(d.current(70_000)).toBeNull(); // the live code has the normal TTL
+    d.force('2001234567893', 0);
+    d.reset();
+    expect(d.current(0)).toBeNull();
+  });
+});

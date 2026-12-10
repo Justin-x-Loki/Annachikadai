@@ -1,21 +1,37 @@
 // Full-screen live camera for "Scan item" (round 4, web): rear camera through getUserMedia
 // (HTTPS or localhost only), the talk control on top so the owner can point and speak, and a
 // getFrame() seam for the voice track (see cameraTypes.ts). No server call here.
-import { useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { Modal, StyleSheet, Text, View } from 'react-native';
+// Scan-fix (laptop webcams with poor autofocus): the highest practical resolution, continuous focus
+// and the torch where the camera offers them; full-resolution decoding at an adaptive rate; a guide
+// box; "Type barcode" (check-digit validated) and "Capture photo" (one full-resolution still, heavy decode).
+import { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { Modal, StyleSheet, Text, TextInput, View } from 'react-native';
+
+import { normalizeGtin } from '@shared/barcode.ts';
 
 import { useT, type MsgKey } from '@/lib/i18n';
 import { colors, fonts, fontSize, Icon, PressableScale, radius, space, useTalkTexts } from '@/ui';
-import { BARCODE_SCAN_INTERVAL_MS, BarcodeDebouncer } from '@/voice/barcodeDebounce';
-import { createBarcodeDetector } from '@/voice/barcodeDetector';
+import { BarcodeDebouncer } from '@/voice/barcodeDebounce';
+import {
+  createBarcodeDetector,
+  type BarcodeDetectorHandle,
+  type StillSource,
+} from '@/voice/barcodeDetector';
+import { nextScanDelay } from '@/voice/barcodeFrames';
 import { TalkButton } from '@/voice/TalkButton';
 
 import {
   cameraErrorProblem,
   cameraProblem,
   fitWithin,
+  focusConstraints,
+  supportsTorch,
+  torchConstraints,
+  typedGtin,
+  videoConstraints,
   type CameraProblem,
   type CameraSheetProps,
+  type ExtraCapabilities,
 } from './cameraTypes';
 import { useOwnerVoice } from './ownerVoice';
 
@@ -46,7 +62,17 @@ function initialProblem(): CameraProblem | null {
   });
 }
 
-function Live({ onClose, onAudio, busy, children, hint, onTalkStart, onBarcode, ref }: CameraSheetProps) {
+function Live({
+  onClose,
+  onAudio,
+  busy,
+  children,
+  hint,
+  onTalkStart,
+  onBarcode,
+  hideTools,
+  ref,
+}: CameraSheetProps) {
   const t = useT();
   const talkTexts = useTalkTexts();
   const voiceBusy = useOwnerVoice((s) => s.busy);
@@ -59,26 +85,53 @@ function Live({ onClose, onAudio, busy, children, hint, onTalkStart, onBarcode, 
     onBarcodeRef.current = onBarcode;
   }, [onBarcode]);
   const scanning = typeof onBarcode === 'function';
+  const trackRef = useRef<MediaStreamTrack | null>(null);
+  const detectorRef = useRef<BarcodeDetectorHandle | null>(null);
+  const shownRef = useRef<string | null>(null);
+  const [torch, setTorch] = useState<'none' | 'off' | 'on'>('none');
+  const [typing, setTyping] = useState(false);
+  const [typed, setTyped] = useState('');
+  const [capturing, setCapturing] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+
+  const emit = useCallback((code: string | null) => {
+    if (code === shownRef.current) return;
+    shownRef.current = code;
+    onBarcodeRef.current?.(code);
+  }, []);
 
   useEffect(() => {
     if (problem) return;
     let stream: MediaStream | null = null;
     let cancelled = false;
-    navigator.mediaDevices
-      .getUserMedia({
-        audio: false,
-        video: {
-          facingMode: { ideal: 'environment' },
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-        },
-      })
+    const open = async (): Promise<MediaStream> => {
+      try {
+        return await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: videoConstraints(true),
+        });
+      } catch (e) {
+        // A 640x480 webcam cannot meet the 1280x720 minimum: take what it has.
+        if ((e as { name?: string } | null)?.name !== 'OverconstrainedError') throw e;
+        return navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: videoConstraints(false),
+        });
+      }
+    };
+    open()
       .then(async (s) => {
         if (cancelled) {
           s.getTracks().forEach((tr) => tr.stop());
           return;
         }
         stream = s;
+        const track = s.getVideoTracks()[0] ?? null;
+        trackRef.current = track;
+        const caps = (track?.getCapabilities?.() ?? null) as ExtraCapabilities | null;
+        const focus = focusConstraints(caps);
+        if (track && focus) await track.applyConstraints(focus).catch(() => undefined);
+        if (supportsTorch(caps)) setTorch('off');
         const v = videoRef.current;
         if (v) {
           v.srcObject = s;
@@ -91,26 +144,23 @@ function Live({ onClose, onAudio, busy, children, hint, onTalkStart, onBarcode, 
       });
     return () => {
       cancelled = true;
+      trackRef.current = null;
       stream?.getTracks().forEach((tr) => tr.stop());
     };
   }, [problem]);
 
-  // Barcodes while the preview is live: one detection at a time, about 5 a second, each result
-  // validated; a code counts after two reads in a row and is dropped once out of view for 8 s.
+  // Barcodes while the preview is live: one detection at a time, each result validated; a code
+  // counts after two reads in a row and is dropped once out of view for 8 s. The rate adapts to how
+  // long a detection takes (a slow laptop scans less often instead of freezing the preview).
   useEffect(() => {
     if (!live || !scanning) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    let shown: string | null = null;
     const deb = debouncer.current;
     deb.reset();
-    const emit = (code: string | null) => {
-      if (code === shown) return;
-      shown = code;
-      onBarcodeRef.current?.(code);
-    };
     void createBarcodeDetector().then((det) => {
       if (stopped || !det) return;
+      detectorRef.current = det;
       const tick = async () => {
         if (stopped) return;
         const t0 = Date.now();
@@ -123,17 +173,87 @@ function Live({ onClose, onAudio, busy, children, hint, onTalkStart, onBarcode, 
         const now = Date.now();
         const accepted = deb.push(code, now);
         emit(accepted ?? deb.current(now));
-        timer = setTimeout(() => void tick(), Math.max(0, BARCODE_SCAN_INTERVAL_MS - (Date.now() - t0)));
+        timer = setTimeout(() => void tick(), nextScanDelay(Date.now() - t0));
       };
       void tick();
     });
     return () => {
       stopped = true;
       if (timer) clearTimeout(timer);
+      detectorRef.current = null;
       deb.reset();
-      if (shown) onBarcodeRef.current?.(null);
+      if (shownRef.current) emit(null);
     };
-  }, [live, scanning]);
+  }, [live, scanning, emit]);
+
+  /** A code typed or read from a still: accepted at once, and it stays until another one. */
+  const acceptNow = (code: string) => {
+    setNote(null);
+    debouncer.current.force(code, Date.now());
+    emit(code);
+  };
+
+  const submitTyped = () => {
+    const code = typedGtin(typed, (d) => normalizeGtin(d));
+    if (!code) {
+      setNote(t('scan.barcodeInvalid'));
+      return;
+    }
+    setNote(null);
+    setTyped('');
+    setTyping(false);
+    acceptNow(code);
+  };
+
+  /** One full-resolution still (ImageCapture.takePhoto where the browser has it, else the current
+   *  video frame at native size), decoded with the heavy pass. */
+  const capture = async () => {
+    const det = detectorRef.current ?? (await createBarcodeDetector());
+    const v = videoRef.current;
+    if (!det || !v || capturing) return;
+    setCapturing(true);
+    setNote(null);
+    let bitmap: ImageBitmap | null = null;
+    try {
+      const IC = (
+        window as unknown as {
+          ImageCapture?: new (t: MediaStreamTrack) => { takePhoto(): Promise<Blob> };
+        }
+      ).ImageCapture;
+      const track = trackRef.current;
+      if (IC && track) {
+        const blob = await new IC(track).takePhoto().catch(() => null);
+        if (blob) bitmap = await createImageBitmap(blob).catch(() => null);
+      }
+      let still: StillSource;
+      if (bitmap) still = bitmap;
+      else {
+        const c = document.createElement('canvas');
+        c.width = v.videoWidth;
+        c.height = v.videoHeight;
+        c.getContext('2d')?.drawImage(v, 0, 0);
+        still = c;
+      }
+      const found = await det.detectStill(still).catch(() => null);
+      if (found) acceptNow(found.gtin);
+      else setNote(t('scan.captureNone'));
+    } finally {
+      bitmap?.close();
+      setCapturing(false);
+    }
+  };
+
+  const toggleTorch = async () => {
+    const track = trackRef.current;
+    if (!track || torch === 'none') return;
+    const next = torch !== 'on';
+    try {
+      await track.applyConstraints(torchConstraints(next));
+      setTorch(next ? 'on' : 'off');
+    } catch {
+      setTorch('none');
+    }
+  };
 
   useImperativeHandle(
     ref,
@@ -188,6 +308,77 @@ function Live({ onClose, onAudio, busy, children, hint, onTalkStart, onBarcode, 
           <Icon name="x" size={28} color="#FFFFFF" strokeWidth={2.75} />
         </PressableScale>
       </View>
+      {/* Barcode tools live under the title, not in the bottom panel, so a confirm card never pushes
+          the talk button off a phone screen. */}
+      {scanning && live && !hideTools ? (
+        <View style={styles.toolBar}>
+          {scanning && live ? (
+            <View style={styles.tools}>
+              <PressableScale
+                accessibilityRole="button"
+                onPress={() => setTyping((x) => !x)}
+                style={styles.tool}
+                testID="scan-type"
+              >
+                <Text style={styles.toolText}>{t('scan.typeBarcode')}</Text>
+              </PressableScale>
+              <PressableScale
+                accessibilityRole="button"
+                accessibilityState={{ busy: capturing }}
+                onPress={() => void capture()}
+                style={[styles.tool, capturing && styles.toolBusy]}
+                testID="scan-capture"
+              >
+                <Icon name="camera" size={18} color="#FFFFFF" />
+                <Text style={styles.toolText}>{t('scan.capture')}</Text>
+              </PressableScale>
+              {torch !== 'none' ? (
+                <PressableScale
+                  accessibilityRole="switch"
+                  aria-checked={torch === 'on'}
+                  onPress={() => void toggleTorch()}
+                  style={[styles.tool, torch === 'on' && styles.toolOn]}
+                  testID="scan-torch"
+                >
+                  <Text style={styles.toolText}>
+                    {t(torch === 'on' ? 'scan.torchOff' : 'scan.torchOn')}
+                  </Text>
+                </PressableScale>
+              ) : null}
+            </View>
+          ) : null}
+          {typing ? (
+            <View style={styles.typeRow}>
+              <TextInput
+                value={typed}
+                onChangeText={(x) => setTyped(x.replace(/[^\d\s-]/g, ''))}
+                onSubmitEditing={submitTyped}
+                placeholder={t('scan.typeBarcodeLabel')}
+                accessibilityLabel={t('scan.typeBarcodeLabel')}
+                keyboardType="number-pad"
+                inputMode="numeric"
+                maxLength={18}
+                autoFocus
+                style={styles.typeInput}
+                testID="scan-type-input"
+              />
+              <PressableScale
+                accessibilityRole="button"
+                onPress={submitTyped}
+                style={styles.typeUse}
+                testID="scan-type-use"
+              >
+                <Text style={styles.typeUseText}>{t('scan.typeBarcodeUse')}</Text>
+              </PressableScale>
+            </View>
+          ) : null}
+          {note ? (
+            <Text style={styles.note} testID="scan-note">
+              {note}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
 
       <View style={styles.middle} pointerEvents="box-none">
         {problem ? (
@@ -197,6 +388,11 @@ function Live({ onClose, onAudio, busy, children, hint, onTalkStart, onBarcode, 
           </View>
         ) : !live ? (
           <Text style={styles.starting}>{t('scan.starting')}</Text>
+        ) : scanning ? (
+          <View style={styles.guideWrap} pointerEvents="none">
+            <View style={styles.guide} testID="scan-guide" />
+            <Text style={styles.guideText}>{t('scan.guide')}</Text>
+          </View>
         ) : (
           <View style={styles.frame} pointerEvents="none" />
         )}
@@ -245,7 +441,19 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: 'rgba(255,255,255,0.18)',
   },
-  middle: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.lg },
+  middle: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: space.lg,
+    overflow: 'hidden',
+  },
+  toolBar: {
+    gap: space.sm,
+    paddingHorizontal: space.md,
+    paddingBottom: space.sm,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+  },
   frame: {
     width: '72%',
     maxWidth: 420,
@@ -255,6 +463,87 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.85)',
   },
   starting: { fontFamily: fonts.body, fontSize: fontSize.base, color: '#FFFFFF' },
+  guideWrap: { width: '100%', alignItems: 'center', gap: space.sm },
+  // The decoder reads the middle half of the frame first (barcodeFrames.centreBand / centreCrop).
+  guide: {
+    width: '78%',
+    maxWidth: 560,
+    aspectRatio: 2.2,
+    borderRadius: radius.lg,
+    borderWidth: 3,
+    borderColor: 'rgba(255,255,255,0.9)',
+    backgroundColor: 'rgba(255,255,255,0.04)',
+  },
+  guideText: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    textAlign: 'center',
+    paddingHorizontal: space.sm,
+    paddingVertical: 4,
+    borderRadius: radius.md,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+  },
+  tools: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: space.sm },
+  tool: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 44,
+    paddingHorizontal: space.md,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.6)',
+    backgroundColor: 'rgba(255,255,255,0.12)',
+  },
+  toolBusy: { opacity: 0.6 },
+  toolOn: { backgroundColor: 'rgba(255,214,10,0.45)' },
+  toolText: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  typeRow: {
+    flexDirection: 'row',
+    gap: space.sm,
+    alignSelf: 'center',
+    width: '100%',
+    maxWidth: 520,
+  },
+  typeInput: {
+    flex: 1,
+    minHeight: 48,
+    paddingHorizontal: space.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    color: colors.text,
+    fontFamily: fonts.body,
+    fontSize: fontSize.base,
+    letterSpacing: 1,
+  },
+  typeUse: {
+    minHeight: 48,
+    paddingHorizontal: space.lg,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.ok,
+  },
+  typeUseText: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  note: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '700',
+    color: '#FFE08A',
+    textAlign: 'center',
+  },
   problem: {
     alignItems: 'center',
     gap: space.md,
