@@ -2,10 +2,13 @@
 // price, count and status, low stock first; filter tabs All / Low / Out; search.
 //   − / +      one pack (or ½ kg / ½ l of a loose good) through adjust_stock (0010)
 //   ₹ box      the selling price, saved on Enter or when the box loses focus, through set_price (0012)
-//   tap a name a panel for bigger amounts (1 / 5 / 10 / 25 or typed): "Add stock" / "Remove"
+//   tap a name a panel for bigger amounts (1 / 5 / 10 / 25 or typed): "Add stock" / "Remove",
+//              and the expiry date (set_expiry, 0016)
+// Round 4: "Add item" (create_product, 0017), "Scan item" (CameraSheet), expiry chips and the
+// "Expiring · N" filter, and an "above MRP" warning under the rate when set_price says so (0018).
 // Desktop (≥ DESKTOP_MIN_WIDTH): the list as a table, with "Restock needed" and today's stock log on
 // the right; the search box is in the owner top bar. Phone: one card per item.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -21,9 +24,22 @@ import {
 import type { CatalogueItem } from '@shared/contracts/types.ts';
 import { formatINR } from '@shared/money.ts';
 
-import { getCatalogue, getStockLog, setPrice, type StockLogEntry } from '@/lib/db';
+import {
+  getCatalogue,
+  getStockLog,
+  setExpiry,
+  setPrice,
+  type StockCatalogueItem,
+  type StockLogEntry,
+} from '@/lib/db';
+import { type MsgKey, t as tr, useT } from '@/lib/i18n';
 import { useShopStock } from '@/lib/realtime';
+import type { CreatedProduct } from '@/lib/rpcTypes';
+import { AddItemSheet } from '@/owner/AddItemSheet';
+import { CameraSheet, type CameraSheetHandle } from '@/owner/CameraSheet';
 import { useOwnerCatalogue } from '@/owner/catalogueStore';
+import { expiryStatus, isExpiring, istToday } from '@/owner/expiry';
+import { DateField } from '@/owner/ProductFields';
 import { withTimeout } from '@/owner/rpcTimeout';
 import {
   formatStock,
@@ -56,22 +72,22 @@ import {
 } from '@/ui';
 
 const QUICK = [1, 5, 10, 25] as const;
-/** A save that gets no answer gives up (supabase-js has no timeout), so no box stays locked. */
-const SAVE_TIMEOUT_MESSAGE = 'No reply from the server. Check the network and try again.';
-type Filter = 'all' | 'low' | 'out';
+type Filter = 'all' | 'low' | 'out' | 'expiring';
 
 /** Table columns (desktop), shared by the header and the rows. */
 const COL_W = { rate: 165, stock: 226, status: 124 } as const;
 
-const STATUS: Record<StockLevel, { label: string; fg: string; bg: string }> = {
-  ok: { label: 'In stock', fg: colors.onMint, bg: colors.mint },
-  low: { label: 'Low stock', fg: colors.onSecondary, bg: colors.crimson },
-  out: { label: 'Out', fg: '#93000A', bg: colors.dangerSoft },
+const STATUS: Record<StockLevel, { label: MsgKey; fg: string; bg: string }> = {
+  ok: { label: 'stock.inStock', fg: colors.onMint, bg: colors.mint },
+  low: { label: 'stock.low', fg: colors.onSecondary, bg: colors.crimson },
+  out: { label: 'stock.out', fg: '#93000A', bg: colors.dangerSoft },
 };
 
 function errorMessage(e: unknown): string {
-  return e instanceof Error && e.message ? e.message : 'Something went wrong';
+  return e instanceof Error && e.message ? e.message : tr('common.error');
 }
+/** A save that gets no answer gives up (supabase-js has no timeout), so no box stays locked. */
+const saveTimeout = () => tr('common.noReply');
 
 /** − / + step: one pack, or half a kilo / litre of a loose good. */
 const stepFor = (item: Pick<CatalogueItem, 'is_loose'>) => (item.is_loose ? 0.5 : 1);
@@ -80,19 +96,26 @@ const rupees = (paise: number) => String(Math.round(paise) / 100);
 export default function Stock() {
   const shopId = useSession((s) => s.shop?.id ?? null);
   const shopName = useSession((s) => s.shop?.name ?? 'Shop');
+  const t = useT();
   const { width } = useWindowDimensions();
   const desktop = width >= DESKTOP_MIN_WIDTH;
   /** Wide enough for the table and a right-hand column side by side. */
   const roomy = width >= 1360;
-  const { levels, loading: levelsLoading, setLevel } = useShopStock(shopId);
+  const { levels, loading: levelsLoading, setLevel, setExpiresOn } = useShopStock(shopId);
 
-  const [catalogue, setCatalogue] = useState<CatalogueItem[] | null>(null);
+  const [catalogue, setCatalogue] = useState<StockCatalogueItem[] | null>(null);
   const query = useStockView((s) => s.query);
   const [filter, setFilter] = useState<Filter>('all');
   const [openId, setOpenId] = useState<string | null>(null);
   const [qtyText, setQtyText] = useState('1');
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [log, setLog] = useState<StockLogEntry[] | null>(null);
+  /** Items whose last saved price is above their MRP (set_price `above_mrp`, 0018): the MRP. */
+  const [aboveMrp, setAboveMrp] = useState<Record<string, number>>({});
+  const [adding, setAdding] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const camera = useRef<CameraSheetHandle>(null);
+  const today = istToday();
 
   useEffect(() => {
     if (!shopId) return;
@@ -101,7 +124,9 @@ export default function Stock() {
       .then((rows) => {
         if (!cancelled) setCatalogue(rows);
       })
-      .catch((e: unknown) => showToast(`Could not load items: ${errorMessage(e)}`, 'error'));
+      .catch((e: unknown) =>
+        showToast(tr('common.loadItemsFailed', { error: errorMessage(e) }), 'error'),
+      );
     return () => {
       cancelled = true;
     };
@@ -121,23 +146,31 @@ export default function Stock() {
   const counts = useMemo(() => {
     let low = 0;
     let out = 0;
+    let expiring = 0;
     for (const it of items) {
       const l = stockLevel(it.stock, it.reorder_level);
       if (l === 'low') low++;
       else if (l === 'out') out++;
+      if (isExpiring(it, today)) expiring++;
     }
-    return { total: items.length, low, out };
-  }, [items]);
+    return { total: items.length, low, out, expiring };
+  }, [items, today]);
   useEffect(() => {
-    useStockView.getState().setSummary(catalogue ? counts : null);
+    useStockView
+      .getState()
+      .setSummary(catalogue ? { total: counts.total, low: counts.low, out: counts.out } : null);
   }, [catalogue, counts]);
 
   const shown = useMemo(() => {
     const found = sortStock(searchStock(items, query));
-    return filter === 'all'
-      ? found
-      : found.filter((it) => stockLevel(it.stock, it.reorder_level) === filter);
-  }, [items, query, filter]);
+    if (filter === 'all') return found;
+    if (filter === 'expiring') {
+      return found
+        .filter((it) => isExpiring(it, today))
+        .sort((a, b) => (a.expires_on ?? '').localeCompare(b.expires_on ?? ''));
+    }
+    return found.filter((it) => stockLevel(it.stock, it.reorder_level) === filter);
+  }, [items, query, filter, today]);
   const restock = useMemo(
     () => sortStock(items.filter((it) => stockLevel(it.stock, it.reorder_level) !== 'ok')),
     [items],
@@ -168,9 +201,17 @@ export default function Stock() {
     try {
       const res = await withTimeout(
         direction === 1 ? receiveStock(id, amount) : removeStock(id, amount),
-        SAVE_TIMEOUT_MESSAGE,
+        saveTimeout(),
       );
       setLevel(id, Number(res.stock));
+      if (res.expires_on !== undefined) {
+        setExpiresOn(id, res.expires_on ?? null);
+        setCatalogue(
+          (rows) =>
+            rows?.map((r) => (r.shop_product_id === id ? { ...r, expires_on: res.expires_on ?? null } : r)) ??
+            rows,
+        );
+      }
       if (closePanel) {
         const unit = stockUnit(item);
         showToast(
@@ -193,15 +234,15 @@ export default function Stock() {
   const setCount = async (item: CatalogueItem, text: string): Promise<boolean> => {
     const value = Number(text.replace(',', '.'));
     if (!text.trim() || !Number.isFinite(value) || value < 0) {
-      showToast('Enter the count you have, 0 or more', 'error');
+      showToast(t('stock.enterCount'), 'error');
       return false;
     }
     if (!item.is_loose && !Number.isInteger(value)) {
-      showToast('Packs are counted in whole numbers', 'error');
+      showToast(t('stock.wholePacks'), 'error');
       return false;
     }
     if (value > 100000) {
-      showToast('That count is too large', 'error');
+      showToast(t('stock.tooLarge'), 'error');
       return false;
     }
     const delta = Math.round((value - item.stock) * 1000) / 1000;
@@ -220,14 +261,14 @@ export default function Stock() {
     const value = Number(text.replace(',', '.'));
     const paise = Math.round(value * 100);
     if (!Number.isFinite(value) || paise < 100) {
-      showToast('Enter a price of at least ₹1', 'error');
+      showToast(t('stock.minPrice'), 'error');
       return false;
     }
     if (paise === item.price_paise) return true;
     try {
       const res = await withTimeout(
         setPrice({ p_shop_product_id: item.shop_product_id, p_price_paise: paise }),
-        SAVE_TIMEOUT_MESSAGE,
+        saveTimeout(),
       );
       setCatalogue(
         (rows) =>
@@ -235,6 +276,12 @@ export default function Stock() {
             r.shop_product_id === item.shop_product_id ? { ...r, price_paise: res.price_paise } : r,
           ) ?? rows,
       );
+      setAboveMrp((m) => {
+        const next = { ...m };
+        if (res.above_mrp) next[item.shop_product_id] = res.mrp_paise;
+        else delete next[item.shop_product_id];
+        return next;
+      });
       // New bill lines use the new price straight away.
       void useOwnerCatalogue.getState().load(shopId);
       showToast(
@@ -247,22 +294,82 @@ export default function Stock() {
     }
   };
 
+  /** Sets or clears an item's expiry date (set_expiry, 0016). */
+  const saveExpiry = async (item: StockCatalogueItem, iso: string) => {
+    const next = iso || null;
+    if (next === (item.expires_on ?? null)) return;
+    if (next && item.stock <= 0) {
+      showToast(t('stock.noStockForDate'), 'error');
+      return;
+    }
+    try {
+      const res = await withTimeout(
+        setExpiry({ p_shop_product_id: item.shop_product_id, p_expires_on: next }),
+        saveTimeout(),
+      );
+      setExpiresOn(item.shop_product_id, res.expires_on);
+      setCatalogue(
+        (rows) =>
+          rows?.map((r) =>
+            r.shop_product_id === item.shop_product_id ? { ...r, expires_on: res.expires_on } : r,
+          ) ?? rows,
+      );
+      showToast(
+        res.expires_on
+          ? t('stock.expirySaved', { name: cleanName(item.name), date: dayLabel(res.expires_on) })
+          : t('stock.expiryCleared', { name: cleanName(item.name) }),
+      );
+    } catch (e) {
+      showToast(errorMessage(e), 'error');
+    }
+  };
+
+  /** A new item from "Add item": show it at once; the voice catalogue reloads too. */
+  const onCreated = (res: CreatedProduct) => {
+    if (res.created) {
+      const row: StockCatalogueItem = {
+        shop_product_id: res.shop_product_id,
+        product_id: res.product_id,
+        name: res.name,
+        brand: res.brand,
+        category: res.category,
+        pack_size: res.pack_size === null ? null : Number(res.pack_size),
+        unit: res.unit,
+        is_loose: res.is_loose,
+        price_paise: res.price_paise,
+        mrp_paise: res.mrp_paise,
+        stock: Number(res.stock),
+        reorder_level: Number(res.reorder_level),
+        expires_on: res.expires_on,
+      };
+      setCatalogue((rows) => (rows ? [row, ...rows.filter((r) => r.shop_product_id !== row.shop_product_id)] : [row]));
+      if (desktop) refreshLog();
+    }
+    useStockView.getState().setQuery(cleanName(res.name));
+    setFilter('all');
+    void useOwnerCatalogue.getState().load(shopId);
+  };
+
   const shareReorder = async () => {
     if (restock.length === 0) return;
     const day = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
     const text = [
-      `Reorder list · ${shopName} · ${day}`,
-      ...restock.map(
-        (it) =>
-          `- ${cleanName(it.name)}: ${formatStock(it.stock)} ${stockUnit(it)} left (reorder at ${formatStock(it.reorder_level)})`,
+      t('stock.reorderTitle', { shop: shopName, day }),
+      ...restock.map((it) =>
+        t('stock.reorderLine', {
+          name: cleanName(it.name),
+          n: formatStock(it.stock),
+          unit: stockUnit(it),
+          r: formatStock(it.reorder_level),
+        }),
       ),
     ].join('\n');
     try {
       const nav = Platform.OS === 'web' && typeof navigator !== 'undefined' ? navigator : null;
-      if (nav?.share) await nav.share({ title: 'Reorder list', text });
+      if (nav?.share) await nav.share({ title: t('stock.reorderShareTitle'), text });
       else if (nav?.clipboard) {
         await nav.clipboard.writeText(text);
-        showToast('Reorder list copied. Paste it into WhatsApp or SMS.');
+        showToast(t('stock.reorderCopied'));
       } else showToast(text);
     } catch (e) {
       if ((e as Error)?.name !== 'AbortError') showToast(errorMessage(e), 'error');
@@ -270,6 +377,35 @@ export default function Stock() {
   };
 
   const loading = catalogue === null || levelsLoading;
+
+  const actionButtons = (
+    <View style={[styles.actionsRow, !desktop && styles.actionsRowFull]}>
+      <BigButton
+        label={t('stock.addItem')}
+        icon="plus"
+        variant="success"
+        size="compact"
+        onPress={() => setAdding(true)}
+        style={desktop ? undefined : styles.flex}
+        testID="stock-add-item"
+      />
+      <BigButton
+        label={t('stock.scanItem')}
+        icon="camera"
+        variant="secondary"
+        size="compact"
+        onPress={() => setScanning(true)}
+        style={desktop ? undefined : styles.flex}
+        testID="stock-scan-item"
+      />
+    </View>
+  );
+  const sheets = (
+    <>
+      <AddItemSheet visible={adding} onClose={() => setAdding(false)} onCreated={onCreated} />
+      <CameraSheet ref={camera} visible={scanning} onClose={() => setScanning(false)} />
+    </>
+  );
 
   // ---------------------------------------------------------------------------------------------
   // Pieces
@@ -282,9 +418,22 @@ export default function Stock() {
     >
       {(
         [
-          ['all', desktop ? `All items · ${counts.total}` : `All · ${counts.total}`, null],
-          ['low', desktop ? `Low stock · ${counts.low}` : `Low · ${counts.low}`, colors.crimson],
-          ['out', desktop ? `Out of stock · ${counts.out}` : `Out · ${counts.out}`, colors.danger],
+          [
+            'all',
+            t(desktop ? 'stock.filterAllWide' : 'stock.filterAll', { n: counts.total }),
+            null,
+          ],
+          [
+            'low',
+            t(desktop ? 'stock.filterLowWide' : 'stock.filterLow', { n: counts.low }),
+            colors.crimson,
+          ],
+          [
+            'out',
+            t(desktop ? 'stock.filterOutWide' : 'stock.filterOut', { n: counts.out }),
+            colors.danger,
+          ],
+          ['expiring', t('stock.filterExpiring', { n: counts.expiring }), colors.terracotta],
         ] as const
       ).map(([key, label, dot]) => {
         const on = filter === key;
@@ -309,11 +458,39 @@ export default function Stock() {
     </View>
   );
 
-  const renderPanel = (item: CatalogueItem) => {
+  const renderPanel = (item: StockCatalogueItem) => {
     const unit = stockUnit(item);
     const id = item.shop_product_id;
     return (
       <View style={[styles.panel, desktop && styles.panelWide]}>
+        <View style={styles.expiryRow}>
+          <Icon name="calendar" size={22} color={colors.textMuted} />
+          <Text style={styles.expiryLabel}>{t('stock.expiry')}</Text>
+          {item.stock > 0 ? (
+            <View style={styles.expiryInput}>
+              <DateField
+                key={item.expires_on ?? 'none'}
+                value={item.expires_on ?? ''}
+                onChange={(iso) => void saveExpiry(item, iso)}
+                compact
+                testID={`expiry-${id}`}
+              />
+            </View>
+          ) : (
+            <Text style={[styles.muted, styles.flex]}>{t('stock.noStockForDate')}</Text>
+          )}
+          {item.expires_on ? (
+            <PressableScale
+              accessibilityRole="button"
+              accessibilityLabel={t('stock.clearDate')}
+              onPress={() => void saveExpiry(item, '')}
+              style={styles.clearDate}
+              testID={`expiry-clear-${id}`}
+            >
+              <Icon name="x" size={20} color={colors.textMuted} strokeWidth={2.5} />
+            </PressableScale>
+          ) : null}
+        </View>
         <View style={styles.qtyRow}>
           {QUICK.map((n) => (
             <PressableScale
@@ -332,7 +509,7 @@ export default function Stock() {
             onChangeText={(t) => setQtyText(t.replace(/[^0-9.,]/g, '').slice(0, 7))}
             keyboardType="decimal-pad"
             inputMode="decimal"
-            accessibilityLabel={`Quantity in ${unit}`}
+            accessibilityLabel={t('stock.qtyA11y', { unit })}
             selectTextOnFocus
             style={styles.qtyInput}
           />
@@ -341,7 +518,7 @@ export default function Stock() {
         <View style={styles.actions}>
           <BigButton
             testID="stock-remove"
-            label="Remove"
+            label={t('stock.remove')}
             icon="minus"
             variant="secondary"
             size="compact"
@@ -351,7 +528,7 @@ export default function Stock() {
           />
           <BigButton
             testID="stock-add"
-            label="Add stock"
+            label={t('stock.addStock')}
             icon="plus"
             variant="success"
             size="compact"
@@ -364,9 +541,9 @@ export default function Stock() {
     );
   };
 
-  const renderItem = ({ item, index }: { item: CatalogueItem; index: number }) => {
+  const renderItem = ({ item, index }: { item: StockCatalogueItem; index: number }) => {
     const level = stockLevel(item.stock, item.reorder_level);
-    const status = STATUS[level];
+    const status = { ...STATUS[level], label: t(STATUS[level].label) };
     const open = openId === item.shop_product_id;
     const unit = stockUnit(item);
     const step = stepFor(item);
@@ -377,7 +554,7 @@ export default function Stock() {
       <PressableScale
         testID={`stock-${id}`}
         accessibilityRole="button"
-        accessibilityLabel={`${cleanName(item.name)}, ${formatStock(item.stock)} ${unit}, ${status.label}. Tap for more amounts.`}
+        accessibilityLabel={`${cleanName(item.name)}, ${formatStock(item.stock)} ${unit}, ${status.label}`}
         accessibilityState={{ expanded: open }}
         onPress={() => toggle(id)}
         to={0.99}
@@ -387,22 +564,32 @@ export default function Stock() {
           <Text style={styles.name}>{cleanName(item.name)}</Text>
           {item.is_loose ? (
             <View style={styles.looseTag}>
-              <Text style={styles.looseText}>Loose</Text>
+              <Text style={styles.looseText}>{t('stock.loose')}</Text>
             </View>
           ) : null}
+          {item.stock > 0 ? <ExpiryChip expiresOn={item.expires_on} today={today} id={id} /> : null}
         </View>
         <Text style={styles.sub}>
           {item.category}
-          {item.is_loose ? ' · Sold by weight' : item.brand ? ` · ${item.brand}` : ''}
+          {item.is_loose ? ` · ${t('stock.byWeight')}` : item.brand ? ` · ${item.brand}` : ''}
         </Text>
       </PressableScale>
     );
+    const mrpWarn =
+      aboveMrp[id] !== undefined && item.price_paise > aboveMrp[id]! ? (
+        <View style={styles.mrpWarn} testID={`above-mrp-${id}`} accessibilityRole="alert">
+          <Icon name="alert" size={18} color={colors.warn} strokeWidth={2.5} />
+          <Text style={styles.mrpWarnText}>
+            {t('stock.aboveMrp', { mrp: formatINR(aboveMrp[id]!) })}
+          </Text>
+        </View>
+      ) : null;
     const rate = <RateInput item={item} unit={unit} onSave={savePrice} />;
     const stepper = (
       <View style={styles.stepper}>
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel={`Remove ${formatStock(step)} ${unit} of ${cleanName(item.name)}`}
+          accessibilityLabel={t('stock.removeStep', { n: formatStock(step), unit, name: cleanName(item.name) })}
           onPress={() => void change(item, -1, step, false)}
           disabled={item.stock < step || !!busy[id]}
           to={0.9}
@@ -421,7 +608,7 @@ export default function Stock() {
         />
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel={`Add ${formatStock(step)} ${unit} of ${cleanName(item.name)}`}
+          accessibilityLabel={t('stock.addStep', { n: formatStock(step), unit, name: cleanName(item.name) })}
           onPress={() => void change(item, 1, step, false)}
           disabled={!!busy[id]}
           to={0.9}
@@ -444,7 +631,10 @@ export default function Stock() {
         <View style={[styles.tableRow, last && styles.tableRowLast, open && styles.rowOpen]}>
           <View style={styles.tableCells}>
             <View style={styles.flex}>{name}</View>
-            <View style={[{ width: COL_W.rate }, styles.cellEnd]}>{rate}</View>
+            <View style={[{ width: COL_W.rate }, styles.cellEnd]}>
+              {rate}
+              {mrpWarn}
+            </View>
             <View style={[{ width: COL_W.stock }, styles.cellCenter]}>{stepper}</View>
             <View style={[{ width: COL_W.status }, styles.cellEnd]}>{pill}</View>
           </View>
@@ -461,11 +651,12 @@ export default function Stock() {
         </View>
         <View style={styles.cardBottom}>
           <View style={styles.cardLine}>
-            <Text style={styles.cardLabel}>Rate</Text>
+            <Text style={styles.cardLabel}>{t('stock.rate')}</Text>
             {rate}
           </View>
+          {mrpWarn}
           <View style={styles.cardLine}>
-            <Text style={styles.cardLabel}>In stock</Text>
+            <Text style={styles.cardLabel}>{t('stock.inStockHead')}</Text>
             {stepper}
           </View>
         </View>
@@ -478,9 +669,9 @@ export default function Stock() {
     <Card>
       <EmptyState
         icon="box"
-        title={query || filter !== 'all' ? 'No item matches' : 'No items yet'}
+        title={query || filter !== 'all' ? t('stock.noMatch') : t('stock.noItems')}
         hint={
-          query ? 'Try a shorter word.' : filter !== 'all' ? 'Nothing here right now.' : undefined
+          query ? t('stock.tryShorter') : filter !== 'all' ? t('stock.nothingHere') : undefined
         }
       />
     </Card>
@@ -495,14 +686,14 @@ export default function Stock() {
       <View style={[styles.restock, shadow.sm]} testID="restock-card">
         <View style={styles.restockHead}>
           <Icon name="alert" size={22} color={colors.onSecondary} strokeWidth={2.5} />
-          <Text style={styles.restockTitle}>Restock needed</Text>
+          <Text style={styles.restockTitle}>{t('stock.restock')}</Text>
           <Text style={styles.restockCount}>
-            {restock.length} {restock.length === 1 ? 'item' : 'items'}
+            {t.n('common.item1', 'common.itemN', restock.length)}
           </Text>
         </View>
         <View style={styles.restockBody}>
           {restock.length === 0 ? (
-            <Text style={styles.muted}>Everything is above its reorder level.</Text>
+            <Text style={styles.muted}>{t('stock.allAbove')}</Text>
           ) : (
             restock.slice(0, 8).map((it) => {
               const out = it.stock <= 0;
@@ -514,20 +705,20 @@ export default function Stock() {
                   <Text
                     style={[styles.restockLeft, { color: out ? colors.danger : colors.accent }]}
                   >
-                    {formatStock(it.stock)} left
+                    {t('stock.left', { n: formatStock(it.stock) })}
                   </Text>
                 </View>
               );
             })
           )}
           {restock.length > 8 ? (
-            <Text style={styles.muted}>and {restock.length - 8} more</Text>
+            <Text style={styles.muted}>{t('stock.andMore', { n: restock.length - 8 })}</Text>
           ) : null}
         </View>
         {restock.length > 0 ? (
           <View style={styles.restockFoot}>
             <BigButton
-              label="Share reorder list"
+              label={t('stock.shareReorder')}
               icon="share"
               variant="success"
               size="compact"
@@ -540,13 +731,13 @@ export default function Stock() {
 
       <View style={[styles.logCard, shadow.sm]} testID="stock-log">
         <View style={styles.logHead}>
-          <Text style={styles.logTitle}>Recent stock log</Text>
-          <Text style={styles.muted}>Today</Text>
+          <Text style={styles.logTitle}>{t('stock.log')}</Text>
+          <Text style={styles.muted}>{t('stock.today')}</Text>
         </View>
         {log === null ? (
           <ActivityIndicator color={colors.primary} />
         ) : log.length === 0 ? (
-          <Text style={styles.muted}>No stock changes yet today.</Text>
+          <Text style={styles.muted}>{t('stock.noChanges')}</Text>
         ) : (
           log.slice(0, 8).map((m, i) => (
             <View key={m.id} style={[styles.logRow, i > 0 && styles.logRowRule]}>
@@ -556,10 +747,12 @@ export default function Stock() {
                 </Text>
                 <Text style={styles.muted} numberOfLines={1}>
                   {m.type === 'sale'
-                    ? `Sold${m.bill_no ? ` on Bill ${m.bill_no}` : ''}`
+                    ? m.bill_no
+                      ? t('stock.soldOnBill', { n: m.bill_no })
+                      : t('stock.sold')
                     : m.type === 'receipt'
-                      ? (m.note ?? 'Stock received')
-                      : (m.note ?? 'Correction')}{' '}
+                      ? (m.note ?? t('stock.received'))
+                      : (m.note ?? t('stock.correction'))}{' '}
                   ·{' '}
                   {new Date(m.created_at).toLocaleTimeString('en-IN', {
                     hour: 'numeric',
@@ -591,14 +784,23 @@ export default function Stock() {
           initialNumToRender={20}
           ListHeaderComponent={
             <View style={styles.wideHead}>
-              {filterTabs}
+              <View style={styles.wideHeadRow}>
+                {filterTabs}
+                {actionButtons}
+              </View>
               {loading ? <ActivityIndicator size="large" color={colors.primary} /> : null}
               {shown.length > 0 ? (
                 <View style={styles.tableHead}>
-                  <Text style={[styles.th, styles.flex]}>Item</Text>
-                  <Text style={[styles.th, styles.thEnd, { width: COL_W.rate }]}>Rate (₹)</Text>
-                  <Text style={[styles.th, styles.thCenter, { width: COL_W.stock }]}>In stock</Text>
-                  <Text style={[styles.th, styles.thEnd, { width: COL_W.status }]}>Status</Text>
+                  <Text style={[styles.th, styles.flex]}>{t('stock.colItem')}</Text>
+                  <Text style={[styles.th, styles.thEnd, { width: COL_W.rate }]}>
+                    {t('stock.rateHead')}
+                  </Text>
+                  <Text style={[styles.th, styles.thCenter, { width: COL_W.stock }]}>
+                    {t('stock.inStockHead')}
+                  </Text>
+                  <Text style={[styles.th, styles.thEnd, { width: COL_W.status }]}>
+                    {t('stock.colStatus')}
+                  </Text>
                 </View>
               ) : null}
             </View>
@@ -614,6 +816,7 @@ export default function Stock() {
             {sideCards}
           </ScrollView>
         ) : null}
+        {sheets}
       </View>
     );
   }
@@ -638,22 +841,23 @@ export default function Stock() {
                 testID="stock-search"
                 value={query}
                 onChangeText={(q) => useStockView.getState().setQuery(q)}
-                placeholder="Search stock…"
+                placeholder={t('stock.search')}
                 placeholderTextColor={colors.textMuted}
                 style={styles.searchInput}
-                accessibilityLabel="Search stock"
+                accessibilityLabel={t('stock.searchA11y')}
                 autoCorrect={false}
               />
               {query ? (
                 <PressableScale
                   accessibilityRole="button"
-                  accessibilityLabel="Clear search"
+                  accessibilityLabel={t('common.clearSearch')}
                   onPress={() => useStockView.getState().setQuery('')}
                 >
                   <Icon name="x" size={22} color={colors.textMuted} />
                 </PressableScale>
               ) : null}
             </View>
+            {actionButtons}
             <Text style={styles.srOnly} testID="stock-summary">
               {counts.total} items
             </Text>
@@ -664,6 +868,47 @@ export default function Stock() {
         ListEmptyComponent={empty}
         renderItem={renderItem}
       />
+      {sheets}
+    </View>
+  );
+}
+
+/** "12 Dec 2026" in the owner's locale-neutral short form. */
+function dayLabel(iso: string): string {
+  const [y, m, d] = iso.split('-');
+  return `${d}/${m}/${y}`;
+}
+
+/** Expired / Expires today / Tomorrow / In N days, in colour and words (never colour alone).
+ *  Dates more than 7 days away get a quiet chip with the date. */
+function ExpiryChip({ expiresOn, today, id }: { expiresOn: string | null; today: string; id: string }) {
+  const t = useT();
+  const st = expiryStatus(expiresOn, today);
+  if (!st || !expiresOn) return null;
+  const text =
+    st.kind === 'expired'
+      ? t('stock.expired')
+      : st.kind === 'today'
+        ? t('stock.expToday')
+        : st.days === 1
+          ? t('stock.expTomorrow')
+          : st.kind === 'soon'
+            ? t('stock.expInDays', { n: st.days })
+            : dayLabel(expiresOn);
+  const tone =
+    st.kind === 'expired' || st.kind === 'today'
+      ? { fg: '#FFFFFF', bg: colors.danger }
+      : st.kind === 'soon' && st.days <= 3
+        ? { fg: '#FFFFFF', bg: colors.crimson }
+        : st.kind === 'soon'
+          ? { fg: colors.warn, bg: colors.warnBg }
+          : { fg: colors.textMuted, bg: colors.surfaceMuted };
+  return (
+    <View style={[styles.expChip, { backgroundColor: tone.bg }]} testID={`expiry-chip-${id}`}>
+      <Icon name="calendar" size={14} color={tone.fg} strokeWidth={2.5} />
+      <Text style={[styles.expChipText, { color: tone.fg }]} numberOfLines={1}>
+        {text}
+      </Text>
     </View>
   );
 }
@@ -685,6 +930,7 @@ function StockCountInput({
 }) {
   // null = show the live count; a string = what the owner is typing.
   const [draft, setDraft] = useState<string | null>(null);
+  const t = useT();
   const shown = formatStock(item.stock);
   const commit = async () => {
     if (busy || draft === null) return;
@@ -708,7 +954,7 @@ function StockCountInput({
           inputMode={item.is_loose ? 'decimal' : 'numeric'}
           selectTextOnFocus
           returnKeyType="done"
-          accessibilityLabel={`Stock of ${cleanName(item.name)} in ${unit}`}
+          accessibilityLabel={t('stock.countA11y', { name: cleanName(item.name), unit })}
           style={[styles.stepQty, { color }]}
           testID={`count-${item.shop_product_id}`}
         />
@@ -732,6 +978,7 @@ function RateInput({
   // null = show the saved price; a string = what the owner is typing (until it is saved or refused).
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const t = useT();
   const text = draft ?? rupees(item.price_paise);
   const commit = async () => {
     if (saving || draft === null) return;
@@ -759,7 +1006,7 @@ function RateInput({
         inputMode="decimal"
         selectTextOnFocus
         returnKeyType="done"
-        accessibilityLabel={`Price of ${cleanName(item.name)} per ${unit}`}
+        accessibilityLabel={t('stock.priceA11y', { name: cleanName(item.name), unit })}
         style={[styles.rateInput, saving && styles.saving]}
         testID={`price-${item.shop_product_id}`}
       />
@@ -850,7 +1097,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
-  tabsFull: { alignSelf: 'stretch' },
+  // Phone: two rows of two, so four labels (Tamil / Hindi included) fit at 360 px.
+  tabsFull: { alignSelf: 'stretch', flexWrap: 'wrap' },
   tab: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -860,7 +1108,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.md,
     borderRadius: radius.sm,
   },
-  tabFull: { flex: 1, paddingHorizontal: space.xs },
+  tabFull: { flexGrow: 1, flexBasis: '45%', minHeight: 56, paddingHorizontal: space.xs },
   tabOn: { backgroundColor: colors.surface },
   tabDot: { width: 10, height: 10, borderRadius: 5 },
   tabText: {
@@ -873,7 +1121,7 @@ const styles = StyleSheet.create({
   tabTextOn: { color: colors.primaryDark, fontWeight: '700' },
 
   // Item parts
-  nameBlock: { gap: 2, minHeight: 48, justifyContent: 'center' },
+  nameBlock: { gap: 2, minHeight: 56, justifyContent: 'center' },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
   name: {
     fontFamily: fonts.body,
@@ -954,9 +1202,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
+  // 56 px touch targets (phone fix, round 4).
   stepBtn: {
-    width: 48,
-    height: 48,
+    width: 56,
+    height: 56,
     borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1035,6 +1284,50 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
   },
   actions: { flexDirection: 'row', gap: space.sm },
+  actionsRow: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
+  actionsRowFull: { alignSelf: 'stretch' },
+  wideHeadRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.md,
+    flexWrap: 'wrap',
+  },
+  expiryRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
+  expiryLabel: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  expiryInput: { flex: 1, minWidth: 150, maxWidth: 220 },
+  clearDate: {
+    width: 48,
+    height: 48,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  expChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+  },
+  expChipText: { fontFamily: fonts.body, fontSize: fontSize.small, fontWeight: '800' },
+  mrpWarn: { flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: 320 },
+  mrpWarnText: {
+    fontFamily: fonts.body,
+    flexShrink: 1,
+    fontSize: fontSize.small,
+    fontWeight: '700',
+    color: colors.warn,
+  },
 
   // Desktop
   wide: {

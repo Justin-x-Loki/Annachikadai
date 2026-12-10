@@ -38,9 +38,11 @@ import {
   shadow,
   space,
   fonts,
+  useTalkTexts,
 } from '@/ui';
 import { TalkButton } from '@/voice/TalkButton';
 import { createTts } from '@/voice/tts';
+import { resolveCustomerLanguage, setUiLanguage, t as tr, useT } from '@/lib/i18n';
 
 type Clarification = Extract<Intent, { type: 'ask_clarification' }>;
 
@@ -57,6 +59,8 @@ export default function ShopScreen() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [placeError, setPlaceError] = useState<string | null>(null);
+  const t = useT();
+  const talkTexts = useTalkTexts();
 
   const lines = useCart((s) => s.lines);
   const cart = useCart;
@@ -73,12 +77,10 @@ export default function ShopScreen() {
         if (cancelled) return;
         setShop(s);
         setCatalogue(items);
+        // No language chosen on this device yet: use the shop's first language.
+        if (s) setUiLanguage(resolveCustomerLanguage(s.languages));
       })
-      .catch(
-        () =>
-          !cancelled &&
-          setLoadError('Could not load this shop. Please check your internet and try again.'),
-      );
+      .catch(() => !cancelled && setLoadError(tr('cust.shopFailed')));
     return () => {
       cancelled = true;
       tts.cancel();
@@ -152,9 +154,7 @@ export default function ShopScreen() {
     try {
       handleResponse(await call());
     } catch (e) {
-      setMessage(
-        e instanceof Error ? `Sorry, that did not work: ${e.message}` : 'Sorry, that did not work.',
-      );
+      setMessage(e instanceof Error ? t('cust.sorryWith', { error: e.message }) : t('cust.sorry'));
     } finally {
       setBusy(false);
     }
@@ -179,9 +179,7 @@ export default function ShopScreen() {
       setConfirmOpen(false);
       router.replace({ pathname: '/customer/order/[orderId]', params: { orderId: res.order_id } });
     } catch (e) {
-      setPlaceError(
-        e instanceof Error ? e.message : 'Could not place the order. Please try again.',
-      );
+      setPlaceError(e instanceof Error ? e.message : t('cust.placeFailed'));
     } finally {
       setPlacing(false);
     }
@@ -190,7 +188,7 @@ export default function ShopScreen() {
   if (loadError) {
     return (
       <View style={styles.center}>
-        <EmptyState icon="alert" title="Couldn't open this shop" hint={loadError} />
+        <EmptyState icon="alert" title={t('cust.shopFailedTitle')} hint={loadError} />
       </View>
     );
   }
@@ -204,7 +202,7 @@ export default function ShopScreen() {
 
   return (
     <View style={styles.root}>
-      <Stack.Screen options={{ title: shop?.name ?? 'Shop' }} />
+      <Stack.Screen options={{ title: shop?.name ?? t('cust.shop') }} />
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <FadeIn>
           <View style={styles.shopRow}>
@@ -213,7 +211,7 @@ export default function ShopScreen() {
             </View>
             <View style={styles.flex}>
               <Text style={styles.title} testID="shop-name">
-                {shop?.name ?? 'Shop'}
+                {shop?.name ?? t('cust.shop')}
               </Text>
               <View style={styles.metaRow}>
                 {shop?.area ? (
@@ -224,7 +222,7 @@ export default function ShopScreen() {
                 ) : null}
                 <View style={styles.meta}>
                   <View style={styles.liveDot} />
-                  <Text style={[styles.metaText, styles.liveText]}>Live stock</Text>
+                  <Text style={[styles.metaText, styles.liveText]}>{t('cust.live')}</Text>
                 </View>
               </View>
             </View>
@@ -237,7 +235,8 @@ export default function ShopScreen() {
             onText={onText}
             onPressStart={() => tts.cancel()}
             busy={busy}
-            label="Hold to ask or order"
+            texts={talkTexts}
+            label={t('cust.holdAsk')}
           />
         </FadeIn>
         {message ? (
@@ -278,7 +277,7 @@ export default function ShopScreen() {
 
         <Card>
           <SectionTitle
-            title="Your cart"
+            title={t('cust.cart')}
             icon="cart"
             right={
               lines.length > 0 ? (
@@ -287,11 +286,7 @@ export default function ShopScreen() {
             }
           />
           {lines.length === 0 ? (
-            <EmptyState
-              icon="bag"
-              title="Your bag is empty"
-              hint="Say what you want, or tap Add below."
-            />
+            <EmptyState icon="bag" title={t('cust.bagEmpty')} hint={t('cust.bagHint')} />
           ) : null}
           {lines.map((l) => (
             <View key={l.line_id} style={styles.cartLine}>
@@ -306,7 +301,7 @@ export default function ShopScreen() {
               </View>
               <PressableScale
                 accessibilityRole="button"
-                accessibilityLabel={`Remove ${l.name}`}
+                accessibilityLabel={t('cust.remove', { name: l.name })}
                 onPress={() => cart.getState().remove(l.shop_product_id)}
                 to={0.88}
                 style={styles.removeBtn}
@@ -318,7 +313,7 @@ export default function ShopScreen() {
         </Card>
 
         <SectionTitle
-          title="All items"
+          title={t('cust.allItems')}
           icon="search"
           right={<Text style={styles.count}>{catalogue.length}</Text>}
         />
@@ -327,7 +322,7 @@ export default function ShopScreen() {
           <TextInput
             value={search}
             onChangeText={setSearch}
-            placeholder="Search rice, oil, soap…"
+            placeholder={t('cust.search')}
             placeholderTextColor={colors.textMuted}
             style={styles.search}
             testID="catalogue-search"
@@ -372,7 +367,7 @@ export default function ShopScreen() {
                   <BandLabel band={band} />
                 </View>
                 <BigButton
-                  label={inCart ? 'Add more' : 'Add'}
+                  label={inCart ? t('cust.addMore') : t('cust.add')}
                   icon="plus"
                   size="compact"
                   variant={inCart ? 'success' : 'secondary'}
@@ -384,11 +379,7 @@ export default function ShopScreen() {
           })}
         </View>
         {shown.length === 0 ? (
-          <EmptyState
-            icon="search"
-            title="No items found"
-            hint="Try another word, or just ask by voice."
-          />
+          <EmptyState icon="search" title={t('cust.noItems')} hint={t('cust.noItemsHint')} />
         ) : null}
       </ScrollView>
 
@@ -403,11 +394,11 @@ export default function ShopScreen() {
             ) : null}
           </View>
           <View style={styles.barMid}>
-            <Text style={styles.barLabel}>Total</Text>
+            <Text style={styles.barLabel}>{t('common.total')}</Text>
             <MoneyText paise={total} total style={styles.barTotal} />
           </View>
           <BigButton
-            label="Place order"
+            label={t('cust.placeOrder')}
             icon="chevronRight"
             size="compact"
             disabled={lines.length === 0}
@@ -431,7 +422,7 @@ export default function ShopScreen() {
           <View style={styles.sheet} testID="confirm-sheet">
             <View style={styles.grabber} />
             <ScrollView contentContainerStyle={styles.sheetContent}>
-              <SectionTitle title="Confirm your order" icon="bag" />
+              <SectionTitle title={t('cust.confirmTitle')} icon="bag" />
               {lines.map((l) => (
                 <LineItemRow
                   key={l.line_id}
@@ -443,12 +434,12 @@ export default function ShopScreen() {
                 />
               ))}
               <View style={styles.sheetTotal}>
-                <Text style={styles.sheetTotalLabel}>Total</Text>
+                <Text style={styles.sheetTotalLabel}>{t('common.total')}</Text>
                 <MoneyText paise={total} total />
               </View>
               <View style={styles.payNote}>
                 <Icon name="cash" size={22} color={colors.leaf} />
-                <Text style={styles.payNoteText}>Pay at the shop when you pick up.</Text>
+                <Text style={styles.payNoteText}>{t('cust.payAtShop')}</Text>
               </View>
               {placeError ? (
                 <View style={styles.errorBox}>
@@ -457,7 +448,7 @@ export default function ShopScreen() {
                 </View>
               ) : null}
               <BigButton
-                label={placing ? 'Placing…' : 'Confirm order'}
+                label={placing ? t('cust.placing') : t('cust.confirmOrder')}
                 icon="check"
                 variant="success"
                 disabled={placing || lines.length === 0}
@@ -465,7 +456,7 @@ export default function ShopScreen() {
                 testID="confirm-order"
               />
               <BigButton
-                label="Back"
+                label={t('common.back')}
                 variant="ghost"
                 disabled={placing}
                 onPress={() => setConfirmOpen(false)}

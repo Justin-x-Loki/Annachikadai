@@ -3,19 +3,20 @@ import { BottomTabBar, Tabs, type BottomTabBarProps } from 'expo-router/tabs';
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
-import type { Language } from '@shared/contracts/types.ts';
-
+import { resolveOwnerLanguage, setUiLanguage, t as tr, useT, useUiLanguage } from '@/lib/i18n';
 import { useShopStock } from '@/lib/realtime';
+import { useBriefingStore } from '@/owner/briefingStore';
 import { useOwnerCatalogue } from '@/owner/catalogueStore';
 import { CloseBillSheet } from '@/owner/CloseBillSheet';
 import {
   OwnerDesktopDock,
   OwnerSidebar,
   OwnerTopBar,
-  SECTION_WORDS,
+  SECTION_WORD,
   type OwnerSection,
 } from '@/owner/OwnerDesktop';
 import { OwnerDock } from '@/owner/OwnerDock';
+import { OwnerOnboarding } from '@/owner/Onboarding';
 import { setOwnerNavigator, setOwnerStockLevels } from '@/owner/ownerVoice';
 import { useToday } from '@/owner/todayStore';
 import { useSession } from '@/session';
@@ -35,20 +36,21 @@ import {
   type IconName,
 } from '@/ui';
 
-/** Plain tab names; the shop's first language on top when it is Tamil or Hindi. */
-function tabLabel(key: OwnerSection, lang: Language) {
+/** Tab name in the owner's language only (no double labels). */
+function TabLabel({ section, focused }: { section: OwnerSection; focused: boolean }) {
+  const t = useT();
+  const color = focused ? colors.primaryDark : colors.textMuted;
+  return (
+    <View style={styles.label}>
+      <Text style={[styles.labelText, { color }]} numberOfLines={1}>
+        {t(SECTION_WORD[section])}
+      </Text>
+    </View>
+  );
+}
+function tabLabel(section: OwnerSection) {
   // eslint-disable-next-line react/display-name
-  return ({ focused }: { focused: boolean }) => {
-    const color = focused ? colors.primaryDark : colors.textMuted;
-    return (
-      <View style={styles.label}>
-        {lang !== 'en' ? (
-          <Text style={[styles.labelNative, { color }]}>{SECTION_WORDS[key][lang]}</Text>
-        ) : null}
-        <Text style={[styles.labelEn, { color }]}>{SECTION_WORDS[key].en}</Text>
-      </View>
-    );
-  };
+  return ({ focused }: { focused: boolean }) => <TabLabel section={section} focused={focused} />;
 }
 
 function tabIcon(name: IconName) {
@@ -108,8 +110,9 @@ export default function OwnerLayout() {
   const shopId = useSession((s) => s.shop?.id ?? null);
   const shopName = useSession((s) => s.shop?.name ?? 'My shop');
   const area = useSession((s) => s.shop?.area);
-  const signOut = useSession((s) => s.signOut);
-  const lang: Language = useSession((s) => s.shop?.languages[0]) ?? 'en';
+  const shop = useSession((s) => s.shop);
+  const lang = useUiLanguage();
+  const t = useT();
   const { width } = useWindowDimensions();
   const desktop = width >= DESKTOP_MIN_WIDTH;
 
@@ -119,8 +122,14 @@ export default function OwnerLayout() {
     void useOwnerCatalogue.getState().load(shopId);
   }, [shopId]);
   useEffect(() => {
-    if (catalogueError) showToast(`Could not load items: ${catalogueError}`, 'error');
+    if (catalogueError) showToast(tr('common.loadItemsFailed', { error: catalogueError }), 'error');
   }, [catalogueError]);
+  // Screen, spoken replies and the briefing follow the owner's language (0015).
+  const ownerLang = resolveOwnerLanguage(shop);
+  useEffect(() => {
+    setUiLanguage(ownerLang);
+    useBriefingStore.getState().setLang(ownerLang);
+  }, [ownerLang]);
   const { levels } = useShopStock(shopId);
   useEffect(() => setOwnerStockLevels(levels), [levels]);
   useEffect(() => {
@@ -130,6 +139,10 @@ export default function OwnerLayout() {
   useEffect(() => {
     void useToday.getState().load(shopId);
   }, [shopId]);
+
+  if (shop && shop.settings_available && !shop.onboarded_at) {
+    return <OwnerOnboarding initial={ownerLang} />;
+  }
 
   if (desktop) {
     return (
@@ -146,6 +159,7 @@ export default function OwnerLayout() {
               <Tabs.Screen name="counter" />
               <Tabs.Screen name="orders" />
               <Tabs.Screen name="stock" />
+              <Tabs.Screen name="settings" />
             </Tabs>
           </View>
           <DesktopBottom />
@@ -159,13 +173,14 @@ export default function OwnerLayout() {
       tabBar={(props) => <OwnerBottom {...props} />}
       screenOptions={{
         title: shopName,
-        // Leave room for the sign-out button so a long shop name truncates instead of running under it.
+        // Leave room for the settings button; a long shop name wraps to two smaller lines.
         headerTitle: () => (
-          <View style={{ maxWidth: Math.max(160, width - 110) }}>
+          <View style={{ maxWidth: Math.max(160, width - 100) }}>
             <HeaderTitle
               title={shopName}
-              caption={area ? `Owner · ${area}` : 'Owner'}
+              caption={area ? t('common.ownerArea', { area }) : t('common.owner')}
               captionLarge
+              titleLines={2}
             />
           </View>
         ),
@@ -174,7 +189,13 @@ export default function OwnerLayout() {
         headerStyle: styles.header,
         headerRight: () => (
           <View style={styles.right}>
-            <IconButton icon="logout" label="Sign out" large onPress={() => void signOut()} />
+            <IconButton
+              icon="settings"
+              label={t('common.settings')}
+              large
+              onPress={() => router.navigate('/owner/settings')}
+              testID="header-settings"
+            />
           </View>
         ),
         sceneStyle: { backgroundColor: colors.bg },
@@ -190,25 +211,35 @@ export default function OwnerLayout() {
       <Tabs.Screen
         name="counter"
         options={{
-          tabBarLabel: tabLabel('counter', lang),
-          tabBarAccessibilityLabel: 'Bill',
+          tabBarLabel: tabLabel('counter'),
+          tabBarAccessibilityLabel: t('nav.counter'),
           tabBarIcon: tabIcon('receipt'),
         }}
       />
       <Tabs.Screen
         name="orders"
         options={{
-          tabBarLabel: tabLabel('orders', lang),
-          tabBarAccessibilityLabel: 'Orders',
+          tabBarLabel: tabLabel('orders'),
+          tabBarAccessibilityLabel: t('nav.orders'),
           tabBarIcon: tabIcon('bag'),
         }}
       />
       <Tabs.Screen
         name="stock"
         options={{
-          tabBarLabel: tabLabel('stock', lang),
-          tabBarAccessibilityLabel: 'Stock',
+          tabBarLabel: tabLabel('stock'),
+          tabBarAccessibilityLabel: t('nav.stock'),
           tabBarIcon: tabIcon('box'),
+        }}
+      />
+      {/* Settings: reached from the header gear, not a tab. Not `href: null`: expo-router sends a
+          navigation to such a screen back to the first tab on phones. */}
+      <Tabs.Screen
+        name="settings"
+        options={{
+          title: t('title.settings'),
+          tabBarButton: () => null,
+          tabBarItemStyle: styles.hiddenTab,
         }}
       />
     </Tabs>
@@ -220,7 +251,7 @@ const styles = StyleSheet.create({
   desktopMain: { flex: 1, minWidth: 0 },
   desktopScene: { flex: 1, zIndex: 0 },
   desktopBottom: { zIndex: 10 },
-  header: { height: 76 },
+  header: { height: 84 },
   right: { paddingRight: space.md },
   bottom: { zIndex: 10, backgroundColor: colors.surface, ...shadow.lg },
   sheetHost: { position: 'absolute', left: 0, right: 0, bottom: '100%' },
@@ -231,16 +262,12 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderTopWidth: 0,
   },
-  tabBarTall: { height: 100 },
+  // Tamil / Hindi glyphs are taller: a little more room under the icon.
+  tabBarTall: { height: 88 },
   tabIconSlot: { minHeight: 32 },
+  hiddenTab: { display: 'none' },
   label: { alignItems: 'center' },
-  labelNative: {
-    fontFamily: fonts.body,
-    fontSize: fontSize.small,
-    lineHeight: 24,
-    fontWeight: '800',
-  },
-  labelEn: { fontFamily: fonts.body, fontSize: fontSize.small, lineHeight: 22, fontWeight: '800' },
+  labelText: { fontFamily: fonts.body, fontSize: fontSize.small, lineHeight: 26, fontWeight: '800' },
   tabIcon: {
     width: 56,
     height: 32,

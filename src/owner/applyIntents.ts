@@ -12,6 +12,7 @@ import {
 import { lineAmountPaise } from '@shared/money.ts';
 
 import { lineQty, lineUnit } from '@/lib/lineQty';
+import { t } from '@/lib/i18n.ts';
 
 export interface BillsState {
   bills: Partial<Record<BillNo, OpenBill>>;
@@ -68,8 +69,8 @@ export function billToCloseFirst(state: BillsState): BillNo | null {
 export function noFreeBillMessage(state: BillsState): string {
   const n = billToCloseFirst(state);
   return n === null
-    ? 'All 5 bills are in use. Close or cancel one first.'
-    : `All 5 bills are in use. Close or cancel Bill ${n} first, then pick up this order.`;
+    ? t('bills.allInUse')
+    : t('bills.allInUseClose', { n });
 }
 
 export function billTotalPaise(bill: OpenBill | undefined): number {

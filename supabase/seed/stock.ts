@@ -55,6 +55,9 @@ const ALWAYS_STOCKED = new Set<string>([
   'colgate-strong-teeth-100g',
   'aavin-milk-1l',
   'amul-taaza-500ml',
+  // Dated perishables for the expiry demo (expiry.ts).
+  'modern-bread-400g',
+  'amul-paneer-200g',
 ]);
 
 const RUPEE = 100;

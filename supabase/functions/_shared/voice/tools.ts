@@ -5,6 +5,10 @@ import { z } from 'zod';
 
 import {
   AddItemsIntent,
+  AddProductIntent,
+  NavigateIntent,
+  QueryExpiringIntent,
+  SetPriceIntent,
   AskClarificationIntent,
   BriefingIntent,
   CancelBillIntent,
@@ -45,6 +49,10 @@ const ARG_SCHEMAS: Record<IntentType, z.ZodType> = {
   briefing: BriefingIntent.omit({ type: true }),
   place_order: PlaceOrderIntent.omit({ type: true }),
   ask_clarification: AskClarificationIntent.omit({ type: true }),
+  set_price: SetPriceIntent.omit({ type: true, needs_confirm: true }),
+  add_product: AddProductIntent.omit({ type: true, needs_confirm: true, alternatives: true, source: true }),
+  navigate: NavigateIntent.omit({ type: true }),
+  query_expiring: QueryExpiringIntent.omit({ type: true }),
 };
 
 const DESCRIPTIONS: Record<IntentType, string> = {
@@ -71,6 +79,14 @@ const DESCRIPTIONS: Record<IntentType, string> = {
   ask_clarification:
     'No usable guess at all. Ask ONE short question with up to 5 options from the candidates. ' +
     'spoken_phrase = the words the speaker used for the unclear item; then = what to do after they pick (add_items or set_qty); qty = quantity heard, if any.',
+  set_price:
+    'Owner changes the shop rate of ONE candidate item ("Surf rate 62", "Parle-G vilai pathu rubai", "sugar ka rate 46 karo"). ' +
+    'price_paise = rupees x 100 (per pack, or per kg / l for loose goods). Never for a customer asking a price.',
+  add_product:
+    'Owner adds an item the shop does NOT stock yet and no candidate fits ("pudhu item add pannu: Tiger biscuit, anju rubai, irupadhu packet"). ' +
+    'name as spoken; price_paise = rupees x 100; qty = packs arriving. The app always asks the owner to confirm.',
+  navigate: 'Owner asks to open a screen: "stock kaattu" -> stock, "orders dikhao" -> orders, "open settings" -> settings, "bill screen" -> counter.',
+  query_expiring: 'Owner asks what is expiring soon ("enna expire aagudhu", "kya expire ho raha hai", "what is expiring"). No arguments.',
 };
 
 function schemaOf(type: IntentType): Record<string, unknown> {

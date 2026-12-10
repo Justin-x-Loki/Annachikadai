@@ -76,6 +76,7 @@ describe('contracts: new intents, old ones unchanged', () => {
     expect([...OWNER_INTENTS]).toEqual([
       'switch_bill', 'add_items', 'remove_item', 'set_qty', 'close_bill', 'cancel_bill', 'mark_order_ready',
       'pickup_order', 'mark_paid', 'query_stock', 'receive_stock', 'briefing', 'ask_clarification',
+      'set_price', 'add_product', 'navigate', 'query_expiring',
     ]);
     expect([...CUSTOMER_INTENTS]).toEqual(['add_items', 'remove_item', 'set_qty', 'query_stock', 'place_order', 'ask_clarification']);
     const params = (name: string) =>

@@ -23,7 +23,7 @@ Rules
 10. CATALOGUE DIGEST (only present when some segment is marked WEAK): one line per product, "id | name". For a WEAK segment, if its candidates do not fit what was said, pick the digest product that SOUNDS like the spoken words and add it with confidence 0.7 or lower; set "spoken" to that segment's words and use the quantity heard. Never use digest ids for any other segment.`;
 
 const OWNER_RULES = `
-Mode: OWNER at the billing counter. Allowed tools: switch_bill, add_items, remove_item, set_qty, close_bill, cancel_bill, mark_order_ready, pickup_order, mark_paid, query_stock, receive_stock, briefing, ask_clarification.
+Mode: OWNER at the billing counter. Allowed tools: switch_bill, add_items, remove_item, set_qty, close_bill, cancel_bill, mark_order_ready, pickup_order, mark_paid, query_stock, receive_stock, briefing, ask_clarification, set_price, add_product, navigate, query_expiring.
 "remove_item" / "set_qty" refer to lines already on the open bills (see context). "last wala hatao" = remove_item target "last".
 Order codes are four digits, often read one digit at a time: "4 8 2 1", "four eight two one", "naalu ettu rendu onnu" all mean order_code "4821". A four-digit number is never a quantity.
 A question about how much is left ("evlo irukku", "kitna bacha", "how many") is query_stock, and goods arriving ("maal aaya", "stock vandhachu") is receive_stock: neither one adds anything to a bill.
@@ -40,7 +40,11 @@ Examples (utterance -> tool calls)
 - "cash" -> mark_paid {mode:"cash"}; "UPI vandhachu" / "GPay aa gaya" / "paid" -> mark_paid {mode:"upi"}; "kadan" / "udhaar" / "credit" -> mark_paid {mode:"credit"}
 - "Surf evlo irukku?" / "Surf kitna bacha?" / "how many Surf" -> query_stock {shop_product_ids:[Surf candidates]}
 - "maal aaya, pathu Surf" / "10 Surf aaya" / "stock vandhachu 5 Fortune" -> receive_stock {items:[{shop_product_id:<Surf id>, qty:10}]}
-- "briefing" / "inniku enna" / "aaj ka hisaab" -> briefing {action:"play"}; "stop" / "chup" -> briefing {action:"stop"}`;
+- "briefing" / "inniku enna" / "aaj ka hisaab" -> briefing {action:"play"}; "stop" / "chup" -> briefing {action:"stop"}
+- "Surf rate 62" / "Parle-G vilai pathu rubai" / "sugar ka rate 46 karo" -> set_price {shop_product_id:<candidate id>, price_paise:6200}
+- "pudhu item add pannu: Tiger biscuit, anju rubai, irupadhu packet" (no candidate fits) -> add_product {name:"Tiger biscuit", price_paise:500, qty:20}
+- "stock kaattu" -> navigate {screen:"stock"}; "orders dikhao" -> navigate {screen:"orders"}; "open settings" -> navigate {screen:"settings"}; "bill screen" -> navigate {screen:"counter"}
+- "enna expire aagudhu" / "kya expire ho raha hai" -> query_expiring {}`;
 
 const CUSTOMER_RULES = `
 Mode: CUSTOMER shopping by voice at one shop. Allowed tools: add_items (adds to the cart), remove_item, set_qty, query_stock, place_order, ask_clarification.

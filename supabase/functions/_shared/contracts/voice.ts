@@ -1,7 +1,7 @@
 // Request/response contract for the `voice` Edge Function (implementation_plan.md §2.1).
 import { z } from 'zod';
 
-import { BillNoSchema, IdSchema, IntentSchema } from './intents.ts';
+import { BillNoSchema, IdSchema, IntentSchema, IsoDateSchema } from './intents.ts';
 import { LANGUAGES, STOCK_BANDS, UNITS } from './types.ts';
 
 export const VoiceModeSchema = z.enum(['owner', 'customer']);
@@ -20,10 +20,36 @@ export const VoiceContextSchema = z.object({
       }),
     )
     .optional(),
+  /**
+   * Owner, round 4: what the previous voice command did, so a follow-up such as "onnu 50 rs" (price of
+   * that one item) can resolve. items: the lines it touched; shop_product_id is absent for a pending
+   * add_product that has no id yet.
+   */
+  last_action: z
+    .object({
+      type: z.enum(['add_items', 'receive_stock', 'add_product']),
+      items: z.array(z.object({ shop_product_id: IdSchema.optional(), name: z.string() })).max(20),
+    })
+    .optional(),
   /** Customer mode: current cart. */
   cart: z.array(z.object({ shop_product_id: IdSchema, name: z.string(), qty: z.number() })).optional(),
 });
 export type VoiceContext = z.infer<typeof VoiceContextSchema>;
+
+/** Round 4: largest photo accepted with a voice request (decoded bytes, after client downscale). */
+export const MAX_IMAGE_BYTES = 1.5 * 1024 * 1024;
+
+/** Strips an optional "data:image/jpeg;base64," prefix. */
+export function stripDataUrl(b64: string): string {
+  return b64.replace(/^data:[^;,]+;base64,/, '');
+}
+
+/** Decoded size of a base64 string, without decoding it. */
+export function base64ByteLength(b64: string): number {
+  const s = stripDataUrl(b64).replace(/\s+/g, '');
+  const pad = s.endsWith('==') ? 2 : s.endsWith('=') ? 1 : 0;
+  return Math.floor((s.length * 3) / 4) - pad;
+}
 
 export const VoiceRequestSchema = z
   .object({
@@ -35,6 +61,19 @@ export const VoiceRequestSchema = z
     mode: VoiceModeSchema,
     shop_id: IdSchema,
     language_hint: z.enum(LANGUAGES).optional(),
+    /** Round 4: the caller's local date ('YYYY-MM-DD'), for spoken expiry dates. Default: today in IST. */
+    today: IsoDateSchema.optional(),
+    /**
+     * Round 4: a photo of the item (base64 JPEG, <= 1.5 MB decoded, long side <= 1280 px), sent with
+     * audio or text. Read only when the owner receives / adds "idha" / "this" without naming it.
+     */
+    image_base64: z
+      .string()
+      .min(1)
+      .refine((b) => base64ByteLength(b) <= MAX_IMAGE_BYTES, { message: 'image_too_large: image must be at most 1.5 MB' })
+      .refine((b) => stripDataUrl(b).startsWith('/9j/'), { message: 'image must be a base64 JPEG' })
+      .optional(),
+    image_mime: z.literal('image/jpeg').optional(),
     context: VoiceContextSchema.default({ open_bills: [] }),
   })
   .refine((r) => Boolean(r.audio_base64) !== Boolean(r.text), {
@@ -74,11 +113,23 @@ export const StockCountSchema = z.object({
 });
 export type StockCount = z.infer<typeof StockCountSchema>;
 
+/** Owner: an item whose stock expires soon (answer to query_expiring, from the get_expiring RPC, migration 0016). */
+export const ExpiringItemSchema = z.object({
+  shop_product_id: IdSchema,
+  name: z.string(),
+  qty: z.number(),
+  expiry: IsoDateSchema,
+  days_left: z.number().int(),
+});
+export type ExpiringItem = z.infer<typeof ExpiringItemSchema>;
+
 export const TimingsSchema = z.object({
   stt_ms: z.number().optional(),
   catalogue_ms: z.number().optional(),
   match_ms: z.number().optional(),
   llm_ms: z.number().optional(),
+  /** Round 4: the photo read (0 when no photo was read). */
+  vision_ms: z.number().optional(),
   total_ms: z.number(),
 });
 export type Timings = z.infer<typeof TimingsSchema>;
@@ -97,7 +148,14 @@ export const VoiceResponseSchema = z.object({
    * Answers to query_stock. `stock_answers` (customer) is always an array when `resolved` is present;
    * `stock_counts` (owner, exact numbers) is present only in owner mode.
    */
-  resolved: z.object({ stock_answers: z.array(StockAnswerSchema), stock_counts: z.array(StockCountSchema).optional() }).optional(),
+  resolved: z
+    .object({
+      stock_answers: z.array(StockAnswerSchema),
+      stock_counts: z.array(StockCountSchema).optional(),
+      /** Owner query_expiring: present when the get_expiring RPC answered (may be empty). */
+      expiring: z.array(ExpiringItemSchema).optional(),
+    })
+    .optional(),
   /** OpenRouter model actually used; null when the deterministic fast path answered. */
   model: z.string().nullable(),
   fast_path: z.boolean(),

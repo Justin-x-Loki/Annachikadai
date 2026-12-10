@@ -175,6 +175,7 @@ export const PRODUCTS: SeedProduct[] = [
   pack('aavin-ghee-500ml', 'Aavin Ghee 500 ml', 'Aavin', 'dairy', 500, 'ml', 330),
   pack('amul-ghee-1l', 'Amul Ghee 1 L', 'Amul', 'dairy', 1, 'l', 640),
   pack('amul-paneer-200g', 'Amul Fresh Paneer 200 g', 'Amul', 'dairy', 200, 'g', 90),
+  pack('modern-bread-400g', 'Modern Sandwich Bread 400 g', 'Modern', 'bakery', 400, 'g', 45),
 
   // --- detergents & home care ---
   pack('surf-excel-500g', 'Surf Excel Easy Wash 500 g', 'Surf Excel', 'detergent', 500, 'g', 62),

@@ -7,7 +7,8 @@ import type { VoiceRequest, VoiceResponse } from '@shared/contracts/voice.ts';
 import { create } from 'zustand';
 
 import { markOrderReady } from '@/lib/db.ts';
-import { invokeVoice, invokeVoiceAudio, ttsLanguage } from '@/lib/voice.ts';
+import { getUiLanguage, t } from '@/lib/i18n.ts';
+import { invokeVoice, invokeVoiceAudio, ttsLanguage, type VoiceCallError } from '@/lib/voice.ts';
 import { useSession } from '@/session/store.ts';
 import { hideToast, showToast } from '@/ui/Toast';
 import { createTts } from '@/voice/tts';
@@ -19,6 +20,7 @@ import { useBriefingStore } from './briefingStore.ts';
 import { useOwnerCatalogue } from './catalogueStore.ts';
 import { billAwaitingPayment, useCloseFlow, VOICE_CLOSE_UNDO_MS } from './closeFlow.ts';
 import { pickupOrderToBill } from './pickup.ts';
+import { localizeError } from './errors.ts';
 import { withTimeout } from './rpcTimeout.ts';
 import { receiveStock, removeStock } from './stock.ts';
 import { cleanName, summariseIntents } from './transcript.ts';
@@ -64,14 +66,20 @@ export interface OwnerVoiceState {
 
 type Levels = Readonly<Record<Uuid, { stock: number }>>;
 let levels: Levels = {};
-let navigate: ((to: 'counter') => void) | null = null;
+/** Owner screens the voice loop (and the integration step) can switch to. */
+export type OwnerRoute = 'counter' | 'orders' | 'stock' | 'settings';
+let navigate: ((to: OwnerRoute) => void) | null = null;
 
 /** The layout passes Realtime stock levels so a chip "how much is left" answer is live. */
 export function setOwnerStockLevels(next: Levels): void {
   levels = next;
 }
-export function setOwnerNavigator(fn: ((to: 'counter') => void) | null): void {
+export function setOwnerNavigator(fn: ((to: OwnerRoute) => void) | null): void {
   navigate = fn;
+}
+/** Switch the owner to a screen (no-op until the owner layout has mounted). */
+export function navigateOwner(to: OwnerRoute): void {
+  navigate?.(to);
 }
 
 let tts: Tts | null | undefined;
@@ -119,14 +127,14 @@ export function liveDeps(index: CatalogueIndex): OwnerVoiceDeps {
         close: () => useBillStore.getState().closeBill(billNo),
         voice: true,
       });
-      showToast(`Closing Bill ${billNo}…`, 'info', {
+      showToast(t('voice.closingToast', { n: billNo }), 'info', {
         durationMs: VOICE_CLOSE_UNDO_MS,
         placement: 'top',
         action: {
-          label: 'Undo',
+          label: t('common.undo'),
           onPress: () => {
             if (!useCloseFlow.getState().undo()) return;
-            useOwnerVoice.setState({ undo: null, feedback: { text: `Bill ${billNo} is still open`, kind: 'ok', key: ++seq } });
+            useOwnerVoice.setState({ undo: null, feedback: { text: t('voice.stillOpen', { n: billNo }), kind: 'ok', key: ++seq } });
           },
         },
       });
@@ -183,9 +191,21 @@ export function ownerVoiceRequest(): Omit<VoiceRequest, 'audio_base64' | 'audio_
   };
 }
 
-function say(text: string | null, english: boolean) {
+/** `client`: text built on this device, spoken in the owner's UI language; otherwise the server echo,
+ *  spoken in the language it was written in. */
+function say(text: string | null, client: boolean) {
   if (!text) return;
-  getTts()?.speak(text, english ? 'en' : replyLang);
+  getTts()?.speak(text, client ? getUiLanguage() : replyLang);
+}
+
+/** A failed voice round trip, in the UI language. Timeouts and network failures get a translated
+ *  line; a server or database message passes through. */
+export function voiceErrorText(e: unknown): string {
+  const code = e instanceof Error && e.name === 'VoiceCallError' ? (e as VoiceCallError).code : null;
+  if (code === 'timeout') return t('voice.timeout');
+  if (code === 'network') return t('voice.failed');
+  const msg = e instanceof Error ? e.message : '';
+  return msg ? localizeError(msg) : t('voice.failed');
 }
 
 // ---- store ---------------------------------------------------------------------------------
@@ -218,8 +238,7 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
       const [resp, index] = await Promise.all([call(), withTimeout(useOwnerCatalogue.getState().ready)]);
       await handle(resp, index);
     } catch (e) {
-      // A timeout arrives here as "Didn't get that, say it again" (src/lib/voice.ts).
-      const text = (e as Error).message || 'Voice failed. Try again or type.';
+      const text = voiceErrorText(e);
       set({ feedback: { text, kind: 'error', key: ++seq } });
       say(text, true);
     } finally {
@@ -248,8 +267,8 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
       const rest = get().clarifications.filter((_, j) => j !== i);
       if ('needQty' in choice) {
         const item = index.get(choice.needQty);
-        set({ clarifications: rest, qtyPrompt: { shop_product_id: choice.needQty, label: item ? cleanName(item.name) : 'Item' } });
-        const text = `How many ${item ? cleanName(item.name) : ''} came in?`.replace(/\s+/g, ' ');
+        set({ clarifications: rest, qtyPrompt: { shop_product_id: choice.needQty, label: item ? cleanName(item.name) : t('voice.item') } });
+        const text = t('voice.howManyCame', { name: item ? cleanName(item.name) : '' }).replace(/\s+/g, ' ').trim();
         set({ feedback: { text, kind: 'ask', key: ++seq } });
         say(text, true);
         return;
@@ -276,9 +295,9 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
       set({ undo: null });
       try {
         await u.run();
-        set({ feedback: { text: 'Undone', kind: 'ok', key: ++seq }, stock: [] });
+        set({ feedback: { text: t('voice.undone'), kind: 'ok', key: ++seq }, stock: [] });
       } catch (e) {
-        set({ feedback: { text: `Could not undo: ${(e as Error).message}`, kind: 'error', key: ++seq } });
+        set({ feedback: { text: t('voice.undoFailed', { error: (e as Error).message }), kind: 'error', key: ++seq } });
       }
     },
 
@@ -297,5 +316,5 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
 export function applyTapIntents(intents: readonly Intent[]): void {
   const index = useOwnerCatalogue.getState().index;
   const r = liveDeps(index).applyBills(intents);
-  if (r.changed) useOwnerVoice.setState({ undo: { label: 'Undo', run: () => useBillStore.getState().undo() } });
+  if (r.changed) useOwnerVoice.setState({ undo: { label: t('common.undo'), run: () => useBillStore.getState().undo() } });
 }

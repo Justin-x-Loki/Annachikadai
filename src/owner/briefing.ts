@@ -1,16 +1,23 @@
-// Morning briefing script (round 3, F6 / F7). Pure: turns the get_briefing result into at most
-// 60 words in English, Tamil or Hindi, always ending on the festival line when there is one:
+// Morning briefing script (round 3, F6 / F7; round 4 adds the expiry line). Pure: turns the
+// get_briefing result into at most 70 words in English, Tamil or Hindi, with the expiring items
+// just before the festival line, always ending on the festival line when there is one:
 //   "Pongal is in 36 days. Last year you sold 3× the jaggery. You have 4 kg."
 // Tamil and Hindi are written in their own script so the browser's ta-IN / hi-IN voices read them
 // properly (same choice as the server echo, `_shared/voice/echo-text.ts`).
 import type { Language, Unit } from '@shared/contracts/types.ts';
 import { formatINR } from '@shared/money.ts';
 
-import type { Briefing, BriefingFestival, BriefingFestivalItem, BriefingStockItem } from '@/lib/rpcTypes.ts';
+import type {
+  Briefing,
+  BriefingFestival,
+  BriefingFestivalItem,
+  BriefingStockItem,
+  ExpiringItem,
+} from '@/lib/rpcTypes.ts';
 
 import { cleanName } from './transcript.ts';
 
-export const BRIEFING_MAX_WORDS = 60;
+export const BRIEFING_MAX_WORDS = 70;
 export const BRIEFING_FOOTNOTE = 'Sales history is simulated demo data.';
 
 export interface BriefingScript {
@@ -30,6 +37,9 @@ interface Words {
   low(list: string, more: number): string;
   lowCount(n: number): string;
   orders(n: number): string;
+  expiring(list: string, n: number, more: number): string;
+  expiringCount(n: number): string;
+  when(days: number): string;
   festival(name: string, days: number): string;
   sold(uplift: string, item: string): string;
   have(qty: string, unit: string): string;
@@ -48,6 +58,10 @@ const WORDS: Record<Language, Words> = {
     low: (list, more) => `Low: ${list}${more > 0 ? ` and ${more} more` : ''}.`,
     lowCount: (n) => `Low: ${n} ${n === 1 ? 'item' : 'items'}.`,
     orders: (n) => `${n} ${n === 1 ? 'order' : 'orders'} waiting.`,
+    expiring: (list, n, more) =>
+      `${n} ${n === 1 ? 'item expires' : 'items expire'} this week: ${list}${more > 0 ? ` and ${more} more` : ''}.`,
+    expiringCount: (n) => `${n} ${n === 1 ? 'item expires' : 'items expire'} this week.`,
+    when: (d) => (d < 0 ? 'already expired' : d === 0 ? 'today' : d === 1 ? 'tomorrow' : `in ${d} days`),
     festival: (name, d) => (d <= 0 ? `${name} is today.` : d === 1 ? `${name} is tomorrow.` : `${name} is in ${d} days.`),
     sold: (u, item) => `Last year you sold ${u}× the ${item}.`,
     have: (q, unit) => `You have ${q} ${unit}.`,
@@ -64,6 +78,9 @@ const WORDS: Record<Language, Words> = {
     low: (list, more) => `குறைவாக உள்ளது: ${list}${more > 0 ? `, மேலும் ${more}` : ''}.`,
     lowCount: (n) => `குறைவாக உள்ளது: ${n} பொருள்.`,
     orders: (n) => `${n} ஆர்டர் காத்திருக்கிறது.`,
+    expiring: (list, n, more) => `இந்த வாரம் ${n} பொருள் காலாவதி: ${list}${more > 0 ? `, மேலும் ${more}` : ''}.`,
+    expiringCount: (n) => `இந்த வாரம் ${n} பொருள் காலாவதி.`,
+    when: (d) => (d < 0 ? 'ஏற்கனவே காலாவதி' : d === 0 ? 'இன்று' : d === 1 ? 'நாளை' : `${d} நாளில்`),
     festival: (name, d) => (d <= 0 ? `இன்று ${name}.` : d === 1 ? `நாளை ${name}.` : `${name} வர இன்னும் ${d} நாள்.`),
     sold: (u, item) => `போன வருடம் ${item} ${u} மடங்கு விற்றது.`,
     have: (q, unit) => `இப்போது ${q} ${unit} இருக்கு.`,
@@ -80,6 +97,9 @@ const WORDS: Record<Language, Words> = {
     low: (list, more) => `कम बचा है: ${list}${more > 0 ? `, और ${more}` : ''}.`,
     lowCount: (n) => `कम बचा है: ${n} आइटम.`,
     orders: (n) => `${n} ऑर्डर बाकी.`,
+    expiring: (list, n, more) => `इस हफ़्ते ${n} आइटम एक्सपायर होंगे: ${list}${more > 0 ? `, और ${more}` : ''}.`,
+    expiringCount: (n) => `इस हफ़्ते ${n} आइटम एक्सपायर होंगे.`,
+    when: (d) => (d < 0 ? 'एक्सपायर हो चुका' : d === 0 ? 'आज' : d === 1 ? 'कल' : `${d} दिन में`),
     festival: (name, d) => (d <= 0 ? `आज ${name} है.` : d === 1 ? `कल ${name} है.` : `${name} ${d} दिन में है.`),
     sold: (u, item) => `पिछले साल ${item} ${u} गुना बिका.`,
     have: (q, unit) => `अभी ${q} ${unit} है.`,
@@ -144,15 +164,34 @@ function stockList(w: Words, items: readonly BriefingStockItem[], lang: Language
     .join(', ');
 }
 
+/** "Aavin Milk 500 ml" -> "Aavin Milk": the pack size is noise in a spoken list. */
+export function shortName(name: string): string {
+  const n = cleanName(name).replace(/\s+\d+(?:\.\d+)?\s*(?:g|kg|ml|l|L|pcs)$/i, '').trim();
+  return n || cleanName(name);
+}
+
+/** The expiring line ("3 items expire this week: Aavin Milk today, …"), or null when none. */
+export function expiringLine(b: Pick<Briefing, 'expiring' | 'expiring_count'>, lang: Language, k = 3): string | null {
+  const items: readonly ExpiringItem[] = b.expiring ?? [];
+  const n = Math.max(b.expiring_count ?? 0, items.length);
+  if (n <= 0) return null;
+  const w = WORDS[lang];
+  const shown = items.slice(0, k);
+  if (shown.length === 0) return w.expiringCount(n);
+  const list = shown.map((it) => `${shortName(it.name)} ${w.when(it.days_left)}`).join(', ');
+  return w.expiring(list, n, n - shown.length);
+}
+
 /** Symbols a speech voice stumbles on, spelled out. */
 export function toSpeech(text: string, lang: Language): string {
   return lang === 'en' ? text.replace(/(\d)×/g, '$1 times') : text;
 }
 
 /**
- * Builds the script. Order: greeting, yesterday, out of stock, low stock, waiting orders, festival.
- * To stay within 60 words the stock lists shrink first (2 names, then 1, then just a count), then
- * the greeting goes. The festival lines are never cut.
+ * Builds the script. Order: greeting, yesterday, out of stock, low stock, waiting orders, expiring,
+ * festival. To stay within 70 words the stock lists shrink first (2 names, then 1, then just a
+ * count), then the expiring list (3, 2, 1 names, then a count), then the greeting goes. The
+ * expiring count and the festival lines are never cut.
  */
 export function buildBriefingScript(b: Briefing, lang: Language): BriefingScript {
   const w = WORDS[lang];
@@ -176,15 +215,19 @@ export function buildBriefingScript(b: Briefing, lang: Language): BriefingScript
       : w.low(stockList(w, shown, lang, true), b.low_stock_count - shown.length);
   };
 
-  const attempts: { greet: boolean; out: number; low: number; stock: boolean; yesterday: boolean }[] = [
-    { greet: true, out: 2, low: 2, stock: true, yesterday: true },
-    { greet: true, out: 2, low: 1, stock: true, yesterday: true },
-    { greet: true, out: 1, low: 1, stock: true, yesterday: true },
-    { greet: true, out: 1, low: 0, stock: true, yesterday: true },
-    { greet: true, out: 0, low: 0, stock: true, yesterday: true },
-    { greet: false, out: 0, low: 0, stock: true, yesterday: true },
-    { greet: false, out: 0, low: 0, stock: false, yesterday: true },
-    { greet: false, out: 0, low: 0, stock: false, yesterday: false },
+  type Attempt = { greet: boolean; out: number; low: number; stock: boolean; yesterday: boolean; exp: number };
+  const attempts: Attempt[] = [
+    { greet: true, out: 2, low: 2, stock: true, yesterday: true, exp: 3 },
+    { greet: true, out: 2, low: 1, stock: true, yesterday: true, exp: 3 },
+    { greet: true, out: 1, low: 1, stock: true, yesterday: true, exp: 3 },
+    { greet: true, out: 1, low: 0, stock: true, yesterday: true, exp: 3 },
+    { greet: true, out: 0, low: 0, stock: true, yesterday: true, exp: 3 },
+    { greet: true, out: 0, low: 0, stock: true, yesterday: true, exp: 2 },
+    { greet: true, out: 0, low: 0, stock: true, yesterday: true, exp: 1 },
+    { greet: false, out: 0, low: 0, stock: true, yesterday: true, exp: 1 },
+    { greet: false, out: 0, low: 0, stock: false, yesterday: true, exp: 1 },
+    { greet: false, out: 0, low: 0, stock: false, yesterday: true, exp: 0 },
+    { greet: false, out: 0, low: 0, stock: false, yesterday: false, exp: 0 },
   ];
   let text = '';
   for (const a of attempts) {
@@ -194,6 +237,7 @@ export function buildBriefingScript(b: Briefing, lang: Language): BriefingScript
       a.stock ? out(a.out) : null,
       a.stock ? low(a.low) : null,
       a.yesterday ? orders : null,
+      expiringLine(b, lang, a.exp),
       ...tail,
     ].filter((p): p is string => !!p);
     text = parts.join(' ');

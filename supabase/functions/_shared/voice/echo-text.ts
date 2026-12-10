@@ -2,7 +2,8 @@
 // Tamil and Hindi use native script so the browser's ta-IN / hi-IN voices read them properly.
 import type { Intent } from '../contracts/intents.ts';
 import type { CatalogueItem, Language, PaymentMode, Unit } from '../contracts/types.ts';
-import type { StockAnswer, StockCount, VoiceContext, VoiceMode } from '../contracts/voice.ts';
+import type { ExpiringItem, StockAnswer, StockCount, VoiceContext, VoiceMode } from '../contracts/voice.ts';
+import { formatShortDate } from '../lang/dates.ts';
 import { labelOf } from '../lang/match.ts';
 import { formatINR, lineAmountPaise } from '../money.ts';
 
@@ -33,6 +34,19 @@ interface Words {
   received: string;
   briefing_play: string;
   briefing_stop: string;
+  /** Round 4. */
+  price_set: (name: string, amount: string) => string;
+  price_confirm: (name: string, amount: string) => string;
+  /** "Rate ₹50" for the last item when the server does not know its name. */
+  price_last: (amount: string) => string;
+  expiry: (date: string) => string;
+  new_item: (details: string) => string;
+  is_this: (label: string) => string;
+  packets: (n: number) => string;
+  screen: Record<'counter' | 'orders' | 'stock' | 'settings', string>;
+  expiring_head: string;
+  expiring_none: string;
+  expiring_check: string;
 }
 
 const WORDS: Record<Language, Words> = {
@@ -59,6 +73,17 @@ const WORDS: Record<Language, Words> = {
     received: 'Stock in',
     briefing_play: "Today's briefing",
     briefing_stop: 'Briefing stopped',
+    price_set: (name, amt) => `${name}: rate ${amt}`,
+    price_confirm: (name, amt) => `${name} rate ${amt}? Please confirm`,
+    price_last: (amt) => `Rate ${amt}`,
+    expiry: (d) => `expiry ${d}`,
+    new_item: (d) => `New item: ${d}. Please confirm`,
+    is_this: (label) => `Is this ${label}?`,
+    packets: (n) => `${n} ${n === 1 ? 'packet' : 'packets'}`,
+    screen: { counter: 'Opening the counter', orders: 'Opening orders', stock: 'Opening stock', settings: 'Opening settings' },
+    expiring_head: 'Expiring soon',
+    expiring_none: 'Nothing expires in the next 7 days',
+    expiring_check: 'Here is what is expiring soon',
   },
   ta: {
     bill: (n) => `பில் ${n}`,
@@ -83,6 +108,17 @@ const WORDS: Record<Language, Words> = {
     received: 'ஸ்டாக் வரவு',
     briefing_play: 'இன்றைய நிலவரம்',
     briefing_stop: 'நிறுத்திட்டேன்',
+    price_set: (name, amt) => `${name} விலை ${amt}`,
+    price_confirm: (name, amt) => `${name} விலை ${amt}? உறுதி செய்யுங்க`,
+    price_last: (amt) => `விலை ${amt}`,
+    expiry: (d) => `காலாவதி ${d}`,
+    new_item: (d) => `புது பொருள்: ${d}. உறுதி செய்யுங்க`,
+    is_this: (label) => `இது ${label} ஆ?`,
+    packets: (n) => `${n} பாக்கெட்`,
+    screen: { counter: 'பில் திரை திறக்கிறேன்', orders: 'ஆர்டர்கள் திறக்கிறேன்', stock: 'ஸ்டாக் திறக்கிறேன்', settings: 'செட்டிங்ஸ் திறக்கிறேன்' },
+    expiring_head: 'சீக்கிரம் காலாவதி ஆகுது',
+    expiring_none: 'அடுத்த 7 நாளில் எதுவும் காலாவதி ஆகவில்லை',
+    expiring_check: 'காலாவதி ஆகும் பொருட்கள் இதோ',
   },
   hi: {
     bill: (n) => `बिल ${n}`,
@@ -107,6 +143,17 @@ const WORDS: Record<Language, Words> = {
     received: 'स्टॉक आया',
     briefing_play: 'आज का हिसाब',
     briefing_stop: 'रोक दिया',
+    price_set: (name, amt) => `${name} का रेट ${amt}`,
+    price_confirm: (name, amt) => `${name} का रेट ${amt}? कन्फर्म कीजिए`,
+    price_last: (amt) => `रेट ${amt}`,
+    expiry: (d) => `एक्सपायरी ${d}`,
+    new_item: (d) => `नया आइटम: ${d}. कन्फर्म कीजिए`,
+    is_this: (label) => `क्या यह ${label} है?`,
+    packets: (n) => `${n} पैकेट`,
+    screen: { counter: 'बिल स्क्रीन खोल रहा हूँ', orders: 'ऑर्डर खोल रहा हूँ', stock: 'स्टॉक खोल रहा हूँ', settings: 'सेटिंग्स खोल रहा हूँ' },
+    expiring_head: 'जल्द एक्सपायर होंगे',
+    expiring_none: 'अगले 7 दिन में कुछ एक्सपायर नहीं हो रहा',
+    expiring_check: 'जल्द एक्सपायर होने वाले आइटम ये हैं',
   },
 };
 
@@ -117,23 +164,29 @@ const WORDS: Record<Language, Words> = {
  *  - repeat:   nothing usable was heard; say it again or pick a common item.
  *  - quantity: the product is known but the number heard cannot be a quantity (e.g. "4821").
  */
-export type ClarifyKind = 'which' | 'repeat' | 'quantity';
+export type ClarifyKind = 'which' | 'repeat' | 'quantity' | 'price' | 'name';
 
 const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
   en: {
     which: 'Which one did you mean?',
     repeat: "Didn't catch that. Say it again, or pick one.",
     quantity: 'How many? Please say the quantity again.',
+    price: 'What is the rate? Please say the price again.',
+    name: 'Which item is it? Please say the item name.',
   },
   ta: {
     which: 'எது வேணும்?',
     repeat: 'புரியவில்லை. மறுபடி சொல்லுங்க, இல்லை ஒன்றைத் தேர்ந்தெடுங்க.',
     quantity: 'எவ்வளவு வேணும்? அளவை மறுபடி சொல்லுங்க.',
+    price: 'விலை என்ன? மறுபடி சொல்லுங்க.',
+    name: 'இது எந்த பொருள்? பெயரைச் சொல்லுங்க.',
   },
   hi: {
     which: 'कौन सा चाहिए?',
     repeat: 'समझ नहीं आया। फिर से बोलिए, या एक चुनिए।',
     quantity: 'कितना चाहिए? मात्रा फिर से बोलिए।',
+    price: 'रेट क्या है? दाम फिर से बोलिए।',
+    name: 'यह कौन सा आइटम है? आइटम का नाम बोलिए।',
   },
 };
 
@@ -176,6 +229,10 @@ export interface EchoInput {
   stockAnswers?: readonly StockAnswer[];
   /** Owner mode: exact counts for query_stock. */
   stockCounts?: readonly StockCount[];
+  /** Owner query_expiring: the RPC's answer, or null when it could not be read. */
+  expiring?: readonly ExpiringItem[] | null;
+  /** 'YYYY-MM-DD', for short dates ("15 Dec"). */
+  today?: string;
 }
 
 /** "12", "2.5", and the unit for loose goods: "40 kg", "3 l". Packs carry no unit word. */
@@ -274,7 +331,8 @@ export function buildEcho(input: EchoInput): string {
           const item = byId.get(it.shop_product_id);
           const unit: Unit = item?.is_loose ? item.unit : 'pcs';
           const name = item ? labelOf(item) : it.shop_product_id;
-          return unit === 'pcs' ? `${formatStockQty(it.qty, unit)} × ${name}` : `${formatStockQty(it.qty, unit)} ${name}`;
+          const line = unit === 'pcs' ? `${formatStockQty(it.qty, unit)} × ${name}` : `${formatStockQty(it.qty, unit)} ${name}`;
+          return it.expiry ? `${line}, ${w.expiry(formatShortDate(it.expiry, input.today))}` : line;
         });
         put(`receive:${intent.items.map((i) => i.shop_product_id).join(',')}`, `${w.received}: ${lines.join(', ')}`);
         break;
@@ -288,6 +346,44 @@ export function buildEcho(input: EchoInput): string {
       case 'ask_clarification':
         put('ask', intent.question);
         break;
+      case 'set_price': {
+        const item = intent.shop_product_id ? byId.get(intent.shop_product_id) : undefined;
+        const amt = formatINR(intent.price_paise);
+        const name = item ? labelOf(item) : null;
+        const text = name ? (intent.needs_confirm ? w.price_confirm(name, amt) : w.price_set(name, amt)) : w.price_last(amt);
+        put(`price:${intent.shop_product_id ?? 'last'}`, text);
+        break;
+      }
+      case 'add_product': {
+        if (intent.alternatives?.length) {
+          put(`new:${intent.name}`, w.is_this((intent.alternatives[0] as { label: string }).label));
+          break;
+        }
+        const size = intent.pack_size ? ` ${intent.pack_size} ${intent.unit === 'l' ? 'L' : (intent.unit ?? '')}`.trimEnd() : '';
+        const bits = [`${intent.name}${size}`];
+        if (intent.price_paise) bits.push(formatINR(intent.price_paise));
+        if (intent.qty) bits.push(intent.is_loose ? `${formatStockQty(intent.qty, intent.unit ?? 'kg')}` : w.packets(intent.qty));
+        if (intent.expiry) bits.push(w.expiry(formatShortDate(intent.expiry, input.today)));
+        put(`new:${intent.name}`, w.new_item(bits.join(', ')));
+        break;
+      }
+      case 'navigate':
+        put('navigate', w.screen[intent.screen]);
+        break;
+      case 'query_expiring': {
+        const list = input.expiring;
+        if (list === undefined || list === null) put('expiring', w.expiring_check);
+        else if (list.length === 0) put('expiring', w.expiring_none);
+        else
+          put(
+            'expiring',
+            `${w.expiring_head}: ${list
+              .slice(0, 3)
+              .map((e) => `${e.name} (${formatShortDate(e.expiry, input.today)})`)
+              .join(', ')}`,
+          );
+        break;
+      }
     }
   }
   return parts.map((p) => p.text).join('. ') || w.nothing;

@@ -12,11 +12,14 @@ import { buildUpiUri } from '@shared/upi.ts';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
+import { router } from 'expo-router';
 
+import { t as tr, useT } from '@/lib/i18n';
 import { unitLabel } from '@/lib/lineQty';
 import {
   BigButton,
   Icon,
+  PressableScale,
   LineItemRow,
   MoneyText,
   colors,
@@ -29,6 +32,9 @@ import {
 } from '@/ui';
 
 import { useCloseFlow } from './closeFlow';
+import { localizeError } from './errors';
+import { isDemoUpi } from './settings';
+import { payModeLabel } from './voiceActions';
 
 export interface CloseBillSheetProps {
   /** Overlay inside the parent view instead of a Modal (the owner dock stays usable). */
@@ -38,7 +44,7 @@ export interface CloseBillSheetProps {
 type Closed = RpcReturns<'close_bill'>;
 
 const errMsg = (e: unknown) =>
-  e instanceof Error && e.message ? e.message : 'Something went wrong';
+  e instanceof Error && e.message ? e.message : tr('common.error');
 
 function receiptText(shopName: string, r: Closed): string {
   const rows = r.lines.map(
@@ -48,11 +54,11 @@ function receiptText(shopName: string, r: Closed): string {
   const when = new Date(r.created_at).toLocaleString();
   return [
     shopName,
-    `Bill ${r.bill_no}  ${when}`,
+    `${tr('common.billNo', { n: r.bill_no })}  ${when}`,
     '',
     ...rows,
     '',
-    `Total ${formatINR(r.total_paise)}`,
+    `${tr('common.total')} ${formatINR(r.total_paise)}`,
   ].join('\n');
 }
 
@@ -100,6 +106,8 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
   const endsAt = useCloseFlow((s) => s.endsAt);
   const secondsLeft = useCountdown(phase === 'countdown' ? endsAt : null);
   const flow = useCloseFlow.getState;
+  const t = useT();
+  const demoUpi = isDemoUpi(shop.upi_vpa);
 
   const previewTotal = useMemo(
     () => bill.lines.reduce((s, l) => s + l.amount_paise, 0),
@@ -113,12 +121,12 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
     async (mode: PaymentMode) => {
       try {
         await flow().pay(mode);
-        showToast(`Bill ${billNo} paid: ${mode.toUpperCase()}`);
+        showToast(t('close.paidToast', { n: billNo, mode: payModeLabel(mode) }));
       } catch (e) {
         showToast(errMsg(e), 'error');
       }
     },
-    [billNo, flow],
+    [billNo, flow, t],
   );
 
   const share = useCallback(async () => {
@@ -127,25 +135,25 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
     try {
       const nav = Platform.OS === 'web' && typeof navigator !== 'undefined' ? navigator : undefined;
       if (nav && typeof nav.share === 'function') {
-        await nav.share({ title: `${shop.name} bill ${result.bill_no}`, text });
+        await nav.share({ title: `${shop.name} · ${t('common.billNo', { n: result.bill_no })}`, text });
         return;
       }
       if (nav?.clipboard?.writeText) {
         await nav.clipboard.writeText(text);
-        showToast('Receipt copied');
+        showToast(t('close.copied'));
         return;
       }
-      showToast('Sharing is not available here', 'error');
+      showToast(t('close.noShare'), 'error');
     } catch (e) {
       if (e instanceof Error && e.name === 'AbortError') return; // user cancelled the share sheet
       try {
         await navigator.clipboard.writeText(text);
-        showToast('Receipt copied');
+        showToast(t('close.copied'));
       } catch {
-        showToast('Could not share the receipt', 'error');
+        showToast(t('close.shareFailed'), 'error');
       }
     }
-  }, [result, shop.name]);
+  }, [result, shop.name, t]);
 
   const upiUri = useMemo(() => {
     if (!showQr || total <= 0) return null;
@@ -154,7 +162,7 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
         vpa: shop.upi_vpa,
         name: shop.name,
         amountPaise: total,
-        note: `Bill ${billNo}`,
+        note: tr('common.billNo', { n: billNo }, 'en'),
       });
     } catch {
       return null;
@@ -163,10 +171,10 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
 
   const payButtons = (
     <>
-      <Text style={styles.payPrompt}>How did they pay? Say it or tap.</Text>
+      <Text style={styles.payPrompt}>{t('close.howPaid')}</Text>
       <View style={styles.payRow}>
         <BigButton
-          label="UPI"
+          label={t('pay.upi')}
           icon="qr"
           testID="pay-upi"
           onPress={() => void doPay('upi')}
@@ -174,7 +182,7 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
           style={styles.flex}
         />
         <BigButton
-          label="Cash"
+          label={t('pay.cash')}
           icon="cash"
           variant="success"
           testID="pay-cash"
@@ -183,7 +191,7 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
           style={styles.flex}
         />
         <BigButton
-          label="Credit"
+          label={t('pay.credit')}
           icon="book"
           testID="pay-credit"
           onPress={() => void doPay('credit')}
@@ -206,7 +214,7 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
                 <View style={styles.reviewIcon}>
                   <Icon name="receipt" size={26} color={colors.primary} />
                 </View>
-                <Text style={styles.title}>Bill {bill.bill_no}</Text>
+                <Text style={styles.title}>{t('common.billNo', { n: bill.bill_no })}</Text>
               </View>
               <View style={styles.lines}>
                 {bill.lines.map((l) => (
@@ -221,26 +229,26 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
                 ))}
               </View>
               <View style={styles.totalRow}>
-                <Text style={styles.totalLabel}>Total</Text>
+                <Text style={styles.totalLabel}>{t('common.total')}</Text>
                 <MoneyText paise={previewTotal} total />
               </View>
               {error ? (
                 <View style={styles.errorBox}>
                   <Icon name="alert" size={20} color={colors.danger} />
                   <Text accessibilityRole="alert" style={styles.error}>
-                    {error}
+                    {localizeError(error)}
                   </Text>
                 </View>
               ) : null}
               <BigButton
-                label={error ? 'Retry close bill' : 'Close bill'}
+                label={error ? t('close.retry') : t('close.close')}
                 icon="checkCircle"
                 variant="success"
                 testID="close-bill"
                 onPress={() => void flow().confirm()}
               />
               <BigButton
-                label="Back"
+                label={t('common.back')}
                 testID="close-bill-back"
                 onPress={() => flow().dismiss()}
                 variant="ghost"
@@ -255,16 +263,16 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
                       <Icon name="check" size={28} color="#FFFFFF" strokeWidth={3.5} />
                     </View>
                     <Text style={styles.successText} testID="close-bill-paid">
-                      Paid · {(paidMode ?? '').toUpperCase()}
+                      {t('close.paid', { mode: paidMode ? payModeLabel(paidMode) : '' })}
                     </Text>
                   </View>
                 ) : phase === 'countdown' ? (
                   <View style={styles.countRow}>
                     <Text style={styles.countText} testID="close-countdown">
-                      Closing Bill {bill.bill_no} in {secondsLeft ?? 0}…
+                      {t('close.closingIn', { n: bill.bill_no, s: secondsLeft ?? 0 })}
                     </Text>
                     <BigButton
-                      label="Undo"
+                      label={t('common.undo')}
                       icon="undo"
                       testID="close-undo"
                       variant="secondary"
@@ -273,25 +281,42 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
                     />
                   </View>
                 ) : phase === 'closing' ? (
-                  <Text style={styles.countText}>Closing Bill {bill.bill_no}…</Text>
+                  <Text style={styles.countText}>{t('close.closing', { n: bill.bill_no })}</Text>
                 ) : (
                   <View style={styles.successRow}>
                     <View style={styles.successIcon}>
                       <Icon name="check" size={28} color="#FFFFFF" strokeWidth={3.5} />
                     </View>
-                    <Text style={styles.successText}>Bill {billNo} closed</Text>
+                    <Text style={styles.successText}>{t('close.closed', { n: billNo })}</Text>
                   </View>
                 )}
               </View>
               <View style={styles.bigTotal}>
-                <Text style={styles.bigTotalLabel}>Bill {billNo}</Text>
+                <Text style={styles.bigTotalLabel}>{t('common.billNo', { n: billNo })}</Text>
                 <MoneyText paise={total} total />
               </View>
               {upiUri && phase !== 'paid' ? (
                 <View
                   style={[styles.qr, shadow.md]}
-                  accessibilityLabel={`UPI QR for ${formatINR(total)}`}
+                  accessibilityLabel={t('close.qrA11y', { amount: formatINR(total) })}
                 >
+                  {demoUpi ? (
+                    <View style={styles.demoWarn} testID="demo-upi-warning" accessibilityRole="alert">
+                      <Icon name="alert" size={20} color={colors.warn} strokeWidth={2.5} />
+                      <Text style={styles.demoWarnText}>{t('close.demoUpi')}</Text>
+                      <PressableScale
+                        accessibilityRole="link"
+                        onPress={() => {
+                          flow().dismiss();
+                          router.navigate('/owner/settings');
+                        }}
+                        style={styles.demoLink}
+                        testID="demo-upi-settings"
+                      >
+                        <Text style={styles.demoLinkText}>{t('close.openSettings')}</Text>
+                      </PressableScale>
+                    </View>
+                  ) : null}
                   <View style={styles.qrFrame}>
                     <QRCode value={upiUri} size={200} color={colors.text} />
                   </View>
@@ -303,7 +328,7 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
                 <View style={[styles.receipt, shadow.sm]}>
                   <Text style={styles.shopName}>{shop.name}</Text>
                   <Text style={styles.subCenter}>
-                    Bill {result.bill_no} · {new Date(result.created_at).toLocaleString()}
+                    {t('common.billNo', { n: result.bill_no })} · {new Date(result.created_at).toLocaleString()}
                   </Text>
                   <View style={styles.dash} />
                   <View style={styles.lines}>
@@ -322,7 +347,7 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
               ) : null}
               {result ? (
                 <BigButton
-                  label="Share receipt"
+                  label={t('close.share')}
                   icon="share"
                   testID="share-receipt"
                   onPress={share}
@@ -331,7 +356,7 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
               ) : null}
               {phase === 'closed' || phase === 'paid' ? (
                 <BigButton
-                  label="Done"
+                  label={t('common.done')}
                   testID="close-bill-done"
                   onPress={() => flow().dismiss()}
                   variant="ghost"
@@ -346,6 +371,34 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
 }
 
 const styles = StyleSheet.create({
+  demoWarn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: space.sm,
+    alignSelf: 'stretch',
+    padding: space.sm + 4,
+    borderRadius: radius.md,
+    backgroundColor: colors.warnBg,
+    borderWidth: 1,
+    borderColor: '#FFDBC8',
+  },
+  demoWarnText: {
+    fontFamily: fonts.body,
+    flex: 1,
+    minWidth: 180,
+    fontSize: fontSize.small,
+    fontWeight: '700',
+    color: colors.warn,
+  },
+  demoLink: { minHeight: 48, justifyContent: 'center', paddingHorizontal: space.sm },
+  demoLinkText: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '800',
+    color: colors.primaryDark,
+    textDecorationLine: 'underline',
+  },
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(24,28,29,0.55)',

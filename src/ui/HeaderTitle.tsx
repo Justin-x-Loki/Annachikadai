@@ -14,12 +14,15 @@ export function HeaderTitle({
   caption,
   icon = 'store',
   captionLarge = false,
+  titleLines = 1,
 }: {
   title: string;
   caption?: string;
   icon?: IconName;
   /** Caption at body size (owner screens: no text under 18 px). */
   captionLarge?: boolean;
+  /** Lines the title may wrap to (phone owner header: 2, so a long shop name is never cut). */
+  titleLines?: number;
 }) {
   return (
     <View style={styles.row}>
@@ -27,7 +30,7 @@ export function HeaderTitle({
         <Icon name={icon} size={22} color="#FFFFFF" strokeWidth={2.5} />
       </View>
       <View style={styles.texts}>
-        <Text style={styles.title} numberOfLines={1}>
+        <Text style={[styles.title, titleLines > 1 && styles.titleWrap]} numberOfLines={titleLines}>
           {title}
         </Text>
         {caption ? (
@@ -57,6 +60,7 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     color: '#FFFFFF',
   },
+  titleWrap: { fontSize: fontSize.base - 2, lineHeight: 24 },
   caption: {
     fontFamily: fonts.body,
     fontSize: 14,

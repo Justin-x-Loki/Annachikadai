@@ -8,6 +8,7 @@ import { fetchSpeech, SPEECH_TIMEOUT_MS } from '@/lib/voice';
 
 import { createBrowserTts, NotImplemented } from './browserTts.ts';
 import type { Tts, TtsSpeakOptions } from './types.ts';
+import { ttsStarted } from './voiceActivity.ts';
 
 export { NotImplemented };
 
@@ -56,9 +57,11 @@ export function createTts(): Tts {
     }
     const mine = seq;
     let ended = false;
+    let endActivity: (() => void) | null = null; // hands-free listening pauses while this plays
     const end = () => {
       if (ended) return;
       ended = true;
+      endActivity?.();
       opts?.onEnd?.();
     };
     const ctrl = new AbortController();
@@ -91,6 +94,7 @@ export function createTts(): Tts {
       };
       audio.onerror = fallBack;
       await audio.play(); // rejects when autoplay is blocked: the browser voice tries instead
+      if (mine === seq && !ended) endActivity = ttsStarted();
     })().catch(() => {
       clearTimeout(timer);
       fallBack();

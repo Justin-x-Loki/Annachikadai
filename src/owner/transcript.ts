@@ -7,6 +7,7 @@ import type { BillNo } from '@shared/contracts/types.ts';
 import { lineQty, lineUnit } from '@/lib/lineQty';
 
 import { isBillNo, type BillsState, type CatalogueIndex } from './applyIntents.ts';
+import { t } from '@/lib/i18n.ts';
 
 export function cleanName(name: string): string {
   return name.replace(/\s*\(loose\)\s*$/i, '').trim();
@@ -80,16 +81,16 @@ export function summariseIntents(
         break;
       case 'cancel_bill':
         seeBill(intent.bill_no);
-        parts.push('cancel');
+        parts.push(t('heard.cancel'));
         break;
       case 'mark_order_ready':
-        parts.push(`Order ${intent.order_code} ready`);
+        parts.push(t('heard.orderReady', { code: intent.order_code }));
         break;
       case 'pickup_order':
-        parts.push(`Order ${intent.order_code} pickup`);
+        parts.push(t('heard.orderPickup', { code: intent.order_code }));
         break;
       case 'mark_paid':
-        parts.push(intent.mode_inferred ? 'paid' : `paid ${intent.mode.toUpperCase()}`);
+        parts.push(intent.mode_inferred ? t('heard.paid') : t('heard.paidMode', { mode: intent.mode.toUpperCase() }));
         break;
       case 'query_stock': {
         const names = intent.shop_product_ids.map(nameOf).filter((n): n is string => n !== null);
@@ -118,7 +119,7 @@ export function summariseIntents(
 
   if (billRelated) {
     const n = bill ?? after.active;
-    if (n !== null) parts.unshift(`Bill ${n}`);
+    if (n !== null) parts.unshift(t('common.billNo', { n }));
   }
   return parts.length > 0 ? parts.join(' · ') : null;
 }

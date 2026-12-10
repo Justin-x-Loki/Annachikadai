@@ -30,6 +30,8 @@ export interface OrderChannelResult {
 export interface StockLevels {
   stock: number;
   reorder_level: number;
+  /** Nearest expiry (0016); undefined on a database without the column. */
+  expires_on?: string | null;
 }
 
 export interface ShopStockResult {
@@ -39,6 +41,8 @@ export interface ShopStockResult {
   refetch(): Promise<void>;
   /** Apply a known change at once (the adjust_stock result), without waiting for Realtime. */
   setLevel(shopProductId: Uuid, stock: number): void;
+  /** Apply a known expiry change (adjust_stock / set_expiry result, 0016) at once. */
+  setExpiresOn(shopProductId: Uuid, expiresOn: string | null): void;
 }
 
 export interface StockChannelResult {
@@ -328,12 +332,13 @@ export function useShopStock(shopId: Uuid | null): ShopStockResult {
     for (let from = 0; ; from += 1000) {
       const { data, error } = await supabase
         .from('shop_products')
-        .select('id, stock, reorder_level')
+        // '*' rather than a column list: expires_on (0016) may not exist on an older database.
+        .select('*')
         .eq('shop_id', shopId)
         .order('id')
         .range(from, from + 999);
       if (error) throw error;
-      for (const r of data) levels[r.id] = { stock: Number(r.stock), reorder_level: Number(r.reorder_level) };
+      for (const r of data) levels[r.id] = toLevels(r);
       if (data.length < 1000) break;
     }
     if (mine === seq.current) setState({ shopId, levels, loaded: true });
@@ -351,11 +356,8 @@ export function useShopStock(shopId: Uuid | null): ShopStockResult {
       }
       return;
     }
-    const row = change.new as { id: string; stock: number; reorder_level: number };
-    setState((s) => ({
-      ...s,
-      levels: { ...s.levels, [row.id]: { stock: Number(row.stock), reorder_level: Number(row.reorder_level) } },
-    }));
+    const row = change.new as { id: string; stock: number; reorder_level: number; expires_on?: string | null };
+    setState((s) => ({ ...s, levels: { ...s.levels, [row.id]: toLevels(row) } }));
   }, []);
 
   const refetch = useLive({ key: shopId, table: 'shop_products', filter: `shop_id=eq.${shopId}`, load, onChange });
@@ -368,13 +370,28 @@ export function useShopStock(shopId: Uuid | null): ShopStockResult {
     });
   }, []);
 
+  const setExpiresOn = useCallback((shopProductId: Uuid, expiresOn: string | null) => {
+    setState((s) => {
+      const old = s.levels[shopProductId];
+      if (!old) return s;
+      return { ...s, levels: { ...s.levels, [shopProductId]: { ...old, expires_on: expiresOn } } };
+    });
+  }, []);
+
   const current = state.shopId === shopId;
   return {
     levels: current ? state.levels : EMPTY_LEVELS,
     loading: shopId !== null && !(current && state.loaded),
     refetch,
     setLevel,
+    setExpiresOn,
   };
 }
 
 const EMPTY_LEVELS: Record<Uuid, StockLevels> = {};
+
+function toLevels(r: { stock: number; reorder_level: number; expires_on?: string | null }): StockLevels {
+  const l: StockLevels = { stock: Number(r.stock), reorder_level: Number(r.reorder_level) };
+  if (r.expires_on !== undefined) l.expires_on = r.expires_on;
+  return l;
+}

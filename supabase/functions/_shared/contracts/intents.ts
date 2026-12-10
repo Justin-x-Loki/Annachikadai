@@ -7,6 +7,10 @@ import { PAYMENT_MODES, UNITS } from './types.ts';
 export const BillNoSchema = z.number().int().min(1).max(5);
 export const IdSchema = z.string().min(1);
 export const ConfidenceSchema = z.number().min(0).max(1);
+/** A calendar date, 'YYYY-MM-DD'. */
+export const IsoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/** Shop rates: ₹1 .. ₹1,00,000 (the bounds of the set_price RPC). */
+export const PriceSchema = z.number().int().min(100).max(10_000_000);
 
 /** Below this, a line is added with a "?" marker and choice chips. */
 export const LOW_CONFIDENCE = 0.75;
@@ -104,6 +108,8 @@ export const ReceiveStockItemSchema = z.object({
   shop_product_id: IdSchema,
   /** Packs, or kg / l for loose goods: the same unit the shop's stock is kept in. */
   qty: z.number().positive(),
+  /** Round 4: expiry of this delivery ("expiry naalaikku", "best before March"), when spoken or read. */
+  expiry: IsoDateSchema.nullable().optional(),
 });
 export type ReceiveStockItem = z.infer<typeof ReceiveStockItemSchema>;
 
@@ -111,6 +117,56 @@ export type ReceiveStockItem = z.infer<typeof ReceiveStockItemSchema>;
 export const ReceiveStockIntent = z.object({
   type: z.literal('receive_stock'),
   items: z.array(ReceiveStockItemSchema).min(1),
+});
+
+/**
+ * Owner: change a shop rate ("Surf rate 62", "Parle-G vilai pathu rubai", "sugar ka rate 46 karo").
+ * price_paise is per pack, or per kg / l for loose goods. "onnu 50 rs" right after adding or
+ * receiving ONE item comes back with applies_to 'last_item': shop_product_id is that item when the
+ * client sent it in context.last_action, and absent when the last item is a pending add_product.
+ * needs_confirm: the pack was picked by price, not by the words ("Surf" = 500 g or 1 kg; ₹62 fits 500 g).
+ */
+export const SetPriceIntent = z.object({
+  type: z.literal('set_price'),
+  shop_product_id: IdSchema.optional(),
+  price_paise: PriceSchema,
+  applies_to: z.literal('last_item').optional(),
+  needs_confirm: z.boolean().optional(),
+});
+
+/**
+ * Owner: add an item the shop does not stock yet ("pudhu item add pannu: Tiger biscuit, anju rubai,
+ * irupadhu packet"), or a product read from a photo that matched nothing. Never applied blindly:
+ * needs_confirm is always true. alternatives: up to 3 near matches ("Is this Surf Excel 500 g?").
+ */
+export const AddProductIntent = z.object({
+  type: z.literal('add_product'),
+  name: z.string().min(1).max(120),
+  brand: z.string().max(60).nullable().optional(),
+  pack_size: z.number().positive().nullable().optional(),
+  unit: z.enum(UNITS).optional(),
+  is_loose: z.boolean().optional(),
+  price_paise: PriceSchema.nullable().optional(),
+  mrp_paise: PriceSchema.nullable().optional(),
+  /** Opening stock (packs, or kg / l when loose). */
+  qty: z.number().positive().optional(),
+  expiry: IsoDateSchema.nullable().optional(),
+  needs_confirm: z.literal(true),
+  alternatives: z.array(z.object({ shop_product_id: IdSchema, label: z.string() })).max(3).optional(),
+  /** Where the details came from. */
+  source: z.enum(['voice', 'image']).optional(),
+});
+
+export const SCREENS = ['counter', 'orders', 'stock', 'settings'] as const;
+/** Owner: go to a screen ("stock kaattu", "orders dikhao", "open settings", "bill screen"). */
+export const NavigateIntent = z.object({
+  type: z.literal('navigate'),
+  screen: z.enum(SCREENS),
+});
+
+/** Owner: what is expiring soon ("enna expire aagudhu", "kya expire ho raha hai"). Answered in resolved.expiring. */
+export const QueryExpiringIntent = z.object({
+  type: z.literal('query_expiring'),
 });
 
 /** Owner: play ("briefing", "inniku enna", "aaj ka hisaab") or stop ("stop", "chup") the spoken briefing. */
@@ -129,9 +185,13 @@ export const AskClarificationIntent = z.object({
   options: z.array(ChoiceSchema).max(5),
   spoken_phrase: z.string(),
   /** What to do with the option the user picks. 'query_stock' / 'receive_stock' are owner-only. */
-  then: z.enum(['add_items', 'set_qty', 'query_stock', 'receive_stock']),
+  then: z.enum(['add_items', 'set_qty', 'query_stock', 'receive_stock', 'set_price']),
   /** Quantity heard, if any, applied once the user picks an option. */
   qty: z.number().positive().optional(),
+  /** then 'set_price': the rate heard, applied to the option picked. */
+  price_paise: PriceSchema.optional(),
+  /** then 'receive_stock': the expiry heard, applied to the option picked. */
+  expiry: IsoDateSchema.nullable().optional(),
   bill_no: BillNoSchema.optional(),
 });
 
@@ -150,6 +210,10 @@ export const IntentSchema = z.discriminatedUnion('type', [
   BriefingIntent,
   PlaceOrderIntent,
   AskClarificationIntent,
+  SetPriceIntent,
+  AddProductIntent,
+  NavigateIntent,
+  QueryExpiringIntent,
 ]);
 export type Intent = z.infer<typeof IntentSchema>;
 export type IntentType = Intent['type'];
@@ -168,6 +232,10 @@ export const OWNER_INTENTS = [
   'receive_stock',
   'briefing',
   'ask_clarification',
+  'set_price',
+  'add_product',
+  'navigate',
+  'query_expiring',
 ] as const satisfies readonly IntentType[];
 
 export const CUSTOMER_INTENTS = [

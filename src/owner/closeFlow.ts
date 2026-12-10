@@ -11,6 +11,7 @@ import { create } from 'zustand';
 import { markBillPaid } from '@/lib/db.ts';
 
 import { RPC_TIMEOUT_MS, RpcTimeout, withTimeout } from './rpcTimeout.ts';
+import { t } from '@/lib/i18n.ts';
 
 export type Closed = RpcReturns<'close_bill'>;
 export type ClosePhase = 'review' | 'countdown' | 'closing' | 'closed' | 'paid';
@@ -19,6 +20,7 @@ export const VOICE_CLOSE_UNDO_MS = 5_000;
 /** How long "Paid" stays on the sheet before it puts itself away. */
 export const PAID_LINGER_MS = 1_200;
 export { RPC_TIMEOUT_MS };
+/** English text of the close / payment timeouts (the UI shows t('close.timeout') / t('close.payTimeout')). */
 export const CLOSE_TIMEOUT_MESSAGE = 'No reply from the server. Check the network, then tap Retry close bill.';
 export const PAY_TIMEOUT_MESSAGE = 'No reply from the server. Check the network, then say or tap the payment again.';
 
@@ -55,7 +57,7 @@ export interface CloseFlowState {
   dismiss(): void;
 }
 
-const errMsg = (e: unknown) => (e instanceof Error && e.message ? e.message : 'Something went wrong');
+const errMsg = (e: unknown) => (e instanceof Error && e.message ? e.message : t('common.error'));
 
 let timer: ReturnType<typeof setTimeout> | null = null;
 let handlers: Pick<OpenCloseArgs, 'close' | 'onClosed' | 'onPaid'> | null = null;
@@ -107,7 +109,7 @@ export const useCloseFlow = create<CloseFlowState>((set, get) => ({
     inFlight = (async () => {
       const closing = h.close();
       try {
-        const r = await withTimeout(closing, CLOSE_TIMEOUT_MESSAGE);
+        const r = await withTimeout(closing, t('close.timeout'));
         if (handlers !== h) return r; // sheet was replaced meanwhile
         set({ result: r, phase: 'closed' });
         h.onClosed?.(r);
@@ -144,15 +146,15 @@ export const useCloseFlow = create<CloseFlowState>((set, get) => ({
 
   async pay(mode) {
     const s = get();
-    if (!s.bill || s.phase === null) throw new Error('No bill is waiting for payment');
-    if (s.paying) throw new Error('Payment is already being saved');
-    if (s.phase === 'paid') throw new Error(`Bill ${s.bill.bill_no} is already paid (${(s.paidMode ?? '').toUpperCase()})`);
+    if (!s.bill || s.phase === null) throw new Error(t('close.noneWaiting'));
+    if (s.paying) throw new Error(t('close.paying'));
+    if (s.phase === 'paid') throw new Error(t('close.alreadyPaid', { n: s.bill.bill_no, mode: (s.paidMode ?? '').toUpperCase() }));
     const result = s.result ?? (await get().confirm());
-    if (!result) throw new Error(get().error ?? `Could not close Bill ${s.bill.bill_no}`);
+    if (!result) throw new Error(get().error ?? t('close.failed', { n: s.bill.bill_no }));
     const h = handlers;
     set({ paying: mode });
     try {
-      await withTimeout(markBillPaid({ p_bill_id: result.bill_id, p_mode: mode }), PAY_TIMEOUT_MESSAGE);
+      await withTimeout(markBillPaid({ p_bill_id: result.bill_id, p_mode: mode }), t('close.payTimeout'));
       set({ paying: null, paidMode: mode, phase: 'paid' });
       h?.onPaid?.(mode, result);
       clearTimer();

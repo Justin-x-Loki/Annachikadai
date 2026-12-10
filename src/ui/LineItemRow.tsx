@@ -8,6 +8,7 @@ import { unitLabel } from '@/lib/lineQty';
 import { Icon } from './Icon';
 import { FadeIn, PressableScale } from './motion';
 import { colors, fonts, fontSize, radius, space } from './theme';
+import { useT } from '@/lib/i18n';
 
 export interface LineItemRowProps {
   name: string;
@@ -46,11 +47,12 @@ function Stepper({
   'name' | 'qty' | 'onIncrease' | 'onDecrease' | 'onRemove' | 'canDecrease'
 > & { unit: string }) {
   const removes = !canDecrease;
+  const t = useT();
   return (
     <View style={styles.stepper}>
       <PressableScale
         accessibilityRole="button"
-        accessibilityLabel={removes ? `Remove ${name}` : `Decrease ${name}`}
+        accessibilityLabel={removes ? t('line.remove', { name }) : t('line.decrease', { name })}
         onPress={removes ? onRemove : onDecrease}
         disabled={removes && !onRemove}
         to={0.9}
@@ -70,7 +72,7 @@ function Stepper({
       </View>
       <PressableScale
         accessibilityRole="button"
-        accessibilityLabel={`Increase ${name}`}
+        accessibilityLabel={t('line.increase', { name })}
         onPress={onIncrease}
         to={0.9}
         style={styles.stepBtn}
@@ -107,6 +109,7 @@ export function LineItemRow({
   testID,
 }: LineItemRowProps) {
   const shownUnit = unitLabel(unit, name);
+  const t = useT();
   const stepper = onIncrease && onDecrease;
   const qtyControl = stepper ? (
     <Stepper
@@ -134,7 +137,7 @@ export function LineItemRow({
   const tags =
     uncertain || stockTag ? (
       <View style={styles.subRow}>
-        {uncertain ? <Text style={[styles.sub, styles.textWarn]}>Check this item</Text> : null}
+        {uncertain ? <Text style={[styles.sub, styles.textWarn]}>{t('line.check')}</Text> : null}
         {stockTag ? (
           <View style={styles.stockTag}>
             <Text style={styles.stockTagText}>{stockTag}</Text>
@@ -142,7 +145,7 @@ export function LineItemRow({
         ) : null}
       </View>
     ) : null;
-  const a11y = `${name}, ${trimQty(qty)} ${shownUnit}${uncertain ? ', please check' : ''}`;
+  const a11y = `${name}, ${trimQty(qty)} ${shownUnit}${uncertain ? `, ${t('line.pleaseCheck')}` : ''}`;
 
   if (layout === 'table') {
     return (
@@ -206,7 +209,7 @@ export function LineItemRow({
           <Text style={styles.amount}>{formatINR(amountPaise)}</Text>
         </View>
         <View style={styles.cardBottom}>
-          <Text style={styles.qtyLabel}>Quantity</Text>
+          <Text style={styles.qtyLabel}>{t('line.quantity')}</Text>
           {qtyControl}
         </View>
       </View>
@@ -322,9 +325,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
+  // 56 px touch targets (phone fix, round 4).
   stepBtn: {
-    width: 48,
-    height: 48,
+    width: 56,
+    height: 56,
     borderRadius: radius.sm - 2,
     alignItems: 'center',
     justifyContent: 'center',

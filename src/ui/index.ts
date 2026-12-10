@@ -10,3 +10,5 @@ export { Icon, type IconName } from './Icon';
 export { MoneyText, type MoneyTextProps } from './MoneyText';
 export { FadeIn, PressableScale, useLoop, usePop } from './motion';
 export { hideToast, ToastProvider, showToast, useToast, type ToastOptions } from './Toast';
+export { LanguageButtons, type LanguageButtonsProps } from './LanguageButtons';
+export { talkTexts, useTalkTexts } from './talkTexts';

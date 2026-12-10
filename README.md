@@ -68,10 +68,13 @@ All are public (inlined into the web bundle) and protected by Supabase row-level
 | `EXPO_PUBLIC_SUPABASE_REGION` | Region of the Supabase project, e.g. `ap-south-1` (Edge Functions are invoked here) |
 | `EXPO_PUBLIC_DEMO_OWNER_EMAIL_PREFIX` | Demo owner login prefix: `<prefix>-<n>@annachikadai.test` (default `demo-owner`) |
 | `EXPO_PUBLIC_DEMO_OWNER_PASSWORD` | Demo owner password (public by design) |
+| `EXPO_PUBLIC_PICOVOICE_ACCESS_KEY` | Optional. Picovoice AccessKey for the "Hey Annachi" wake word in hands-free mode. Unset = no wake word (hands-free still works). Also needs two files in `public/wake/` and two npm packages: see `docs/hands-free.md`. |
 
 AI keys are never in the app. Speech-to-text (Sarvam AI) and the intent LLM (OpenRouter) are called
 only from the `voice` Edge Function, which reads these secrets: `SARVAM_API_KEY`,
-`OPENROUTER_API_KEY`, `LLM_MODEL`, optional `LLM_FALLBACK_MODELS`, and `ALLOWED_ORIGINS`.
+`OPENROUTER_API_KEY`, `LLM_MODEL`, optional `LLM_FALLBACK_MODELS`, `ALLOWED_ORIGINS`, and optional
+`LLM_VISION_MODEL` (the OpenRouter model that reads a photo for "Scan an item"; default
+`anthropic/claude-haiku-5.5`, falling back to the first `LLM_FALLBACK_MODELS` entry).
 Spoken replies come from Sarvam text-to-speech (bulbul) through the `tts` Edge Function, which reads
 `SARVAM_API_KEY`, `ALLOWED_ORIGINS` and three optional voice settings: `SARVAM_TTS_SPEAKER` (a
 speaker name for the model, e.g. `kavya`; default is Sarvam's own default speaker),
@@ -82,36 +85,75 @@ tests, from a gitignored `.env.local`.
 
 ## Go-live order
 
-Run these in order. Migrations 0009 to 0014 are applied on the hosted demo project (10 Dec 2026); before that they had only been run against a local PostgreSQL 16,
-not against a hosted Supabase project.
+Run these in order. Migrations 0009 to 0014 are applied on the hosted demo project (10 Dec 2026).
+Migrations 0015 to 0018 have only been run against a local PostgreSQL 16, not against hosted Supabase.
 
-1. **Scratch project first.** Apply migrations 0001 to 0014 (`supabase/migrations/`, in file-name
-   order) to a throwaway project or branch. Try `adjust_stock` and `get_briefing` as an owner, and
-   run `npm run seed -- --reset-demo` there (needs `SUPABASE_SERVICE_ROLE_KEY` in `.env.local`).
-2. **Type-check the Edge Function:** `cd supabase/functions && deno check voice/index.ts`.
-3. **Production migrations**, in order: 0009, 0010, 0011, 0012, 0013, 0014 (`supabase db push --linked`, or paste each
-   file into the SQL editor).
-4. **Deploy the voice function after migration 0010** (`supabase functions deploy voice`). It writes
-   the `voice_events` columns that 0010 adds; with 0010 missing, those inserts fail.
-5. **Set `ALLOWED_ORIGINS`** and redeploy the function so it picks the secret up. The function
-   answers browsers only from `localhost`, `127.0.0.1` and the listed origins (comma-separated, no
-   trailing slash):
+1. **Scratch project first.** Apply migrations 0001 to 0018 (`supabase/migrations/`, in file-name
+   order) to a throwaway project or branch. Try `adjust_stock`, `get_expiring`, `create_product` and
+   `get_briefing` as an owner, and run `npm run seed -- --reset-demo` there (needs
+   `SUPABASE_SERVICE_ROLE_KEY` in `.env.local`).
+2. **Type-check the Edge Functions:** `cd supabase/functions && deno check voice/index.ts tts/index.ts`.
+3. **Production migrations 0015, 0016, 0017, 0018**, in that order (`supabase db push --linked`, or
+   paste each file into the SQL editor): shop settings + UI language, expiry (`get_expiring`, the
+   4-argument `adjust_stock`, `set_expiry`), `create_product`, and `set_price` `above_mrp`. The app
+   keeps working on a database without them (settings, expiry and "Add item" then fail with a clear
+   message).
+4. **Deploy the voice function after the migrations**: `supabase secrets set LLM_VISION_MODEL=...`
+   (optional; the default is used when unset), then `supabase functions deploy voice`. The new voice
+   function reads `get_expiring` (0016) for "enna expire aagudhu" and degrades to a list-less answer
+   without it. Redeploy `tts` too if it changed (`supabase functions deploy tts`).
+5. **`ALLOWED_ORIGINS`** must list the app origin (comma-separated, no trailing slash); redeploy both
+   functions after changing it:
    ```bash
    supabase secrets set ALLOWED_ORIGINS="https://<your-app>.vercel.app,http://localhost:3000"
    supabase functions deploy voice
    supabase functions deploy tts
    ```
-6. **Reseed on demo day:** `npm run seed -- --reset-demo`. It wipes demo bills, orders and learned
-   aliases and restores stock and prices. "Yesterday" and the 400-day history are relative to the
-   day it runs.
-7. **Deploy the static export** (`npm run build:web`, output `dist/`). On Vercel: set the five
-   `EXPO_PUBLIC_*` variables for the Production environment, then `vercel --prod`. `vercel.json`
-   already sets the build command, the `dist` output folder and a catch-all rewrite so deep links
-   such as `/owner/counter` load. Redeploy after changing a variable. On Netlify or Cloudflare Pages
-   use the same build command and add a catch-all rewrite to `/index.html`.
+6. **Reseed:** `npm run seed -- --reset-demo`. It wipes demo bills, orders and learned aliases,
+   restores stock, prices, demo shop names and `demo.*` UPI IDs, and puts expiry dates on 8
+   perishables per shop. "Yesterday", the expiry dates and the 400-day history are relative to the
+   day it runs, so reseed on demo day. Add `--reset-onboarding` only to demo the first-run language
+   screen.
+7. **Deploy the static export** (`npm run build:web`, output `dist/`). On Vercel: set the
+   `EXPO_PUBLIC_*` variables for the Production environment (the Picovoice key only if you set up
+   the wake word), then `vercel --prod`. `vercel.json` already sets the build command, the `dist`
+   output folder and a catch-all rewrite so deep links such as `/owner/counter` load. Redeploy after
+   changing a variable. On Netlify or Cloudflare Pages use the same build command and add a
+   catch-all rewrite to `/index.html`.
 
 Install on a phone: open the hosted URL in Chrome on Android, menu, "Add to Home screen". The export
 carries a web app manifest and icons (`public/manifest.json`).
+
+## Hands-free listening
+
+On the owner talk dock, tap **Hands-free** once and just talk; tap it again to stop. Speech is
+detected on the device (no audio is sent until someone speaks), sent like a held command, and the app
+never re-hears its own reply. The dock shows the state in the UI language: listening, hearing you,
+sending, speaking, or asleep (after 25 s of quiet; tap to wake), with a live level bar. Hold-to-talk
+keeps working at any time. With the optional wake word set up (`EXPO_PUBLIC_PICOVOICE_ACCESS_KEY`,
+`docs/hands-free.md`) the dock reads "Say 'Hey Annachi'" instead and nothing is captured until then.
+
+Hands-free switches itself off when the tab is hidden, on sign-out, when the shop changes, and after
+three commands in a row that failed (it says why). While a voice close is counting down it pauses
+so a stray word cannot land on the bill being closed, then resumes. Settings has "Start hands-free
+when I open the counter" (off by default, stored on this device). Web only.
+
+## Scan an item
+
+"Scan item" (Stock, or More on the counter) opens the rear camera. Hold the talk button while
+showing the pack and say what to do, for example `idha add panniko, pathu vandhu iruku` ("add this,
+ten came in"). The frame at the moment you start talking goes with that one voice request; the
+`voice` function reads the pack with `LLM_VISION_MODEL`. A known item becomes a stock receipt with
+Undo; a new one opens a prefilled confirm card (name, pack, rate, MRP, quantity, expiry, with "did
+you mean" chips) and nothing is written until you confirm (tap, or say `seri` / `haan` / `ok`).
+The camera needs HTTPS or `localhost`.
+
+## Settings and UPI ID
+
+Owner Settings (gear on the counter, or say `open settings`) sets the app language (Tamil, Hindi,
+English; spoken replies follow it), the shop name and the UPI ID used in the bill QR. The demo shops
+ship with `demo.*` UPI IDs, and the close sheet warns until a real one is saved. A first-run screen
+asks for the language once per shop.
 
 ## How a voice command is processed
 
@@ -145,7 +187,7 @@ before anything is applied, and every write is an owner-checked RPC. The pipelin
 ## Tests
 
 ```bash
-npm test             # unit tests: 26 files, 479 tests (currently all passing)
+npm test             # unit tests: 40 files, 673 tests (currently all passing)
 npm run test:int     # integration tests against a hosted Supabase project (service-role key needed)
 ```
 
@@ -163,8 +205,8 @@ npm run test:int     # integration tests against a hosted Supabase project (serv
 - The demo owner password ships in the bundle (`EXPO_PUBLIC_*`), so anyone with the URL can sign in
   as a demo owner. Rotate it after the event.
 - Customers can read stock counts (row-level security on `shop_products`); see the audit, section 6.4.
-- Tamil and Hindi spoken wording still needs a native-speaker check; app-generated close and error
-  messages are English only.
+- Tamil and Hindi wording still needs a native-speaker check. Errors raised by the database (for
+  example "only 7 in stock") are shown in English.
 
 ## More
 

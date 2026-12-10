@@ -90,11 +90,16 @@ export function summariseStock(items: readonly StockItem[]): StockSummary {
 /** Applies live levels (realtime / RPC result) on top of a loaded catalogue. */
 export function withLevels<T extends StockItem>(
   items: readonly T[],
-  levels: Readonly<Record<Uuid, { stock: number; reorder_level: number } | undefined>>,
+  levels: Readonly<
+    Record<Uuid, { stock: number; reorder_level: number; expires_on?: string | null } | undefined>
+  >,
 ): T[] {
   return items.map((it) => {
     const l = levels[it.shop_product_id];
-    return l ? { ...it, stock: l.stock, reorder_level: l.reorder_level } : it;
+    if (!l) return it;
+    const next = { ...it, stock: l.stock, reorder_level: l.reorder_level };
+    // Live expiry (0016) only for items that carry the field.
+    return l.expires_on !== undefined && 'expires_on' in it ? { ...next, expires_on: l.expires_on } : next;
   });
 }
 
@@ -103,9 +108,23 @@ function positive(qty: number): number {
   return Math.round(qty * 1000) / 1000;
 }
 
-/** Receive stock (ledger type 'receipt'). `qty` in packs, or kg / l for loose goods. */
-export function receiveStock(shopProductId: Uuid, qty: number, reason: string | null = 'Stock received'): Promise<StockAdjustment> {
-  return adjustStock({ p_shop_product_id: shopProductId, p_delta: positive(qty), p_reason: reason });
+/**
+ * Receive stock (ledger type 'receipt'). `qty` in packs, or kg / l for loose goods.
+ * `expiresOn` (YYYY-MM-DD, needs migration 0016): the new stock's expiry. The item keeps the
+ * nearer of the two dates when it still had stock.
+ */
+export function receiveStock(
+  shopProductId: Uuid,
+  qty: number,
+  reason: string | null = 'Stock received',
+  expiresOn?: string | null,
+): Promise<StockAdjustment> {
+  return adjustStock({
+    p_shop_product_id: shopProductId,
+    p_delta: positive(qty),
+    p_reason: reason,
+    ...(expiresOn ? { p_expires_on: expiresOn } : {}),
+  });
 }
 
 /** Take stock off the shelf count (ledger type 'adjustment'): damage, expiry, a recount. */

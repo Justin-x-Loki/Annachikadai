@@ -27,23 +27,85 @@ import {
 
 // No extension on purpose: Metro must pick recorder.web.ts on web. `./recorder.ts` would load the native stub.
 import { createRecorder, RecorderException, type WarmRecorder } from './recorder';
-import type { RecorderError, TalkButtonProps, TalkState } from './types.ts';
+import type {
+  ListeningState,
+  RecorderError,
+  TalkButtonProps,
+  TalkButtonTexts,
+  TalkState,
+} from './types.ts';
+import { resumeListening } from './useListeningSession.ts';
+import { setManualCapture } from './voiceActivity.ts';
 
 const MIN_AUDIO_BYTES = 44 + 16_000 * 2 * 0.3; // shorter than ~300 ms is an accidental tap
 
 // Browsers only expose the microphone on HTTPS or localhost; a LAN address over http has no mediaDevices.
 const insecureOrigin = typeof window !== 'undefined' && window.isSecureContext === false;
 
-const ERROR_TEXT: Record<RecorderError | 'too_short' | 'failed', string> = {
-  permission_denied: 'Microphone blocked — allow it in the browser',
-  no_device: 'No microphone found — plug one in or type below',
-  unsupported: insecureOrigin
-    ? 'Microphone needs HTTPS or localhost — open this page on localhost, or type below'
-    : 'Voice is not supported in this browser — type below',
-  too_long: 'Too long — keep it under 15 seconds',
-  too_short: 'Too short — hold the button and speak',
-  failed: 'Something went wrong — try again',
+/** English defaults; screens pass translated `texts` (TalkButtonProps.texts). */
+export const DEFAULT_TALK_TEXTS: TalkButtonTexts = {
+  listeningRelease: 'Listening… release to send',
+  thinking: 'Thinking…',
+  done: 'Done',
+  stopped15: 'Stopped at 15 seconds',
+  orHold: 'or hold',
+  space: 'Space',
+  typeHere: 'Or type here…',
+  send: 'Send',
+  errPermission: 'Microphone blocked — allow it in the browser',
+  errNoDevice: 'No microphone found — plug one in or type below',
+  errInsecure: 'Microphone needs HTTPS or localhost — open this page on localhost, or type below',
+  errUnsupported: 'Voice is not supported in this browser — type below',
+  errTooLong: 'Too long — keep it under 15 seconds',
+  errTooShort: 'Too short — hold the button and speak',
+  errFailed: 'Something went wrong — try again',
+  hfArmed: 'Say “Hey Annachi”',
+  hfListening: 'Listening — just speak',
+  hfHearing: 'Hearing you…',
+  hfSending: 'Sending…',
+  hfSpeaking: 'Speaking…',
+  hfAsleep: 'Asleep — tap to wake',
 };
+
+type ErrorKey = RecorderError | 'too_short' | 'failed';
+
+function errorText(key: ErrorKey, x: TalkButtonTexts): string {
+  switch (key) {
+    case 'permission_denied':
+      return x.errPermission;
+    case 'no_device':
+      return x.errNoDevice;
+    case 'unsupported':
+      return insecureOrigin ? x.errInsecure : x.errUnsupported;
+    case 'too_long':
+      return x.errTooLong;
+    case 'too_short':
+      return x.errTooShort;
+    default:
+      return x.errFailed;
+  }
+}
+
+/** Idle-button text while hands-free listening is on (the hold-to-talk texts are unchanged). */
+export function handsFreeText(
+  state: Exclude<ListeningState, 'off'>,
+  x: TalkButtonTexts = DEFAULT_TALK_TEXTS,
+): string {
+  switch (state) {
+    case 'armed':
+      return x.hfArmed;
+    case 'listening':
+      return x.hfListening;
+    case 'hearing':
+      return x.hfHearing;
+    case 'sending':
+      return x.hfSending;
+    case 'speaking':
+      return x.hfSpeaking;
+    default:
+      return x.hfAsleep;
+  }
+}
 
 const FILLS: Record<TalkState, readonly string[]> = {
   idle: gradients.saffron,
@@ -79,11 +141,15 @@ export function TalkButton({
   label = 'Hold to talk',
   prewarm = false,
   compact = false,
+  handsFree = 'off',
+  handsFreeLevel = 0,
+  texts,
 }: TalkButtonProps) {
+  const x: TalkButtonTexts = texts ? { ...DEFAULT_TALK_TEXTS, ...texts } : DEFAULT_TALK_TEXTS;
   const { width } = useWindowDimensions();
   const [state, setState] = useState<TalkState>('idle');
   const [level, setLevel] = useState(0);
-  const [errorKey, setErrorKey] = useState<keyof typeof ERROR_TEXT | null>(null);
+  const [errorKey, setErrorKey] = useState<ErrorKey | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [typed, setTyped] = useState('');
 
@@ -94,11 +160,13 @@ export function TalkButton({
   const onAudioRef = useRef(onAudio);
   const onPressStartRef = useRef(onPressStart);
   const busyRef = useRef(busy);
+  const handsFreeRef = useRef(handsFree);
   const viewRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     onAudioRef.current = onAudio;
     onPressStartRef.current = onPressStart;
     busyRef.current = busy;
+    handsFreeRef.current = handsFree;
   });
   // Adjust state while rendering (React-endorsed) when the parent's busy flag falls: thinking -> done.
   const [prevBusy, setPrevBusy] = useState(busy);
@@ -118,7 +186,7 @@ export function TalkButton({
     return recRef.current;
   }, []);
 
-  const fail = useCallback((key: keyof typeof ERROR_TEXT) => {
+  const fail = useCallback((key: ErrorKey) => {
     setErrorKey(key);
     setState('error');
     setLevel(0);
@@ -147,12 +215,19 @@ export function TalkButton({
     if (!disabled && !heldRef.current) onPressStartRef.current?.();
     if (disabled || busyRef.current || heldRef.current || startingRef.current || activeRef.current)
       return;
+    if (handsFreeRef.current === 'asleep') {
+      // A tap on the sleeping hands-free button wakes it instead of starting a hold.
+      void resumeListening();
+      return;
+    }
     heldRef.current = true;
+    setManualCapture(true); // hands-free listening pauses: hold-to-talk owns this utterance
     setErrorKey(null);
     setNote(null);
     const rec = getRecorder();
     if (!rec) {
       heldRef.current = false;
+      setManualCapture(false);
       fail('unsupported');
       return;
     }
@@ -163,6 +238,7 @@ export function TalkButton({
     } catch (e) {
       startingRef.current = false;
       heldRef.current = false;
+      setManualCapture(false);
       if (e instanceof RecorderException && e.code === 'unsupported' && e.cause === 'cancelled') {
         setState('idle');
         return;
@@ -183,12 +259,14 @@ export function TalkButton({
   const release = useCallback(() => {
     if (!heldRef.current) return;
     heldRef.current = false;
+    setManualCapture(false);
     void finishRecording();
   }, [finishRecording]);
 
   const abort = useCallback(() => {
     if (!heldRef.current && !activeRef.current && !startingRef.current) return;
     heldRef.current = false;
+    setManualCapture(false);
     if (activeRef.current) {
       activeRef.current = false;
       recRef.current?.cancel();
@@ -204,7 +282,8 @@ export function TalkButton({
     const offLevel = rec.onLevel(setLevel);
     const offAuto = rec.onAutoStop(() => {
       heldRef.current = false;
-      setNote('Stopped at 15 seconds');
+      setManualCapture(false);
+      setNote('stopped15');
       void finishRecording();
     });
     return () => {
@@ -217,6 +296,7 @@ export function TalkButton({
     () => () => {
       recRef.current?.dispose();
       recRef.current = null;
+      if (heldRef.current) setManualCapture(false);
     },
     [],
   );
@@ -269,15 +349,18 @@ export function TalkButton({
   }, [spaceBarHold, press, release, abort]);
 
   const shown: TalkState = busy ? 'thinking' : state;
-  const text =
-    shown === 'listening'
-      ? 'Listening… release to send'
+  // Hands-free only changes how the idle button looks; holding still records exactly as before.
+  const hf = shown === 'idle' && handsFree !== 'off' ? handsFree : null;
+  const text = hf
+    ? handsFreeText(hf, x)
+    : shown === 'listening'
+      ? x.listeningRelease
       : shown === 'thinking'
-        ? 'Thinking…'
+        ? x.thinking
         : shown === 'error' && errorKey
-          ? ERROR_TEXT[errorKey]
+          ? errorText(errorKey, x)
           : shown === 'done'
-            ? 'Done'
+            ? x.done
             : label;
 
   const submitTyped = () => {
@@ -288,7 +371,15 @@ export function TalkButton({
   };
 
   const listening = shown === 'listening';
-  const pulse = useLoop(listening, 1100);
+  const hfLive = hf === 'listening' || hf === 'hearing';
+  const pulse = useLoop(listening || hfLive, 1100);
+  const meterLevel = hf ? handsFreeLevel : level;
+  const fill =
+    hf === 'hearing' || hf === 'listening'
+      ? FILLS.listening
+      : hf === 'sending'
+        ? FILLS.thinking
+        : FILLS[shown];
   const spin = useLoop(shown === 'thinking', 1400);
   const canSend = !busy && !!typed.trim();
 
@@ -320,7 +411,7 @@ export function TalkButton({
             listening && { transform: [{ scale: 0.98 }] },
           ]}
         >
-          {disabled ? null : <Gradient colors={FILLS[shown]} />}
+          {disabled ? null : <Gradient colors={fill} />}
           {/* Soft decorative circles for depth. */}
           <View style={[styles.blob, styles.blobA]} />
           <View style={[styles.blob, styles.blobB]} />
@@ -353,7 +444,7 @@ export function TalkButton({
             <Animated.View
               style={[
                 styles.mic,
-                { transform: [{ scale: 1 + level * 0.35 }] },
+                { transform: [{ scale: 1 + meterLevel * 0.35 }] },
                 shown === 'thinking' && {
                   transform: [
                     {
@@ -378,14 +469,16 @@ export function TalkButton({
             {text}
           </Text>
           <View style={styles.meterTrack}>
-            <View style={[styles.meter, { width: `${Math.round(level * 100)}%` }]} />
+            <View style={[styles.meter, { width: `${Math.round(meterLevel * 100)}%` }]} />
           </View>
         </Pressable>
       </View>
-      {note && shown !== 'error' ? <Text style={styles.note}>{note}</Text> : null}
+      {note && shown !== 'error' ? (
+        <Text style={styles.note}>{note === 'stopped15' ? x.stopped15 : note}</Text>
+      ) : null}
       {spaceBarHold && !hideSpaceHint && Platform.OS === 'web' && width >= 700 ? (
         <Text style={styles.hint}>
-          or hold <Text style={styles.kbd}> Space </Text>
+          {x.orHold} <Text style={styles.kbd}> {x.space} </Text>
         </Text>
       ) : null}
       {onText ? (
@@ -394,7 +487,7 @@ export function TalkButton({
             value={typed}
             onChangeText={setTyped}
             onSubmitEditing={submitTyped}
-            placeholder="Or type here…"
+            placeholder={x.typeHere}
             placeholderTextColor={colors.textMuted}
             style={styles.input}
             returnKeyType="send"
@@ -402,14 +495,14 @@ export function TalkButton({
           />
           <PressableScale
             accessibilityRole="button"
-            accessibilityLabel="Send"
+            accessibilityLabel={x.send}
             onPress={submitTyped}
             disabled={!canSend}
             to={0.9}
             style={[styles.send, !canSend && styles.sendOff]}
           >
             <Icon name="send" size={22} color="#FFFFFF" strokeWidth={2.5} />
-            <Text style={styles.sendText}>Send</Text>
+            <Text style={styles.sendText}>{x.send}</Text>
           </PressableScale>
         </View>
       ) : null}

@@ -13,6 +13,7 @@ import type { BillLine, BillNo, Language, OpenBill } from '@shared/contracts/typ
 import { formatINR } from '@shared/money.ts';
 
 import { upsertAlias } from '@/lib/db';
+import { type MsgKey, useT } from '@/lib/i18n';
 import { useShopStock } from '@/lib/realtime';
 import { BILL_NOS, billTotalPaise } from '@/owner/applyIntents';
 import { useBillStore } from '@/owner/billStore';
@@ -20,6 +21,7 @@ import { BriefingCard } from '@/owner/BriefingCard';
 import { selectPlayedToday, useBriefingStore } from '@/owner/briefingStore';
 import { useOwnerCatalogue } from '@/owner/catalogueStore';
 import { useCloseFlow } from '@/owner/closeFlow';
+import { CameraSheet, type CameraSheetHandle } from '@/owner/CameraSheet';
 import { ItemSearch } from '@/owner/ItemSearch';
 import { applyTapIntents, useOwnerVoice } from '@/owner/ownerVoice';
 import { stockTag } from '@/owner/stock';
@@ -46,24 +48,8 @@ import {
   space,
 } from '@/ui';
 
-/** What to say, in the shop's first language (romanised, as people speak it) with the English. */
-const EXAMPLES: Record<Language, [string, string][]> = {
-  ta: [
-    ['Bill 1, rendu kilo sakkarai', 'Bill 1, two kilo sugar'],
-    ['oru Parle-G, rendu Maggi', 'one Parle-G, two Maggi'],
-    ['Bill 1 close', 'close Bill 1 and take payment'],
-  ],
-  hi: [
-    ['Bill 1, do kilo cheeni', 'Bill 1, two kilo sugar'],
-    ['ek Parle-G, do Maggi', 'one Parle-G, two Maggi'],
-    ['Bill 1 close', 'close Bill 1 and take payment'],
-  ],
-  en: [
-    ['Bill 1, two kilo sugar', ''],
-    ['one Parle-G, two Maggi', ''],
-    ['Bill 1 close', ''],
-  ],
-};
+/** What to say, in the owner's language only (i18n keys). */
+const EXAMPLES: MsgKey[] = ['counter.ex1', 'counter.ex2', 'counter.ex3'];
 
 /** − / + step: one pack, or a quarter kilo / litre of a loose good. */
 function qtyStep(line: BillLine): number {
@@ -77,6 +63,7 @@ export default function Counter() {
   const shop = useSession((s) => s.shop);
   const shopId = shop?.id ?? null;
   const firstLanguage: Language = shop?.languages[0] ?? 'en';
+  const t = useT();
   const desktop = useWindowDimensions().width >= DESKTOP_MIN_WIDTH;
 
   const bills = useBillStore((s) => s.bills);
@@ -101,6 +88,8 @@ export default function Counter() {
   const [adding, setAdding] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [typed, setTyped] = useState('');
+  const [scanning, setScanning] = useState(false);
+  const camera = useRef<CameraSheetHandle>(null);
 
   // Briefing on the phone: a folded card (tap to read) until it has been played once today or a bill
   // is open, then one "Today's briefing ▶" row. On the desktop it is a card in the right column.
@@ -113,9 +102,6 @@ export default function Counter() {
   useEffect(() => {
     if (feedbackKey !== undefined) scrollRef.current?.scrollTo({ y: 0, animated: true });
   }, [feedbackKey]);
-  useEffect(() => {
-    useBriefingStore.getState().setLang(firstLanguage);
-  }, [firstLanguage]);
 
   useEffect(() => {
     if (!confirmClear) return;
@@ -158,7 +144,7 @@ export default function Counter() {
         p_language: firstLanguage,
         p_product_id: item.product_id,
       }).catch((e: unknown) =>
-        showToast(`Could not save "${spoken}": ${(e as Error).message}`, 'error'),
+        showToast(t('counter.aliasFailed', { phrase: spoken, error: (e as Error).message }), 'error'),
       );
     }
   };
@@ -191,7 +177,7 @@ export default function Counter() {
     setConfirmClear(false);
     store.getState().clearAll();
     voice().clear();
-    showToast('All bills cleared');
+    showToast(t('counter.cleared'));
   };
 
   const canUndo = voiceUndo !== null || canUndoBills;
@@ -200,8 +186,8 @@ export default function Counter() {
     else store.getState().undo();
   };
   const feedbackText = busy
-    ? 'Thinking…'
-    : (feedback?.text ?? (heard?.summary || 'Hold the button below and speak'));
+    ? t('common.thinking')
+    : (feedback?.text ?? (heard?.summary || t('counter.holdAndSpeak')));
 
   // ---------------------------------------------------------------------------------------------
   // Pieces shared by both layouts
@@ -253,13 +239,13 @@ export default function Counter() {
       {canUndo ? (
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel="Undo"
+          accessibilityLabel={t('common.undo')}
           onPress={undo}
           style={styles.undo}
           testID="undo"
         >
           <Icon name="undo" size={20} color={colors.text} strokeWidth={2.5} />
-          <Text style={styles.undoText}>Undo</Text>
+          <Text style={styles.undoText}>{t('common.undo')}</Text>
         </PressableScale>
       ) : null}
     </View>
@@ -280,7 +266,7 @@ export default function Counter() {
       ))}
       {qtyPrompt ? (
         <View style={styles.clarify} testID="qty-prompt">
-          <Text style={styles.clarifyQ}>How many {qtyPrompt.label}?</Text>
+          <Text style={styles.clarifyQ}>{t('counter.howMany', { name: qtyPrompt.label })}</Text>
           <ChoiceChips
             options={RECEIVE_QTY_CHOICES.map((q) => ({ id: String(q), label: `+${q}` }))}
             onSelect={(id) => void voice().pickQty(Number(id))}
@@ -298,7 +284,7 @@ export default function Counter() {
           <PressableScale
             key={n}
             accessibilityRole="tab"
-            accessibilityLabel={`Bill ${n}, ${billColors[n].name}`}
+            accessibilityLabel={`${t('common.billNo', { n })}, ${billColors[n].name}`}
             accessibilityState={{ selected: on }}
             onPress={() => store.getState().setActive(n)}
             to={0.96}
@@ -307,7 +293,7 @@ export default function Counter() {
           >
             <View style={[styles.tabDot, { backgroundColor: billColors[n].bg }]} />
             <Text style={[styles.tabText, on && styles.tabTextOn]} numberOfLines={1}>
-              Bill {n}
+              {t('common.billNo', { n })}
               {desktop ? ` · ${formatINR(billTotalPaise(bills[n]))}` : ''}
             </Text>
           </PressableScale>
@@ -316,14 +302,14 @@ export default function Counter() {
       {freeNos.length > 0 ? (
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel={`Start Bill ${freeNos[0]}`}
+          accessibilityLabel={t('counter.startBill', { n: freeNos[0] })}
           onPress={() => applyTapIntents([{ type: 'switch_bill', bill_no: freeNos[0] }])}
           to={0.96}
           style={styles.tab}
           testID={`new-bill-${freeNos[0]}`}
         >
           <Icon name="plus" size={20} color={colors.textMuted} strokeWidth={2.5} />
-          <Text style={styles.tabText}>{desktop ? 'New bill' : 'New'}</Text>
+          <Text style={styles.tabText}>{desktop ? t('counter.newBill') : t('counter.new')}</Text>
         </PressableScale>
       ) : null}
     </View>
@@ -346,19 +332,21 @@ export default function Counter() {
           <Icon name="receipt" size={desktop ? 30 : 26} color={headColor} strokeWidth={2.25} />
           <View style={styles.flex}>
             <Text style={[styles.billTitle, { color: headColor }]} testID="active-bill-no">
-              {activeBill ? `Bill ${activeBill.bill_no}` : 'Bill'}
+              {activeBill ? t('common.billNo', { n: activeBill.bill_no }) : t('common.bill')}
             </Text>
             {desktop ? (
               <Text style={[styles.billSub, { color: headColor }]}>
                 {activeBill
-                  ? `Open bill · ${itemCount} ${itemCount === 1 ? 'item' : 'items'}`
-                  : 'No bill open'}
+                  ? t('counter.openBill', {
+                      items: t.n('common.item1', 'common.itemN', itemCount),
+                    })
+                  : t('counter.noBillOpen')}
               </Text>
             ) : null}
           </View>
         </View>
         <View style={styles.billHeadRight}>
-          {desktop ? <Text style={[styles.billSub, { color: headColor }]}>Total due</Text> : null}
+          {desktop ? <Text style={[styles.billSub, { color: headColor }]}>{t('counter.totalDue')}</Text> : null}
           <MoneyText
             paise={activeTotal}
             total
@@ -369,11 +357,10 @@ export default function Counter() {
 
       {!hasLines ? (
         <View style={[styles.examples, desktop && styles.examplesWide]} testID="examples">
-          <Text style={styles.examplesHead}>Hold the button and say:</Text>
-          {EXAMPLES[firstLanguage].map(([said, english]) => (
-            <View key={said} style={styles.example}>
-              <Text style={styles.exampleSaid}>“{said}”</Text>
-              {english ? <Text style={styles.exampleEn}>{english}</Text> : null}
+          <Text style={styles.examplesHead}>{t('counter.holdAndSay')}</Text>
+          {EXAMPLES.map((key) => (
+            <View key={key} style={styles.example}>
+              <Text style={styles.exampleSaid}>“{t(key)}”</Text>
             </View>
           ))}
         </View>
@@ -381,11 +368,15 @@ export default function Counter() {
 
       {hasLines && desktop ? (
         <View style={styles.tableHead}>
-          <Text style={[styles.th, { flex: LINE_TABLE_COLUMNS.item }]}>Item</Text>
-          <Text style={[styles.th, styles.thRight, { flex: LINE_TABLE_COLUMNS.rate }]}>Rate</Text>
-          <Text style={[styles.th, styles.thCenter, { flex: LINE_TABLE_COLUMNS.qty }]}>Qty</Text>
+          <Text style={[styles.th, { flex: LINE_TABLE_COLUMNS.item }]}>{t('counter.colItem')}</Text>
+          <Text style={[styles.th, styles.thRight, { flex: LINE_TABLE_COLUMNS.rate }]}>
+            {t('counter.colRate')}
+          </Text>
+          <Text style={[styles.th, styles.thCenter, { flex: LINE_TABLE_COLUMNS.qty }]}>
+            {t('counter.colQty')}
+          </Text>
           <Text style={[styles.th, styles.thRight, { flex: LINE_TABLE_COLUMNS.amount }]}>
-            Amount
+            {t('counter.colAmount')}
           </Text>
         </View>
       ) : null}
@@ -429,7 +420,7 @@ export default function Counter() {
       {hasLines && active ? (
         <View style={[styles.billFoot, desktop && styles.billFootWide]}>
           <BigButton
-            label={`Close Bill ${active} · ${formatINR(activeTotal)}`}
+            label={t('counter.closeBill', { n: active, total: formatINR(activeTotal) })}
             icon="checkCircle"
             variant="success"
             onPress={() => openCloseSheet(active)}
@@ -445,13 +436,13 @@ export default function Counter() {
     <>
       <PressableScale
         accessibilityRole="button"
-        accessibilityLabel={more ? 'Less' : 'More'}
+        accessibilityLabel={more ? t('common.less') : t('common.more')}
         accessibilityState={{ expanded: more }}
         onPress={() => setMore((m) => !m)}
         style={styles.moreToggle}
         testID="counter-more"
       >
-        <Text style={styles.moreText}>{more ? 'Less' : 'More'}</Text>
+        <Text style={styles.moreText}>{more ? t('common.less') : t('common.more')}</Text>
         <View style={more ? styles.chevronOpen : undefined}>
           <Icon name="chevronRight" size={20} color={colors.textMuted} />
         </View>
@@ -461,7 +452,7 @@ export default function Counter() {
         <View style={styles.more} testID="more-panel">
           {heard?.raw ? (
             <Text style={styles.raw} testID="heard-raw">
-              Heard: “{heard.raw}”
+              {t('counter.heard', { text: heard.raw })}
             </Text>
           ) : null}
           <View style={[styles.inputRow, shadow.sm]}>
@@ -469,17 +460,17 @@ export default function Counter() {
               value={typed}
               onChangeText={setTyped}
               onSubmitEditing={sendTyped}
-              placeholder="Type what you would say"
+              placeholder={t('counter.typePlaceholder')}
               placeholderTextColor={colors.textMuted}
               style={styles.input}
               returnKeyType="send"
               editable={!busy}
-              accessibilityLabel="Type an order"
+              accessibilityLabel={t('counter.typeA11y')}
               testID="typed-input"
             />
             <PressableScale
               accessibilityRole="button"
-              accessibilityLabel="Send"
+              accessibilityLabel={t('common.send')}
               onPress={sendTyped}
               style={styles.send}
               testID="typed-send"
@@ -487,21 +478,30 @@ export default function Counter() {
               <Icon name="send" size={22} color={colors.onPrimary} strokeWidth={2.5} />
             </PressableScale>
           </View>
+          <BigButton
+            label={t('counter.scanItem')}
+            icon="camera"
+            variant="secondary"
+            size="compact"
+            onPress={() => setScanning(true)}
+            testID="counter-scan-item"
+          />
           {openNos.length > 0 ? (
             <PressableScale
               testID="clear-all-bills"
               accessibilityRole="button"
-              accessibilityLabel="Clear all bills"
+              accessibilityLabel={t('counter.clearAll')}
               onPress={clearAllBills}
               style={[styles.clearAll, confirmClear && styles.clearAllArmed]}
             >
               <Text style={[styles.clearAllText, confirmClear && styles.clearAllTextArmed]}>
-                {confirmClear ? 'Tap again to clear all bills' : 'Clear all bills'}
+                {confirmClear ? t('counter.clearAllConfirm') : t('counter.clearAll')}
               </Text>
             </PressableScale>
           ) : null}
         </View>
       ) : null}
+      <CameraSheet ref={camera} visible={scanning} onClose={() => setScanning(false)} />
     </>
   );
 
@@ -521,7 +521,7 @@ export default function Counter() {
             {switcher}
             {activeBill ? (
               <Text style={styles.muted}>
-                {itemCount} {itemCount === 1 ? 'line item' : 'line items'}
+                {t.n('counter.lineItems1', 'counter.lineItemsN', itemCount)}
               </Text>
             ) : null}
           </View>
@@ -573,7 +573,7 @@ export default function Counter() {
         {switcher}
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel="Add item"
+          accessibilityLabel={t('counter.addItem')}
           accessibilityState={{ expanded: adding }}
           onPress={() => setAdding((a) => !a)}
           style={[styles.addBtn, adding && styles.addBtnOn]}
@@ -585,7 +585,7 @@ export default function Counter() {
             color={colors.primaryDark}
             strokeWidth={2.5}
           />
-          <Text style={styles.addText}>{adding ? 'Done' : 'Add item'}</Text>
+          <Text style={styles.addText}>{adding ? t('common.done') : t('counter.addItem')}</Text>
         </PressableScale>
       </View>
       {adding ? <ItemSearch variant="panel" autoFocus /> : null}
@@ -601,20 +601,21 @@ function RecentBills() {
   const bills = useToday((s) => s.bills);
   const loaded = useToday((s) => s.loaded);
   const recent = bills.slice(0, 5);
+  const t = useT();
   return (
     <View style={[styles.card, shadow.sm]} testID="recent-bills">
-      <Text style={styles.cardTitle}>Recent bills</Text>
+      <Text style={styles.cardTitle}>{t('counter.recentBills')}</Text>
       {!loaded ? (
-        <Text style={styles.muted}>Loading…</Text>
+        <Text style={styles.muted}>{t('common.loading')}</Text>
       ) : recent.length === 0 ? (
-        <Text style={styles.muted}>No bills closed yet today.</Text>
+        <Text style={styles.muted}>{t('counter.noBillsToday')}</Text>
       ) : (
         recent.map((b, i) => (
           <View key={b.id} style={[styles.recentRow, i > 0 && styles.recentRowRule]}>
             <View style={styles.flex}>
-              <Text style={styles.recentTitle}>Bill {b.bill_no}</Text>
+              <Text style={styles.recentTitle}>{t('common.billNo', { n: b.bill_no })}</Text>
               <Text style={styles.muted}>
-                {b.item_count} {b.item_count === 1 ? 'item' : 'items'} ·{' '}
+                {t.n('common.item1', 'common.itemN', b.item_count)} ·{' '}
                 {paymentLabel(b.payment_mode)} ·{' '}
                 {new Date(b.created_at).toLocaleTimeString('en-IN', {
                   hour: 'numeric',
@@ -740,7 +741,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.sm,
-    minHeight: 48,
+    // 56 px: bill tabs are tapped mid-rush (phone fix, round 4).
+    minHeight: 56,
     paddingHorizontal: space.md,
     borderRadius: radius.sm,
   },

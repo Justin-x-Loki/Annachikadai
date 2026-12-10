@@ -6,6 +6,7 @@ import { create } from 'zustand';
 import { getTodayBills, type TodayBill } from '@/lib/db';
 
 import { useCloseFlow } from './closeFlow';
+import { t } from '@/lib/i18n.ts';
 
 export interface TodayState {
   shopId: Uuid | null;
@@ -44,8 +45,8 @@ export function todaySummary(bills: readonly TodayBill[]): { count: number; tota
 }
 
 export function paymentLabel(mode: string | null): string {
-  if (mode === 'upi') return 'UPI';
-  if (mode === 'cash') return 'Cash';
-  if (mode === 'credit') return 'Credit';
-  return 'Unpaid';
+  if (mode === 'upi') return t('pay.upi');
+  if (mode === 'cash') return t('pay.cash');
+  if (mode === 'credit') return t('pay.credit');
+  return t('pay.unpaid');
 }

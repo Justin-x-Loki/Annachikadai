@@ -4,6 +4,7 @@ import type { Language } from '@shared/contracts/types.ts';
 
 import { NotImplemented } from './recorderShared.ts';
 import type { Tts, TtsSpeakOptions } from './types.ts';
+import { ttsStarted } from './voiceActivity.ts';
 
 export { NotImplemented };
 
@@ -57,9 +58,11 @@ export function createBrowserTts(): Tts {
     const voice = pickVoice(voices, lang);
     const parts = text.length > 140 ? splitSentences(text) : [text];
     let ended = false;
+    let endActivity: (() => void) | null = null; // hands-free listening pauses while this speaks
     const end = () => {
       if (ended) return;
       ended = true;
+      endActivity?.();
       opts?.onEnd?.();
     };
     parts.forEach((part, i) => {
@@ -70,11 +73,13 @@ export function createBrowserTts(): Tts {
       } else {
         u.lang = LOCALE[lang];
       }
-      if (opts?.onEnd) {
-        // The last sentence ending, or any sentence failing or being cancelled, ends the whole text.
-        if (i === parts.length - 1) u.onend = end;
-        u.onerror = end;
-      }
+      // The last sentence ending, or any sentence failing or being cancelled, ends the whole text.
+      if (i === 0)
+        u.onstart = () => {
+          if (!ended && !endActivity) endActivity = ttsStarted();
+        };
+      if (i === parts.length - 1) u.onend = end;
+      u.onerror = end;
       synth.speak(u);
     });
   };

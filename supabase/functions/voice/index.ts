@@ -9,6 +9,7 @@ import { createClient } from '@supabase/supabase-js';
 import { VoiceRequestSchema, type VoiceError } from '../_shared/contracts/voice.ts';
 import { corsHeaders, parseExtraOrigins } from '../_shared/voice/cors.ts';
 import { parseModels, runPipeline, STATUS_FOR, VoiceHttpError, type VoiceEventRow } from '../_shared/voice/pipeline.ts';
+import { parseVisionModels } from '../_shared/voice/vision.ts';
 
 const env = (k: string): string => Deno.env.get(k) ?? '';
 const extraOrigins = parseExtraOrigins(env('ALLOWED_ORIGINS'));
@@ -69,6 +70,8 @@ Deno.serve(async (req) => {
         sarvamApiKey: env('SARVAM_API_KEY'),
         openrouterApiKey: env('OPENROUTER_API_KEY'),
         llmModels: parseModels(env('LLM_MODEL'), env('LLM_FALLBACK_MODELS')),
+        // Round 4: photo reading ("idha add panniko" + image). Default anthropic/claude-haiku-5.5.
+        visionModels: parseVisionModels(env('LLM_VISION_MODEL'), env('LLM_FALLBACK_MODELS')),
       },
     });
 
@@ -78,7 +81,7 @@ Deno.serve(async (req) => {
         if (error) console.error('voice_events insert failed:', error.message);
       }),
     );
-    if (result.debug.notes.length || result.debug.prenormalise.length || result.debug.attempts.some((a) => !a.ok)) {
+    if (result.debug.notes.length || result.debug.prenormalise.length || result.debug.attempts.some((a) => !a.ok) || result.debug.vision) {
       console.log('voice debug', JSON.stringify(result.debug));
     }
     return respond(req, result.response);

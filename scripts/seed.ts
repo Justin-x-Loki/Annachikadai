@@ -2,6 +2,9 @@
 // stock, aliases, demo owner logins). Idempotent: a second run changes nothing.
 //   npm run seed                  load / top up the demo data
 //   npm run seed -- --reset-demo  also wipe demo bills/orders/learned aliases and restore stock + prices
+//                                 (+ shop names / demo UPI IDs, and fresh expiry dates on 8 perishables per shop)
+//   npm run seed -- --reset-demo --reset-onboarding
+//                                 also clear each demo shop's language choice, so the first-run screen shows
 // Both also load the SIMULATED sales history (last 400 days, supabase/seed/history.ts) and yesterday's
 // simulated bills that the owner briefing reads. They need migration 0011; without it they are skipped.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -15,6 +18,7 @@ import {
   buildYesterdayBills,
   DEMO_SHOP_IDS,
   DEMO_SHOPS,
+  buildExpiries,
   HISTORY_DAYS,
   PRODUCTS,
 } from '../supabase/seed/index.ts';
@@ -39,6 +43,7 @@ const emailPrefix = need('EXPO_PUBLIC_DEMO_OWNER_EMAIL_PREFIX', env.EXPO_PUBLIC_
 const ownerPassword = need('EXPO_PUBLIC_DEMO_OWNER_PASSWORD', env.EXPO_PUBLIC_DEMO_OWNER_PASSWORD);
 const publishableKey = env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
 const resetDemo = process.argv.includes('--reset-demo');
+const resetOnboarding = resetDemo && process.argv.includes('--reset-onboarding');
 
 const db = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
 
@@ -84,13 +89,18 @@ async function seedShops() {
   let upd = 0;
   for (const s of DEMO_SHOPS) {
     const e = existing.get(s.id);
+    // The owner may have set their own shop name / UPI ID in Settings (0015): only a reset or a
+    // first insert writes the demo values.
+    const row: Row = e && !resetDemo ? { ...s, name: e.name, upi_vpa: e.upi_vpa } : { ...s };
+    if (resetOnboarding) Object.assign(row, { ui_language: null, onboarded_at: null });
     if (!e) ins++;
     else if (
-      e.name === s.name && e.area === s.area && e.upi_vpa === s.upi_vpa &&
-      sameArray(e.languages, s.languages) && e.is_test === false
+      e.name === row.name && e.area === s.area && e.upi_vpa === row.upi_vpa &&
+      sameArray(e.languages, s.languages) && e.is_test === false &&
+      !(resetOnboarding && (e.ui_language != null || e.onboarded_at != null))
     ) continue;
     else upd++;
-    todo.push({ ...s });
+    todo.push(row);
   }
   if (todo.length) {
     const { error } = await db.from('shops').upsert(todo, { onConflict: 'id' });
@@ -125,6 +135,15 @@ async function seedProducts(): Promise<Map<string, string>> {
   return ids;
 }
 
+/** True when migration 0016 (shop_products.expires_on) is applied. */
+async function hasExpiryColumn(): Promise<boolean> {
+  const { error } = await db.from('shop_products').select('expires_on').limit(1);
+  if (!error) return true;
+  if (/expires_on/.test(error.message) || error.code === '42703' || error.code === 'PGRST204') return false;
+  fail('check shop_products.expires_on', error);
+  return false;
+}
+
 async function seedShopProducts(productIds: Map<string, string>) {
   const existing = new Map(
     (await fetchAll('shop_products', '*', (q) => q.in('shop_id', [...DEMO_SHOP_IDS]))).map((r) => [
@@ -132,29 +151,38 @@ async function seedShopProducts(productIds: Map<string, string>) {
       r,
     ]),
   );
+  const rows = buildShopProducts();
+  // Expiry dates (0016): written on insert and on --reset-demo, relative to today (IST).
+  const withExpiry = await hasExpiryColumn();
+  if (!withExpiry) console.warn('  shop_products.expires_on missing (migration 0016): expiry dates skipped');
+  const expiry = new Map(
+    withExpiry ? buildExpiries(rows, istToday()).map((x) => [`${x.shop_id}|${x.sku}`, x.expires_on]) : [],
+  );
   const inserts: Row[] = [];
   const updates: Row[] = [];
-  for (const sp of buildShopProducts()) {
+  for (const sp of rows) {
     const product_id = productIds.get(sp.sku)!;
     const e = existing.get(`${sp.shop_id}|${product_id}`);
+    const exp = expiry.get(`${sp.shop_id}|${sp.sku}`) ?? null;
+    const base: Row = {
+      shop_id: sp.shop_id, product_id, price_paise: sp.price_paise, stock: sp.stock,
+      reorder_level: sp.reorder_level,
+    };
+    if (withExpiry) base.expires_on = exp;
     if (!e) {
-      inserts.push({
-        shop_id: sp.shop_id, product_id, price_paise: sp.price_paise, stock: sp.stock,
-        reorder_level: sp.reorder_level,
-      });
+      inserts.push(base);
     } else if (resetDemo) {
-      if (e.price_paise !== sp.price_paise || Number(e.stock) !== sp.stock || Number(e.reorder_level) !== sp.reorder_level) {
-        updates.push({
-          shop_id: sp.shop_id, product_id, price_paise: sp.price_paise, stock: sp.stock,
-          reorder_level: sp.reorder_level,
-        });
+      if (
+        e.price_paise !== sp.price_paise || Number(e.stock) !== sp.stock ||
+        Number(e.reorder_level) !== sp.reorder_level || (withExpiry && (e.expires_on ?? null) !== exp)
+      ) {
+        updates.push(base);
       }
     } else if (e.price_paise !== sp.price_paise) {
-      // Catalogue price only: never overwrite stock (sales may have happened).
-      updates.push({
-        shop_id: sp.shop_id, product_id, price_paise: sp.price_paise, stock: e.stock,
-        reorder_level: e.reorder_level,
-      });
+      // Catalogue price only: never overwrite stock or expiry (sales may have happened).
+      const row: Row = { ...base, stock: e.stock, reorder_level: e.reorder_level };
+      if (withExpiry) row.expires_on = e.expires_on ?? null;
+      updates.push(row);
     }
   }
   const all = [...inserts, ...updates];
