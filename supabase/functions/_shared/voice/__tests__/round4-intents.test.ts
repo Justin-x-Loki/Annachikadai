@@ -273,6 +273,8 @@ describe('spoken dates', () => {
     ['15/12', '2026-12-15'], ['15-12-2026', '2026-12-15'], ['1.1.27', '2027-01-01'], ['March', '2027-03-31'], ['December', '2026-12-31'],
     ['March 2028', '2028-03-31'], ['Feb', '2027-02-28'], ['pathinanju disambar', '2026-12-15'], ['20th January', '2027-01-20'],
     ['31 February', null], ['something', null], ['', null],
+    // review r4: "mai" / "mei" is also how "mein" (in) gets written; it was read as May.
+    ['5 din mai', '2026-12-15'], ['2 hafte mai', '2026-12-24'], ['agle mahine mei', '2027-01-10'], ['15 mai', '2027-05-15'], ['mai 15', '2027-05-15'],
   ];
   for (const [text, want] of cases) it(`"${text}" -> ${want}`, () => expect(parseSpokenDate(text, TODAY)).toBe(want));
 

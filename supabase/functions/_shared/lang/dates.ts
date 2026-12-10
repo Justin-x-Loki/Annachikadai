@@ -26,6 +26,10 @@ const MONTHS: Readonly<Record<string, number>> = {
   dec: 12, december: 12, disambar: 12, dismbar: 12, disember: 12, tisambar: 12,
 };
 
+/** Month spellings that are also the Hindi postposition "mein" ("5 din mai" = in 5 days): a month only
+ *  with a day number next to it ("15 mai", "mai 15"). */
+const AMBIGUOUS_MONTHS = new Set(['mai', 'mei']);
+
 const TODAY = new Set(['today', 'inniku', 'innaiku', 'innikku', 'indru', 'aaj', 'aj', 'tonight']);
 const TOMORROW = new Set(['tomorrow', 'tmrw', 'naalaikku', 'nalaikku', 'naalaiku', 'naalai', 'nalai', 'naaliku', 'kal', 'kall']);
 const DAY_AFTER = new Set(['naalanniku', 'naalanaikku', 'nalanniku', 'parso', 'parson', 'parsoon']);
@@ -132,6 +136,7 @@ export function parseSpokenDate(text: string, today: string): string | null {
     };
     if (before !== null && before >= 1 && before <= 31) return dayMonth(today, before, m, yearAfter(i + 1));
     if (after !== null && after >= 1 && after <= 31 && yearAfter(i + 1) === null) return dayMonth(today, after, m, yearAfter(i + 2));
+    if (AMBIGUOUS_MONTHS.has(w[i] as string)) continue;
     return monthOnly(today, m, yearAfter(i + 1));
   }
   // Relative: N days / weeks / months, "next week".
