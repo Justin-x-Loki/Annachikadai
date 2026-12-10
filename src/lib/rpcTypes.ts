@@ -14,6 +14,8 @@ export interface StockAdjustment {
   movement_id: Uuid;
   /** Nearest expiry after the change (0016). Absent on a database without 0016. */
   expires_on?: string | null;
+  /** Expiry before the change (4-argument adjust_stock only), so Undo can put it back. */
+  previous_expires_on?: string | null;
 }
 
 /** set_expiry (0016). */

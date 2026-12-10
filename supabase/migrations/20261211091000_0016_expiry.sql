@@ -6,6 +6,7 @@
 --   adjust_stock(id, delta, reason, expires_on)
 --                             new 4-argument form. On a receipt with a date: expires_on becomes
 --                             least(existing, new) when there was stock, else the new date.
+--                             Also returns previous_expires_on (the date before the change).
 --                             The 3-argument form from 0010 still works (no date) and calls it.
 --   set_expiry(id, date)      owner sets / clears the date without a stock change.
 --   get_expiring(p_days = 7)  items with stock > 0 that expire on or before today + p_days
@@ -101,6 +102,7 @@ declare
   v_note   text := nullif(left(btrim(coalesce(p_reason, '')), 200), '');
   v_today  date := (now() at time zone 'Asia/Kolkata')::date;
   v_exp    date;
+  v_prev   date;
 begin
   if v_uid is null then
     raise exception 'not authenticated' using errcode = '28000';
@@ -143,6 +145,7 @@ begin
 
   v_type := case when v_delta > 0 then 'receipt' else 'adjustment' end;
 
+  v_prev := v_row.expires_on;
   -- Nearest expiry of what will be on the shelf. No date given: keep the one there is.
   v_exp := case
     when p_expires_on is null then v_row.expires_on
@@ -169,7 +172,9 @@ begin
     'delta', v_delta,
     'type', v_type,
     'movement_id', v_move,
-    'expires_on', v_row.expires_on);
+    'expires_on', v_row.expires_on,
+    -- What the shelf said before, so the app's Undo of a dated receipt can put it back (set_expiry).
+    'previous_expires_on', v_prev);
 end;
 $$;
 
