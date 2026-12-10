@@ -167,6 +167,17 @@ barcode" after a photo match teaches it. From then on that pack is recognised in
 barcode is never overwritten. Barcodes are shared by all shops (products are global). The seed
 carries no barcodes; every shop learns them on first confirm.
 
+**The camera is for stock only.** While the sheet is open every voice request says so
+(`context.mode: 'scan'`) and the `voice` function never returns a bill line, a bill switch, a close
+or a payment: a named product is a stock receipt (`Parle-G, pathu` = 10 in), `90 rupees` is that
+item's rate, a missing or doubtful quantity (`fifty fifty`) asks "How many came in?", and a bill
+command gets a short "scanning stock" line. No "idha" is needed: with a barcode in view `pathu`
+alone is enough. The app also drops any bill intent that arrives while the sheet is open, and
+hands-free pauses until the sheet closes. Without a native detector (Chrome on Windows / Linux) the
+bundled decoder is zxing-cpp as WebAssembly, served from this site (`public/zxing/<version>/`), with
+the JS decoder as fallback. If a pack will not scan: hold it inside the guide box 15–20 cm away, use
+"Capture photo" (one sharp still, heavier decode), or "Type barcode".
+
 ## Settings and UPI ID
 
 Owner Settings (gear on the counter, or say `open settings`) sets the app language (Tamil, Hindi,
