@@ -33,6 +33,13 @@ export interface ItemSegmentInfo {
   new_product?: NewProductDraft;
   /** Round 4: named only by "idha" / "this": the camera (request image) names the product. */
   deictic?: boolean;
+  /** Scan-fix: the quantity heard is not trustworthy ("fifty fifty", two different numbers for the
+   *  same item): it is never written, the owner is asked. */
+  qty_doubt?: true;
+  /** Scan-fix: extra chips for a doubtful quantity, e.g. a "50-50" biscuit when "fifty fifty" was heard. */
+  doubt_options?: { shop_product_id: string; label: string }[];
+  /** Scan-fix: the barcode in view names this item, but the words named another: ask which. */
+  conflict?: CandidateLine;
 }
 
 export interface CommandSegmentInfo {

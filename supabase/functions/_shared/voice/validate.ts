@@ -90,6 +90,8 @@ export interface ValidateInput {
   digest?: ReadonlyMap<string, string>;
   /** Round 4: the shop's brand names, to fill add_product.brand from the spoken name. */
   brands?: readonly string[];
+  /** Scan-fix: the "Scan item" sheet is open (stock intake only; see scan.ts). */
+  scan?: boolean;
 }
 
 export interface ValidateResult {
@@ -116,6 +118,7 @@ export interface Pool {
   claimed: Set<number>;
   context: VoiceContext;
   brands: readonly string[];
+  scan: boolean;
 }
 
 interface SegList {
@@ -134,6 +137,10 @@ interface SegList {
   productPhrase: string;
   /** The number heard (quantity.value). */
   spokenQty: number;
+  /** Scan-fix: see ItemSegmentInfo.qty_doubt / doubt_options / conflict. */
+  doubt: boolean;
+  doubtOptions: Choice[];
+  conflict: CandidateLine | null;
 }
 
 function buildPool(input: ValidateInput): Pool {
@@ -157,6 +164,9 @@ function buildPool(input: ValidateInput): Pool {
       deictic: s.deictic === true,
       productPhrase: s.product_phrase ?? '',
       spokenQty: s.quantity.value,
+      doubt: s.qty_doubt === true,
+      doubtOptions: s.doubt_options ?? [],
+      conflict: s.conflict ?? null,
     });
     for (const c of s.candidates) {
       labels.set(c.shop_product_id, c.label);
@@ -178,6 +188,7 @@ function buildPool(input: ValidateInput): Pool {
     claimed: new Set(),
     context: ctx,
     brands: input.brands ?? [],
+    scan: input.scan === true,
   };
 }
 
@@ -623,7 +634,15 @@ export function roleIntents(pool: Pool, notes: string[]): PositionedIntent[] {
     }
     // receive_stock
     const expiry = l.expiry ?? undefined;
-    const heard = best && l.explicitQty && !l.suspect ? best.qty : undefined;
+    const heard = best && l.explicitQty && !l.suspect && !l.doubt ? best.qty : undefined;
+    if (pool.scan) {
+      const scanOut = scanReceipt(pool, l, heard, notes);
+      if (scanOut) {
+        out.push(scanOut);
+        lastSingle = null;
+        continue;
+      }
+    }
     if (l.deictic) {
       // "idha / this" with no photo to read: ask for the name; the chip finishes the receipt.
       notes.push(`stock receipt "${l.raw}": product named only by "this"`);
@@ -647,6 +666,43 @@ export function roleIntents(pool: Pool, notes: string[]): PositionedIntent[] {
   }
   flush();
   return out;
+}
+
+/**
+ * Scan-fix: the questions a receipt gets in the scan sheet instead of the counter's generic ones.
+ * Null = the ordinary rules apply (a certain item with a plausible quantity is written).
+ *  - barcode and words disagree             -> "which one?" with both, nothing written
+ *  - a certain item, no (trustworthy) number -> "How many came in?" with only that item (the app shows
+ *                                              its +1 / +5 / … chips)
+ *  - a certain item, more than MAX_ITEM_QTY  -> "big number, tap to confirm": the chip carries the qty
+ *  - a doubtful number on an uncertain item  -> "which one?" without the number (+ a "50-50" chip)
+ */
+function scanReceipt(pool: Pool, l: SegList, heard: number | undefined, notes: string[]): PositionedIntent | null {
+  const best = l.candidates[0];
+  const expiry = l.expiry ?? undefined;
+  if (l.conflict) {
+    notes.push(`scan "${l.raw}": barcode names ${l.conflict.label}, words name something else`);
+    const options = [{ shop_product_id: l.conflict.shop_product_id, label: l.conflict.label }, ...optionsFrom(l.candidates)];
+    return clarification(pool, { index: l.index, then: 'receive_stock', kind: 'scan_which', options, noPad: true, qty: heard, expiry });
+  }
+  if (l.deictic) return null;
+  const certain = best !== undefined && best.locked === true && best.score >= LOW_CONFIDENCE;
+  if (certain && heard === undefined && !l.suspect) {
+    notes.push(`scan "${l.raw}": no ${l.doubt ? 'trustworthy ' : ''}quantity heard`);
+    return clarification(pool, {
+      index: l.index, then: 'receive_stock', kind: 'scan_qty', noPad: true, expiry,
+      first: { shop_product_id: best.shop_product_id, label: best.label }, options: l.doubtOptions,
+    });
+  }
+  if (certain && heard !== undefined && qtyTooLarge(heard, null, MAX_ITEM_QTY)) {
+    notes.push(`scan "${l.raw}": quantity ${heard} needs a confirm`);
+    return clarification(pool, { index: l.index, then: 'receive_stock', kind: 'scan_big', noPad: true, qty: heard, expiry, first: { shop_product_id: best.shop_product_id, label: best.label }, options: [] });
+  }
+  if (!certain && l.doubt) {
+    notes.push(`scan "${l.raw}": product not certain, quantity doubtful`);
+    return clarification(pool, { index: l.index, then: 'receive_stock', expiry, options: [...optionsFrom(l.candidates), ...l.doubtOptions] });
+  }
+  return null;
 }
 
 /** The quantity of a deictic receipt ("pathu vandhu iruku" = 10); undefined when none was spoken. */

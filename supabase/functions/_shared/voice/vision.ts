@@ -143,6 +143,7 @@ export async function resolvePhoto(args: {
   today: string;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  askQty?: boolean;
 }): Promise<VisionOutcome> {
   const seg = photoSegment(args.segments);
   if (!seg) return { status: 'skipped', ms: 0 };
@@ -174,21 +175,35 @@ export async function resolvePhoto(args: {
     return { status: 'failed', ms: ms(), attempts: e instanceof LlmError ? [{ model: args.models[0] ?? '', ok: false, reason: e.message }] : undefined };
   }
   if (!read.name.trim() || read.confidence < MIN_VISION_CONFIDENCE) return { status: 'unreadable', read, ms: ms(), model, attempts };
-  const r = applyReading({ segments: args.segments, seg, read, shop: args.shop, today: args.today, allowLock: true });
+  const r = applyReading({ segments: args.segments, seg, read, shop: args.shop, today: args.today, allowLock: true, askQty: args.askQty });
   return { status: r.status, read, ms: ms(), model, attempts, ...(r.shop_product_id ? { shop_product_id: r.shop_product_id } : {}) };
+}
+
+/** The quantity actually spoken for the photo segment ("pathu" = 10), or null when none / doubtful. */
+function heardQtyOf(seg: ItemSegmentInfo): number | null {
+  if (seg.qty_doubt) return null;
+  return seg.new_product?.qty ?? (seg.quantity.explicit && !seg.qty_suspect ? seg.quantity.value : null);
 }
 
 /** The spoken quantity of the photo segment: "pathu" = 10, nothing said = 1. */
 function spokenQtyOf(seg: ItemSegmentInfo): number {
-  return seg.new_product?.qty ?? (seg.quantity.explicit && !seg.qty_suspect ? seg.quantity.value : 1);
+  return heardQtyOf(seg) ?? 1;
 }
 
 /**
  * Turns the photo segment into a receipt of `item` (quantity, expiry and price from speech). Used by
  * a locked photo match and by a barcode that names an item of this shop.
  */
-export function lockToItem(segments: SegmentInfo[], seg: ItemSegmentInfo, item: CatalogueItem, opts: { phrase: string; expiry?: string; candidate?: CandidateLine }): void {
-  const spokenQty = spokenQtyOf(seg);
+export function lockToItem(
+  segments: SegmentInfo[],
+  seg: ItemSegmentInfo,
+  item: CatalogueItem,
+  opts: { phrase: string; expiry?: string; candidate?: CandidateLine; askQty?: boolean },
+): void {
+  // Scan-fix: in the scan sheet nothing spoken (or a doubtful number) is NOT 1: the owner is asked.
+  const heard = heardQtyOf(seg);
+  const ask = opts.askQty === true && heard === null;
+  const spokenQty = heard ?? 1;
   const qty = item.is_loose ? spokenQty : Math.max(1, Math.round(spokenQty));
   const spokenPrice = seg.new_product?.price_paise ?? null;
   const candidate: CandidateLine = opts.candidate ?? {
@@ -206,7 +221,7 @@ export function lockToItem(segments: SegmentInfo[], seg: ItemSegmentInfo, item: 
   const patch: Partial<ItemSegmentInfo> = {
     role: 'receive_stock',
     product_phrase: opts.phrase,
-    quantity: { value: qty, unit: null, explicit: true },
+    quantity: { value: qty, unit: null, explicit: !ask },
     candidates: [{ ...candidate, qty }],
     ...(opts.expiry ? { expiry: opts.expiry } : {}),
   };
@@ -236,6 +251,8 @@ export function applyReading(args: {
   shop: ShopLang;
   today: string;
   allowLock: boolean;
+  /** Scan-fix: a locked match with no spoken quantity asks "How many came in?" instead of 1. */
+  askQty?: boolean;
 }): { status: 'matched' | 'new_product'; shop_product_id?: string } {
   const { seg, read } = args;
   const spokenQty = spokenQtyOf(seg);
@@ -247,7 +264,7 @@ export function applyReading(args: {
 
   if (locked) {
     const item = args.shop.byId.get(locked.shop_product_id) as CatalogueItem;
-    lockToItem(args.segments, seg, item, { phrase: readingPhrase(read), candidate: locked, ...(expiry ? { expiry } : {}) });
+    lockToItem(args.segments, seg, item, { phrase: readingPhrase(read), candidate: locked, askQty: args.askQty, ...(expiry ? { expiry } : {}) });
     return { status: 'matched', shop_product_id: locked.shop_product_id };
   }
 

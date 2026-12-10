@@ -25,7 +25,8 @@ import { indiaToday } from '../lang/dates.ts';
 import { labelOf } from '../lang/match.ts';
 import { stockBand } from '../stock.ts';
 import { loadCatalogue, peekCatalogue, findByGtin, shopProductSelect, toCatalogueItem, type ShopCatalogue, type ShopProductRow } from './catalogue-cache.ts';
-import { buildEcho, languageOf } from './echo-text.ts';
+import { buildEcho, clarifyText, languageOf } from './echo-text.ts';
+import { applyScanBarcode, bindScanPrices, prepareScan, scanIntents } from './scan.ts';
 import { fastPathCalls } from './fastpath.ts';
 import { callLlm, LlmError, type LlmResult } from './llm.ts';
 import { systemPrompt, userPrompt } from './prompt.ts';
@@ -105,7 +106,9 @@ export interface PipelineResult {
     /** Round 4: what the photo read did. */
     vision?: Omit<VisionOutcome, 'ms'>;
     /** Finale: what the request's barcode did. */
-    barcode?: { status: 'invalid' | 'unused' | 'hit' | 'unknown'; gtin?: string; shop_product_id?: string; lookup?: 'used' | 'none' };
+    barcode?: { status: 'invalid' | 'unused' | 'hit' | 'unknown' | 'conflict'; gtin?: string; shop_product_id?: string; lookup?: 'used' | 'none' };
+    /** Scan-fix: the request came from the open "Scan item" sheet (context.mode 'scan'). */
+    scan?: { dropped: string[] };
   };
 }
 
@@ -289,8 +292,12 @@ export async function runPipeline(args: {
   // ---- lang core: prenormalise -> segment -> top-5 candidates per item segment
   const tMatch = performance.now();
   const today = req.today ?? indiaToday();
-  const built = buildSegments(transcript, shop, { mode: req.mode, today });
-  const segments: SegmentInfo[] = built.segments;
+  // Scan-fix: speech from the open "Scan item" sheet is stock intake only (scan.ts).
+  const scan = req.mode === 'owner' && req.context.mode === 'scan';
+  const gtin = req.mode === 'owner' && req.barcode ? normalizeGtin(req.barcode) : null;
+  const built = buildSegments(transcript, shop, { mode: req.mode, today, scan });
+  const prep = scan ? prepareScan(built.segments, shop, { hasCamera: Boolean(imageBase64 || gtin) }) : null;
+  const segments: SegmentInfo[] = prep ? prep.segments : built.segments;
   const normalised = built.prenormalised.text;
   // Customers have no bills, stock counts or stock receipts: commands are dropped and item roles ignored.
   const usable: SegmentInfo[] =
@@ -310,23 +317,30 @@ export async function runPipeline(args: {
   timings.vision_ms = 0;
   timings.barcode_hit = false;
   let barcodeDebug: PipelineResult['debug']['barcode'];
-  const gtin = req.mode === 'owner' && req.barcode ? normalizeGtin(req.barcode) : null;
   if (req.mode === 'owner' && req.barcode && !gtin) barcodeDebug = { status: 'invalid' };
   const photoSeg = req.mode === 'owner' ? photoSegment(usable) : null;
   let barcodeItem: CatalogueItem | null = null;
-  if (gtin && !photoSeg) barcodeDebug = { status: 'unused', gtin };
-  if (gtin && photoSeg) {
+  // Scan mode also checks a barcode against named products (agree -> that pack, disagree -> ask).
+  const scanNamed = prep && !photoSeg && prep.namedReceipts.length > 0 ? prep.namedReceipts : null;
+  if (gtin && !photoSeg && !scanNamed) barcodeDebug = { status: 'unused', gtin };
+  if (gtin && (photoSeg || scanNamed)) {
     barcodeItem = await findByGtin(client, req.shop_id, gtin, shop);
     if (barcodeItem) {
       if (!shop.byId.has(barcodeItem.shop_product_id)) {
         // Learned after the cached catalogue was loaded: add it to this request's copy for the echo.
         shop = { ...shop, catalogue: [...shop.catalogue, barcodeItem], byId: new Map(shop.byId).set(barcodeItem.shop_product_id, barcodeItem) };
       }
-      lockToItem(usable, photoSeg, barcodeItem, { phrase: labelOf(barcodeItem), ...(photoSeg.expiry ? { expiry: photoSeg.expiry } : {}) });
-      timings.barcode_hit = true;
-      barcodeDebug = { status: 'hit', gtin, shop_product_id: barcodeItem.shop_product_id };
+      if (photoSeg) {
+        lockToItem(usable, photoSeg, barcodeItem, { phrase: labelOf(barcodeItem), askQty: scan, ...(photoSeg.expiry ? { expiry: photoSeg.expiry } : {}) });
+        timings.barcode_hit = true;
+        barcodeDebug = { status: 'hit', gtin, shop_product_id: barcodeItem.shop_product_id };
+      } else if (scanNamed) {
+        const r = applyScanBarcode(scanNamed, barcodeItem);
+        timings.barcode_hit = r === 'agree';
+        barcodeDebug = { status: r === 'agree' ? 'hit' : r, gtin, shop_product_id: barcodeItem.shop_product_id };
+      }
     } else {
-      barcodeDebug = { status: 'unknown', gtin, lookup: 'none' };
+      barcodeDebug = { status: photoSeg ? 'unknown' : 'unused', gtin, ...(photoSeg ? { lookup: 'none' as const } : {}) };
     }
   }
 
@@ -345,6 +359,7 @@ export async function runPipeline(args: {
       models: env.visionModels ?? parseVisionModels(undefined, undefined),
       today,
       fetchImpl: env.fetchImpl,
+      askQty: scan,
     });
     timings.vision_ms = vision.ms;
   }
@@ -357,11 +372,13 @@ export async function runPipeline(args: {
       const read: VisionRead = lowConfidence && vision?.read
         ? { ...vision.read, name: looked.name, brand: looked.brand ?? vision.read.brand, pack_size: looked.pack_size ?? vision.read.pack_size, unit: looked.unit ?? vision.read.unit, is_loose: false }
         : looked;
-      applyReading({ segments: usable, seg: photoSeg, read, shop, today, allowLock: false });
+      applyReading({ segments: usable, seg: photoSeg, read, shop, today, allowLock: false, askQty: scan });
       if (barcodeDebug) barcodeDebug.lookup = 'used';
     }
     if (photoSeg.role === 'add_product' && photoSeg.new_product) photoSeg.new_product.gtin = gtin;
   }
+
+  if (scan) bindScanPrices(usable);
 
   const language: Language =
     languageOf(stt?.value.language) ?? req.language_hint ?? mostCommon(built.chunkLanguages) ?? 'en';
@@ -374,7 +391,8 @@ export async function runPipeline(args: {
   const forLlm = usable.filter((s) => s.type !== 'item' || (!s.qty_suspect && !s.role));
   // Deterministic fast path: every item locked by the matcher and nothing context-dependent said.
   const fastCalls = fastPathCalls(req.mode, normalised, forLlm);
-  const needLlm = fastCalls === null && forLlm.some((s) => s.type === 'item');
+  // Scan mode never asks the text LLM: every item is a receipt / rate / new item, resolved by validate.ts.
+  const needLlm = !scan && fastCalls === null && forLlm.some((s) => s.type === 'item');
   // Rescue path: only when a segment is weak does the request carry the catalogue digest.
   const digest = needLlm && forLlm.some((s) => s.type === 'item' && s.weak) ? catalogueDigest(shop.catalogue) : undefined;
   let llm: LlmResult | null = null;
@@ -406,6 +424,7 @@ export async function runPipeline(args: {
     fallbackOptions: built.fallbackOptions,
     digest,
     brands: shop.brands,
+    scan,
   });
   // Unknown barcode: whatever the photo segment became carries it, so the owner's confirm teaches
   // the catalogue (new item -> create_product p_gtin; existing item -> set_product_gtin).
@@ -420,7 +439,15 @@ export async function runPipeline(args: {
       }
     }
   }
-  const intents = validated.intents.map((p) => p.intent);
+  let intents = validated.intents.map((p) => p.intent);
+  if (scan) {
+    intents = scanIntents(intents, validated.notes);
+    // Nothing usable for stock intake (a bill command, noise): one short line, no chips.
+    const onlyGeneric = intents.every((i) => i.type === 'ask_clarification' && !segments.some((s) => s.type === 'item' && s.role));
+    if (intents.length === 0 || onlyGeneric) {
+      intents = [{ type: 'ask_clarification', question: clarifyText(replyLanguage, 'scan_only'), options: [], spoken_phrase: transcript, then: 'receive_stock' }];
+    }
+  }
 
   // ---- customer query_stock
   let stockAnswers: StockAnswer[] = [];
@@ -490,6 +517,7 @@ export async function runPipeline(args: {
       prenormalise: built.prenormalised.changes,
       rescue: digest !== undefined,
       ...(barcodeDebug ? { barcode: barcodeDebug } : {}),
+      ...(prep ? { scan: { dropped: prep.dropped } } : {}),
       ...(vision && vision.status !== 'skipped' ? { vision: { status: vision.status, read: vision.read, model: vision.model, attempts: vision.attempts, shop_product_id: vision.shop_product_id } } : {}),
     },
   };

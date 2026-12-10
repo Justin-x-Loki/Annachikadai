@@ -164,7 +164,8 @@ const WORDS: Record<Language, Words> = {
  *  - repeat:   nothing usable was heard; say it again or pick a common item.
  *  - quantity: the product is known but the number heard cannot be a quantity (e.g. "4821").
  */
-export type ClarifyKind = 'which' | 'repeat' | 'quantity' | 'price' | 'name';
+/** scan_*: the "Scan item" sheet is open (stock intake only). */
+export type ClarifyKind = 'which' | 'repeat' | 'quantity' | 'price' | 'name' | 'scan_qty' | 'scan_big' | 'scan_which' | 'scan_only';
 
 const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
   en: {
@@ -173,6 +174,10 @@ const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
     quantity: 'How many? Please say the quantity again.',
     price: 'What is the rate? Please say the price again.',
     name: 'Which item is it? Please say the item name.',
+    scan_qty: 'How many came in?',
+    scan_big: 'That is a big number. Tap the item to confirm, or say the quantity again.',
+    scan_which: 'The barcode and what you said do not match. Which one is it?',
+    scan_only: 'Scanning stock. Say the item and how many came in, or close the camera to bill.',
   },
   ta: {
     which: 'எது வேணும்?',
@@ -180,6 +185,10 @@ const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
     quantity: 'எவ்வளவு வேணும்? அளவை மறுபடி சொல்லுங்க.',
     price: 'விலை என்ன? மறுபடி சொல்லுங்க.',
     name: 'இது எந்த பொருள்? பெயரைச் சொல்லுங்க.',
+    scan_qty: 'எத்தனை வந்திருக்கு?',
+    scan_big: 'பெரிய எண்ணா இருக்கு. சரின்னா பொருளைத் தொடுங்க, இல்லை அளவை மறுபடி சொல்லுங்க.',
+    scan_which: 'பார்கோடும் நீங்க சொன்னதும் ஒத்துப்போகல. எது சரி?',
+    scan_only: 'ஸ்டாக் ஸ்கேன் நடக்குது. பொருளும் எத்தனை வந்ததுன்னும் சொல்லுங்க, பில் போட கேமராவை மூடுங்க.',
   },
   hi: {
     which: 'कौन सा चाहिए?',
@@ -187,6 +196,10 @@ const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
     quantity: 'कितना चाहिए? मात्रा फिर से बोलिए।',
     price: 'रेट क्या है? दाम फिर से बोलिए।',
     name: 'यह कौन सा आइटम है? आइटम का नाम बोलिए।',
+    scan_qty: 'कितने आए?',
+    scan_big: 'यह बड़ी संख्या है। सही है तो आइटम दबाइए, या मात्रा फिर से बोलिए।',
+    scan_which: 'बारकोड और आपकी बात मेल नहीं खाते। कौन सा है?',
+    scan_only: 'स्टॉक स्कैन चल रहा है। आइटम और कितने आए बोलिए, बिल के लिए कैमरा बंद कीजिए।',
   },
 };
 

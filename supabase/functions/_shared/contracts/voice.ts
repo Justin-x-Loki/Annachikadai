@@ -7,7 +7,13 @@ import { LANGUAGES, STOCK_BANDS, UNITS } from './types.ts';
 export const VoiceModeSchema = z.enum(['owner', 'customer']);
 export type VoiceMode = z.infer<typeof VoiceModeSchema>;
 
+/** Owner: which screen the speech came from. 'scan' = the "Scan item" camera sheet is open (stock
+ *  intake only: the server never returns a bill intent, see voice/scan.ts). Absent = the counter. */
+export const VoiceScreenModeSchema = z.enum(['counter', 'scan']);
+
 export const VoiceContextSchema = z.object({
+  /** Scan-fix: 'scan' while the camera sheet is open. Older servers ignore it (the schema is not strict). */
+  mode: VoiceScreenModeSchema.optional(),
   /** Owner mode: the sticky bill, or null when none is active. */
   active_bill: BillNoSchema.nullable().optional(),
   open_bills: z.array(BillNoSchema).default([]),

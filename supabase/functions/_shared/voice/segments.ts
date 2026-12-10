@@ -55,12 +55,14 @@ export interface BuildOptions {
   mode?: 'owner' | 'customer';
   /** 'YYYY-MM-DD' for spoken expiry dates. */
   today?: string;
+  /** Scan-fix: the camera sheet is open (stock intake only; see scan.ts). */
+  scan?: boolean;
 }
 
 export function buildSegments(transcript: string, shop: ShopLang, opts: BuildOptions = {}): BuiltSegments {
   const score = (phrase: string): number => matchSegment(parseChunk(phrase), shop.catalogue, shop.aliases, { limit: 1 })[0]?.score ?? 0;
   const prenormalised = prenormalise(transcript, { score });
-  const raw = segmentUtterance(prenormalised.text, { owner: opts.mode !== 'customer', today: opts.today });
+  const raw = segmentUtterance(prenormalised.text, { owner: opts.mode !== 'customer', today: opts.today, scan: opts.scan === true && opts.mode !== 'customer' });
   const loose: Choice[] = [];
   const chunkLanguages: Language[] = [];
 

@@ -431,6 +431,9 @@ export interface SegmentOptions {
   owner?: boolean;
   /** 'YYYY-MM-DD' used for spoken expiry dates. Default: today in India. */
   today?: string;
+  /** Scan-fix: the "Scan item" sheet is open. Every item piece is a stock receipt (as if "maal aaya"
+   *  had been said first) and no command ends that. Owner only. */
+  scan?: boolean;
 }
 
 const isCommandWord = (cl: string[], i: number): boolean =>
@@ -461,7 +464,8 @@ export function segmentUtterance(text: string, opts: SegmentOptions = {}): Segme
   const owner = opts.owner !== false;
   const today = opts.today ?? indiaToday();
   /** "maal aaya, pathu Surf, anju Fortune": the receipt carries over to the following pieces. */
-  let receiving = false;
+  const scan = owner && opts.scan === true;
+  let receiving = scan;
   /** An add_product run: its segment (already in `out`) and the words collected so far. */
   let draft: { seg: Extract<Segment, { type: 'item' }>; words: string[] } | null = null;
   const finishDraft = (): void => {
@@ -485,7 +489,7 @@ export function segmentUtterance(text: string, opts: SegmentOptions = {}): Segme
       const screen = matchNavigate(pw);
       if (screen || matchQueryExpiring(pw)) {
         finishDraft();
-        receiving = false;
+        receiving = scan;
         out.push({ type: 'command', raw: piece, command: screen ? { kind: 'navigate', screen } : { kind: 'query_expiring' } });
         continue;
       }
@@ -497,7 +501,7 @@ export function segmentUtterance(text: string, opts: SegmentOptions = {}): Segme
       }
       if (startsNewProduct(cl)) {
         finishDraft();
-        receiving = false;
+        receiving = scan;
         const seg: Extract<Segment, { type: 'item' }> = { type: 'item', raw: '', chunk: parseChunk(''), role: 'add_product', ...(expiry ? { expiry } : {}) };
         out.push(seg);
         draft = { seg, words: [...words] };
@@ -571,7 +575,7 @@ export function segmentUtterance(text: string, opts: SegmentOptions = {}): Segme
         if (m.command) {
           finishDraft();
           out.push({ type: 'command', raw: words.slice(i, i + m.len).join(' '), command: m.command });
-          if (ENDS_RECEIVING.has(m.command.kind)) {
+          if (ENDS_RECEIVING.has(m.command.kind) && !scan) {
             receiving = false;
             if (role === 'receive_stock') role = null;
           }
