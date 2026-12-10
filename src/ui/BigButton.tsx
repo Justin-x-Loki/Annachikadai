@@ -3,7 +3,7 @@ import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-na
 import { Gradient } from './Gradient';
 import { Icon, type IconName } from './Icon';
 import { PressableScale } from './motion';
-import { colors, fontSize, gradients, radius, shadow, space, touch } from './theme';
+import { colors, fontSize, fonts, radius, shadow, space, touch } from './theme';
 
 export interface BigButtonProps {
   label: string;
@@ -18,11 +18,41 @@ export interface BigButtonProps {
 }
 
 const variants = {
-  primary: { fill: gradients.saffron, bg: colors.primary, fg: colors.onPrimary, border: 'transparent', shadow: shadow.glow },
-  success: { fill: gradients.leaf, bg: colors.leaf, fg: '#FFFFFF', border: 'transparent', shadow: shadow.md },
-  danger: { fill: null, bg: colors.danger, fg: colors.onDanger, border: 'transparent', shadow: shadow.md },
-  secondary: { fill: null, bg: colors.surface, fg: colors.text, border: colors.border, shadow: shadow.sm },
-  ghost: { fill: null, bg: 'transparent', fg: colors.primaryDark, border: 'transparent', shadow: null },
+  primary: {
+    fill: null,
+    bg: colors.primary,
+    fg: colors.onPrimary,
+    border: 'transparent',
+    shadow: shadow.glow,
+  },
+  success: {
+    fill: null,
+    bg: colors.secondary,
+    fg: '#FFFFFF',
+    border: 'transparent',
+    shadow: shadow.md,
+  },
+  danger: {
+    fill: null,
+    bg: colors.danger,
+    fg: colors.onDanger,
+    border: 'transparent',
+    shadow: shadow.md,
+  },
+  secondary: {
+    fill: null,
+    bg: colors.surface,
+    fg: colors.text,
+    border: colors.border,
+    shadow: shadow.sm,
+  },
+  ghost: {
+    fill: null,
+    bg: 'transparent',
+    fg: colors.primaryDark,
+    border: 'transparent',
+    shadow: null,
+  },
 } as const;
 
 export function BigButton({
@@ -59,7 +89,10 @@ export function BigButton({
       {v.fill && !disabled ? <Gradient colors={v.fill} /> : null}
       <View style={styles.row}>
         {icon ? <Icon name={icon} size={compact ? 20 : 26} color={fg} strokeWidth={2.5} /> : null}
-        <Text style={[styles.label, compact && styles.labelCompact, { color: fg }]} numberOfLines={2}>
+        <Text
+          style={[styles.label, compact && styles.labelCompact, { color: fg }]}
+          numberOfLines={2}
+        >
           {label}
         </Text>
       </View>
@@ -78,10 +111,21 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     overflow: 'hidden',
   },
-  compact: { minHeight: touch.min, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill },
+  compact: {
+    minHeight: touch.min,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    borderRadius: radius.pill,
+  },
   disabled: { opacity: 0.45 },
-  disabledFilled: { backgroundColor: '#EFE5D6', borderColor: '#E2D5C1' },
+  disabledFilled: { backgroundColor: '#E5E9EA', borderColor: '#DFE3E4' },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm },
-  label: { fontSize: fontSize.large, fontWeight: '800', textAlign: 'center', flexShrink: 1 },
-  labelCompact: { fontSize: fontSize.small + 2 },
+  label: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.large,
+    fontWeight: '800',
+    textAlign: 'center',
+    flexShrink: 1,
+  },
+  labelCompact: { fontFamily: fonts.body, fontSize: fontSize.small + 2 },
 });

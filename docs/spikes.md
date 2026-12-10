@@ -99,3 +99,12 @@ Each script signs in anonymously, creating throwaway `auth.users` rows (ids are 
   - Not checked by the gate script: browser notification + spoken "order ready" (needs a real browser), live stock band on the customer screen, real microphone audio through the new pipeline, Chrome Android.
   - `scripts/llm-bench.ts` is stale (spike modes removed from `voice`). `VoiceResponse.stub` can be dropped from the contract.
   - Demo shops now contain gate bills/orders: run `npm run seed -- --reset-demo` before any demo.
+
+## Round 3 migration notes (10 Dec 2026)
+
+- **0010 (`stock`)** applied with MCP `apply_migration` (in the project history).
+- **0009 (`line_units`) and 0011 (`briefing`) were run by the user in the dashboard SQL editor**: MCP declined them (0009 has backfill `UPDATE`s and `place_order`'s temp-table `truncate`; 0011 has `REVOKE` / `DROP POLICY IF EXISTS`). Repo files use local timestamps `20261209090000_0009_line_units.sql` and `20261209110000_0011_briefing.sql`. History gap now: 0002–0004, 0007, 0009, 0011.
+- Checked after apply: `close_bill` / `place_order` snapshot `pcs` for pack goods, and no old bill or order lines are left with a pack unit; `adjust_stock` and the 6 voice telemetry columns are present; `sales_history` / `festivals` exist with RLS and their select policies, with Pongal 2027 seeded; `get_briefing` / `close_bill` are not executable by `anon`, and `anon` cannot read `sales_history`.
+- **0012 (`set_price`)** applied with MCP `apply_migration` (in the project history). Owner-checked like `adjust_stock`; ₹1 to ₹1 lakh, never above the product's MRP. Checked from the Stock screen: ₹55 → ₹56 → back to ₹55 on Madhur Sugar 1 kg, and ₹99,999 refused with "price is above the MRP of ₹58".
+- **0013 (`set_price_loose`)** applied with MCP `apply_migration`. The MRP cap now applies to packs only: most packs are priced ₹0 to ₹2 under MRP, so with the cap on every item the owner could barely change a price, and loose goods (no MRP in practice) could not be raised at all. The Stock screen shows "MRP ₹X" under each pack's price and refuses a higher price before calling the server.
+- **0014 (`set_price_no_mrp`)** applied with MCP `apply_migration`: owner's decision to drop the MRP cap entirely. `set_price` now only checks ₹1 to ₹1 lakh; keeping packed goods at or under MRP is up to the owner. The Stock screen no longer shows or checks MRP.

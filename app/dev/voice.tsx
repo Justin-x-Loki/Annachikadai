@@ -10,6 +10,7 @@ import { supabase, SUPABASE_REGION } from '@/lib/supabase';
 import { createTts } from '@/voice/tts';
 import { TalkButton } from '@/voice/TalkButton';
 import { bytesToBase64 } from '@/voice/wav';
+import { fonts } from '@/ui';
 
 type Auth = 'loading' | 'none' | 'ready';
 const region = SUPABASE_REGION as FunctionRegion | undefined;
@@ -51,11 +52,20 @@ export default function DevVoice() {
         setAuth('none');
         return;
       }
-      const prof = await supabase.from('profiles').select('shop_id').eq('user_id', user.id).maybeSingle();
+      const prof = await supabase
+        .from('profiles')
+        .select('shop_id')
+        .eq('user_id', user.id)
+        .maybeSingle();
       let id = prof.data?.shop_id ?? null;
       let note = id ? 'shop from your profile' : '';
       if (!id) {
-        const shop = await supabase.from('shops').select('id').eq('is_test', false).limit(1).maybeSingle();
+        const shop = await supabase
+          .from('shops')
+          .select('id')
+          .eq('is_test', false)
+          .limit(1)
+          .maybeSingle();
         id = shop.data?.id ?? null;
         note = id ? 'first non-test shop' : 'no shop found';
       }
@@ -101,7 +111,8 @@ export default function DevVoice() {
       if (error) {
         let detail: unknown = error.message;
         const ctx = (error as { context?: Response }).context;
-        if (ctx && typeof ctx.text === 'function') detail = await ctx.text().catch(() => error.message);
+        if (ctx && typeof ctx.text === 'function')
+          detail = await ctx.text().catch(() => error.message);
         setOutput(`ERROR (${ms} ms): ${String(detail)}`);
         return;
       }
@@ -158,8 +169,11 @@ export default function DevVoice() {
         return;
       }
       const d = data as { ms?: number; status?: number; result?: { transcript?: string } | string };
-      const transcript = typeof d.result === 'object' ? (d.result?.transcript ?? '') : String(d.result ?? '');
-      setSttOut(`transcript: ${transcript}\nSarvam ${d.ms ?? '?'} ms (status ${d.status ?? '?'}), round trip ${total} ms\n${JSON.stringify(d.result, null, 2)}`);
+      const transcript =
+        typeof d.result === 'object' ? (d.result?.transcript ?? '') : String(d.result ?? '');
+      setSttOut(
+        `transcript: ${transcript}\nSarvam ${d.ms ?? '?'} ms (status ${d.status ?? '?'}), round trip ${total} ms\n${JSON.stringify(d.result, null, 2)}`,
+      );
     } catch (e) {
       setSttOut(`ERROR: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
@@ -176,7 +190,11 @@ export default function DevVoice() {
 
       <View style={styles.row}>
         {(['owner', 'customer'] as const).map((m) => (
-          <Pressable key={m} onPress={() => setMode(m)} style={[styles.chip, mode === m && styles.chipOn]}>
+          <Pressable
+            key={m}
+            onPress={() => setMode(m)}
+            style={[styles.chip, mode === m && styles.chipOn]}
+          >
             <Text style={[styles.chipText, mode === m && styles.chipTextOn]}>{m}</Text>
           </Pressable>
         ))}
@@ -187,7 +205,8 @@ export default function DevVoice() {
       {clip ? (
         <View style={styles.box}>
           <Text style={styles.p}>
-            WAV: {(clip.ms / 1000).toFixed(2)} s, {(clip.blob.size / 1024).toFixed(1)} KB, {clip.blob.type}
+            WAV: {(clip.ms / 1000).toFixed(2)} s, {(clip.blob.size / 1024).toFixed(1)} KB,{' '}
+            {clip.blob.type}
           </Text>
           {createElement('audio', { controls: true, src: clip.url, style: { width: '100%' } })}
           <Pressable onPress={sendStt} disabled={busy} style={[styles.btn, busy && styles.btnOff]}>
@@ -199,7 +218,10 @@ export default function DevVoice() {
 
       {output ? <Text style={styles.pre}>{output}</Text> : null}
       <View style={styles.row}>
-        <Pressable onPress={() => tts?.speak('Bill 1, 3 items, 412 rupees', 'en')} style={styles.btn}>
+        <Pressable
+          onPress={() => tts?.speak('Bill 1, 3 items, 412 rupees', 'en')}
+          style={styles.btn}
+        >
           <Text style={styles.btnText}>Test speak (en)</Text>
         </Pressable>
         <Pressable onPress={() => tts?.cancel()} style={styles.btn}>
@@ -214,18 +236,38 @@ export default function DevVoice() {
 }
 
 const styles = StyleSheet.create({
-  page: { padding: 16, gap: 14, maxWidth: 720, width: '100%', alignSelf: 'center', backgroundColor: '#FFFFFF' },
-  h1: { fontSize: 30, fontWeight: '800', color: '#0F172A' },
-  p: { fontSize: 18, color: '#0F172A' },
-  link: { fontSize: 22, color: '#1D4ED8', textDecorationLine: 'underline' },
+  page: {
+    padding: 16,
+    gap: 14,
+    maxWidth: 720,
+    width: '100%',
+    alignSelf: 'center',
+    backgroundColor: '#FFFFFF',
+  },
+  h1: { fontFamily: fonts.body, fontSize: 30, fontWeight: '800', color: '#0F172A' },
+  p: { fontFamily: fonts.body, fontSize: 18, color: '#0F172A' },
+  link: { fontFamily: fonts.body, fontSize: 22, color: '#1D4ED8', textDecorationLine: 'underline' },
   row: { flexDirection: 'row', gap: 10, flexWrap: 'wrap' },
-  chip: { paddingVertical: 12, paddingHorizontal: 22, borderRadius: 999, borderWidth: 2, borderColor: '#334155' },
+  chip: {
+    paddingVertical: 12,
+    paddingHorizontal: 22,
+    borderRadius: 999,
+    borderWidth: 2,
+    borderColor: '#334155',
+  },
   chipOn: { backgroundColor: '#0F172A' },
-  chipText: { fontSize: 20, color: '#0F172A', fontWeight: '700' },
+  chipText: { fontFamily: fonts.body, fontSize: 20, color: '#0F172A', fontWeight: '700' },
   chipTextOn: { color: '#FFFFFF' },
   box: { gap: 10, padding: 12, borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 12 },
   btn: { paddingVertical: 14, paddingHorizontal: 18, borderRadius: 12, backgroundColor: '#1D4ED8' },
   btnOff: { backgroundColor: '#94A3B8' },
-  btnText: { color: '#FFFFFF', fontSize: 20, fontWeight: '700' },
-  pre: { fontFamily: 'monospace', fontSize: 15, color: '#0F172A', backgroundColor: '#F1F5F9', padding: 12, borderRadius: 8 },
+  btnText: { fontFamily: fonts.body, color: '#FFFFFF', fontSize: 20, fontWeight: '700' },
+  pre: {
+    fontFamily: 'monospace',
+    fontSize: 15,
+    color: '#0F172A',
+    backgroundColor: '#F1F5F9',
+    padding: 12,
+    borderRadius: 8,
+  },
 });

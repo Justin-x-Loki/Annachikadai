@@ -1,12 +1,30 @@
-// Owner Stock tab (round 3, F5): every item with its count, low stock first, search, and
-// tap-a-row to add or remove stock through the adjust_stock RPC. Big text, few controls.
+// Owner Stock tab (round 3, F5; laid out after the Dec 2026 stock mockups). Every item with its
+// price, count and status, low stock first; filter tabs All / Low / Out; search.
+//   − / +      one pack (or ½ kg / ½ l of a loose good) through adjust_stock (0010)
+//   ₹ box      the selling price, saved on Enter or when the box loses focus, through set_price (0012)
+//   tap a name a panel for bigger amounts (1 / 5 / 10 / 25 or typed): "Add stock" / "Remove"
+// Desktop (≥ DESKTOP_MIN_WIDTH): the list as a table, with "Restock needed" and today's stock log on
+// the right; the search box is in the owner top bar. Phone: one card per item.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  FlatList,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 
 import type { CatalogueItem } from '@shared/contracts/types.ts';
+import { formatINR } from '@shared/money.ts';
 
-import { getCatalogue } from '@/lib/db';
+import { getCatalogue, getStockLog, setPrice, type StockLogEntry } from '@/lib/db';
 import { useShopStock } from '@/lib/realtime';
+import { useOwnerCatalogue } from '@/owner/catalogueStore';
+import { withTimeout } from '@/owner/rpcTimeout';
 import {
   formatStock,
   receiveStock,
@@ -15,19 +33,21 @@ import {
   sortStock,
   stockLevel,
   stockUnit,
-  summariseStock,
   withLevels,
+  type StockLevel,
 } from '@/owner/stock';
+import { useStockView } from '@/owner/stockView';
 import { cleanName } from '@/owner/transcript';
 import { useSession } from '@/session';
 import {
   BigButton,
   Card,
   colors,
+  DESKTOP_MIN_WIDTH,
   EmptyState,
+  fonts,
   fontSize,
   Icon,
-  Pill,
   PressableScale,
   radius,
   shadow,
@@ -36,26 +56,43 @@ import {
 } from '@/ui';
 
 const QUICK = [1, 5, 10, 25] as const;
+/** A save that gets no answer gives up (supabase-js has no timeout), so no box stays locked. */
+const SAVE_TIMEOUT_MESSAGE = 'No reply from the server. Check the network and try again.';
+type Filter = 'all' | 'low' | 'out';
 
-const LEVEL_STYLE = {
-  out: { label: 'OUT', fg: colors.danger, bg: colors.dangerSoft },
-  low: { label: 'LOW', fg: colors.warn, bg: colors.warnBg },
-  ok: null,
-} as const;
+/** Table columns (desktop), shared by the header and the rows. */
+const COL_W = { rate: 165, stock: 226, status: 124 } as const;
+
+const STATUS: Record<StockLevel, { label: string; fg: string; bg: string }> = {
+  ok: { label: 'In stock', fg: colors.onMint, bg: colors.mint },
+  low: { label: 'Low stock', fg: colors.onSecondary, bg: colors.crimson },
+  out: { label: 'Out', fg: '#93000A', bg: colors.dangerSoft },
+};
 
 function errorMessage(e: unknown): string {
   return e instanceof Error && e.message ? e.message : 'Something went wrong';
 }
 
+/** − / + step: one pack, or half a kilo / litre of a loose good. */
+const stepFor = (item: Pick<CatalogueItem, 'is_loose'>) => (item.is_loose ? 0.5 : 1);
+const rupees = (paise: number) => String(Math.round(paise) / 100);
+
 export default function Stock() {
   const shopId = useSession((s) => s.shop?.id ?? null);
+  const shopName = useSession((s) => s.shop?.name ?? 'Shop');
+  const { width } = useWindowDimensions();
+  const desktop = width >= DESKTOP_MIN_WIDTH;
+  /** Wide enough for the table and a right-hand column side by side. */
+  const roomy = width >= 1360;
   const { levels, loading: levelsLoading, setLevel } = useShopStock(shopId);
 
   const [catalogue, setCatalogue] = useState<CatalogueItem[] | null>(null);
-  const [query, setQuery] = useState('');
+  const query = useStockView((s) => s.query);
+  const [filter, setFilter] = useState<Filter>('all');
   const [openId, setOpenId] = useState<string | null>(null);
   const [qtyText, setQtyText] = useState('1');
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<Record<string, boolean>>({});
+  const [log, setLog] = useState<StockLogEntry[] | null>(null);
 
   useEffect(() => {
     if (!shopId) return;
@@ -70,9 +107,45 @@ export default function Stock() {
     };
   }, [shopId]);
 
+  const refreshLog = useCallback(() => {
+    if (!shopId) return;
+    getStockLog(shopId)
+      .then(setLog)
+      .catch(() => setLog((l) => l ?? [])); // the log is an extra: keep what is shown
+  }, [shopId]);
+  useEffect(() => {
+    if (desktop) refreshLog();
+  }, [desktop, refreshLog]);
+
   const items = useMemo(() => withLevels(catalogue ?? [], levels), [catalogue, levels]);
-  const summary = useMemo(() => summariseStock(items), [items]);
-  const shown = useMemo(() => sortStock(searchStock(items, query)), [items, query]);
+  const counts = useMemo(() => {
+    let low = 0;
+    let out = 0;
+    for (const it of items) {
+      const l = stockLevel(it.stock, it.reorder_level);
+      if (l === 'low') low++;
+      else if (l === 'out') out++;
+    }
+    return { total: items.length, low, out };
+  }, [items]);
+  useEffect(() => {
+    useStockView.getState().setSummary(catalogue ? counts : null);
+  }, [catalogue, counts]);
+
+  const shown = useMemo(() => {
+    const found = sortStock(searchStock(items, query));
+    return filter === 'all'
+      ? found
+      : found.filter((it) => stockLevel(it.stock, it.reorder_level) === filter);
+  }, [items, query, filter]);
+  const restock = useMemo(
+    () => sortStock(items.filter((it) => stockLevel(it.stock, it.reorder_level) !== 'ok')),
+    [items],
+  );
+  const unitById = useMemo(
+    () => new Map(items.map((it) => [it.shop_product_id, stockUnit(it)])),
+    [items],
+  );
 
   const qty = Number(qtyText.replace(',', '.'));
   const qtyOk = Number.isFinite(qty) && qty > 0;
@@ -82,199 +155,852 @@ export default function Stock() {
     setQtyText('1');
   }, []);
 
-  const change = async (item: CatalogueItem, direction: 1 | -1) => {
-    if (!qtyOk || busy) return;
-    setBusy(true);
+  /** Adds (+1) or removes (−1) `amount` of stock; one item at a time. */
+  const change = async (
+    item: CatalogueItem,
+    direction: 1 | -1,
+    amount: number,
+    closePanel: boolean,
+  ) => {
+    const id = item.shop_product_id;
+    if (!(amount > 0) || busy[id]) return false;
+    setBusy((b) => ({ ...b, [id]: true }));
     try {
-      const res = direction === 1 ? await receiveStock(item.shop_product_id, qty) : await removeStock(item.shop_product_id, qty);
-      setLevel(item.shop_product_id, Number(res.stock));
-      const unit = stockUnit(item);
-      showToast(
-        `${cleanName(item.name)}: ${direction === 1 ? '+' : '−'}${formatStock(qty)} ${unit} → ${formatStock(Number(res.stock))} ${unit}`,
+      const res = await withTimeout(
+        direction === 1 ? receiveStock(id, amount) : removeStock(id, amount),
+        SAVE_TIMEOUT_MESSAGE,
       );
-      setOpenId(null);
+      setLevel(id, Number(res.stock));
+      if (closePanel) {
+        const unit = stockUnit(item);
+        showToast(
+          `${cleanName(item.name)}: ${direction === 1 ? '+' : '−'}${formatStock(amount)} ${unit} → ${formatStock(Number(res.stock))} ${unit}`,
+        );
+        setOpenId(null);
+      }
+      if (desktop) refreshLog();
+      return true;
     } catch (e) {
       showToast(errorMessage(e), 'error');
+      return false;
     } finally {
-      setBusy(false);
+      setBusy((b) => ({ ...b, [id]: false }));
+    }
+  };
+
+  /** Sets the count to what was typed: the difference goes through adjust_stock as a receipt
+   *  (more) or a correction (less), so the stock log stays right. Returns false when refused. */
+  const setCount = async (item: CatalogueItem, text: string): Promise<boolean> => {
+    const value = Number(text.replace(',', '.'));
+    if (!text.trim() || !Number.isFinite(value) || value < 0) {
+      showToast('Enter the count you have, 0 or more', 'error');
+      return false;
+    }
+    if (!item.is_loose && !Number.isInteger(value)) {
+      showToast('Packs are counted in whole numbers', 'error');
+      return false;
+    }
+    if (value > 100000) {
+      showToast('That count is too large', 'error');
+      return false;
+    }
+    const delta = Math.round((value - item.stock) * 1000) / 1000;
+    if (delta === 0) return true;
+    const unit = stockUnit(item);
+    const ok = await change(item, delta > 0 ? 1 : -1, Math.abs(delta), false);
+    if (ok)
+      showToast(
+        `${cleanName(item.name)}: ${formatStock(item.stock)} → ${formatStock(value)} ${unit}`,
+      );
+    return ok;
+  };
+
+  /** Saves a new selling price. Returns false when it was refused, so the box shows the old one. */
+  const savePrice = async (item: CatalogueItem, text: string): Promise<boolean> => {
+    const value = Number(text.replace(',', '.'));
+    const paise = Math.round(value * 100);
+    if (!Number.isFinite(value) || paise < 100) {
+      showToast('Enter a price of at least ₹1', 'error');
+      return false;
+    }
+    if (paise === item.price_paise) return true;
+    try {
+      const res = await withTimeout(
+        setPrice({ p_shop_product_id: item.shop_product_id, p_price_paise: paise }),
+        SAVE_TIMEOUT_MESSAGE,
+      );
+      setCatalogue(
+        (rows) =>
+          rows?.map((r) =>
+            r.shop_product_id === item.shop_product_id ? { ...r, price_paise: res.price_paise } : r,
+          ) ?? rows,
+      );
+      // New bill lines use the new price straight away.
+      void useOwnerCatalogue.getState().load(shopId);
+      showToast(
+        `${cleanName(item.name)}: ${formatINR(res.old_price_paise)} → ${formatINR(res.price_paise)}`,
+      );
+      return true;
+    } catch (e) {
+      showToast(errorMessage(e), 'error');
+      return false;
+    }
+  };
+
+  const shareReorder = async () => {
+    if (restock.length === 0) return;
+    const day = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+    const text = [
+      `Reorder list · ${shopName} · ${day}`,
+      ...restock.map(
+        (it) =>
+          `- ${cleanName(it.name)}: ${formatStock(it.stock)} ${stockUnit(it)} left (reorder at ${formatStock(it.reorder_level)})`,
+      ),
+    ].join('\n');
+    try {
+      const nav = Platform.OS === 'web' && typeof navigator !== 'undefined' ? navigator : null;
+      if (nav?.share) await nav.share({ title: 'Reorder list', text });
+      else if (nav?.clipboard) {
+        await nav.clipboard.writeText(text);
+        showToast('Reorder list copied. Paste it into WhatsApp or SMS.');
+      } else showToast(text);
+    } catch (e) {
+      if ((e as Error)?.name !== 'AbortError') showToast(errorMessage(e), 'error');
     }
   };
 
   const loading = catalogue === null || levelsLoading;
 
+  // ---------------------------------------------------------------------------------------------
+  // Pieces
+  // ---------------------------------------------------------------------------------------------
+  const filterTabs = (
+    <View
+      style={[styles.tabs, !desktop && styles.tabsFull]}
+      accessibilityRole="tablist"
+      testID="stock-filters"
+    >
+      {(
+        [
+          ['all', desktop ? `All items · ${counts.total}` : `All · ${counts.total}`, null],
+          ['low', desktop ? `Low stock · ${counts.low}` : `Low · ${counts.low}`, colors.crimson],
+          ['out', desktop ? `Out of stock · ${counts.out}` : `Out · ${counts.out}`, colors.danger],
+        ] as const
+      ).map(([key, label, dot]) => {
+        const on = filter === key;
+        return (
+          <PressableScale
+            key={key}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: on }}
+            accessibilityLabel={label}
+            onPress={() => setFilter(key)}
+            to={0.97}
+            style={[styles.tab, !desktop && styles.tabFull, on && [styles.tabOn, shadow.sm]]}
+            testID={`stock-filter-${key}`}
+          >
+            {dot && desktop ? <View style={[styles.tabDot, { backgroundColor: dot }]} /> : null}
+            <Text style={[styles.tabText, on && styles.tabTextOn]} numberOfLines={1}>
+              {label}
+            </Text>
+          </PressableScale>
+        );
+      })}
+    </View>
+  );
+
+  const renderPanel = (item: CatalogueItem) => {
+    const unit = stockUnit(item);
+    const id = item.shop_product_id;
+    return (
+      <View style={[styles.panel, desktop && styles.panelWide]}>
+        <View style={styles.qtyRow}>
+          {QUICK.map((n) => (
+            <PressableScale
+              key={n}
+              accessibilityRole="button"
+              accessibilityLabel={`${n} ${unit}`}
+              onPress={() => setQtyText(String(n))}
+              style={[styles.chip, qty === n && styles.chipOn]}
+            >
+              <Text style={[styles.chipText, qty === n && styles.chipTextOn]}>{n}</Text>
+            </PressableScale>
+          ))}
+          <TextInput
+            testID="stock-qty"
+            value={qtyText}
+            onChangeText={(t) => setQtyText(t.replace(/[^0-9.,]/g, '').slice(0, 7))}
+            keyboardType="decimal-pad"
+            inputMode="decimal"
+            accessibilityLabel={`Quantity in ${unit}`}
+            selectTextOnFocus
+            style={styles.qtyInput}
+          />
+          <Text style={styles.qtyUnit}>{unit}</Text>
+        </View>
+        <View style={styles.actions}>
+          <BigButton
+            testID="stock-remove"
+            label="Remove"
+            icon="minus"
+            variant="secondary"
+            size="compact"
+            onPress={() => void change(item, -1, qty, true)}
+            disabled={!qtyOk || !!busy[id]}
+            style={styles.flex}
+          />
+          <BigButton
+            testID="stock-add"
+            label="Add stock"
+            icon="plus"
+            variant="success"
+            size="compact"
+            onPress={() => void change(item, 1, qty, true)}
+            disabled={!qtyOk || !!busy[id]}
+            style={styles.flex}
+          />
+        </View>
+      </View>
+    );
+  };
+
+  const renderItem = ({ item, index }: { item: CatalogueItem; index: number }) => {
+    const level = stockLevel(item.stock, item.reorder_level);
+    const status = STATUS[level];
+    const open = openId === item.shop_product_id;
+    const unit = stockUnit(item);
+    const step = stepFor(item);
+    const id = item.shop_product_id;
+    const last = index === shown.length - 1;
+
+    const name = (
+      <PressableScale
+        testID={`stock-${id}`}
+        accessibilityRole="button"
+        accessibilityLabel={`${cleanName(item.name)}, ${formatStock(item.stock)} ${unit}, ${status.label}. Tap for more amounts.`}
+        accessibilityState={{ expanded: open }}
+        onPress={() => toggle(id)}
+        to={0.99}
+        style={styles.nameBlock}
+      >
+        <View style={styles.nameRow}>
+          <Text style={styles.name}>{cleanName(item.name)}</Text>
+          {item.is_loose ? (
+            <View style={styles.looseTag}>
+              <Text style={styles.looseText}>Loose</Text>
+            </View>
+          ) : null}
+        </View>
+        <Text style={styles.sub}>
+          {item.category}
+          {item.is_loose ? ' · Sold by weight' : item.brand ? ` · ${item.brand}` : ''}
+        </Text>
+      </PressableScale>
+    );
+    const rate = <RateInput item={item} unit={unit} onSave={savePrice} />;
+    const stepper = (
+      <View style={styles.stepper}>
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel={`Remove ${formatStock(step)} ${unit} of ${cleanName(item.name)}`}
+          onPress={() => void change(item, -1, step, false)}
+          disabled={item.stock < step || !!busy[id]}
+          to={0.9}
+          style={[styles.stepBtn, (item.stock < step || busy[id]) && styles.stepOff]}
+        >
+          <Icon name="minus" size={22} color={colors.text} strokeWidth={2.5} />
+        </PressableScale>
+        <StockCountInput
+          item={item}
+          unit={unit}
+          busy={!!busy[id]}
+          color={
+            level === 'ok' ? colors.primaryDark : level === 'out' ? colors.danger : colors.accent
+          }
+          onSet={setCount}
+        />
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel={`Add ${formatStock(step)} ${unit} of ${cleanName(item.name)}`}
+          onPress={() => void change(item, 1, step, false)}
+          disabled={!!busy[id]}
+          to={0.9}
+          style={[styles.stepBtn, busy[id] && styles.stepOff]}
+        >
+          <Icon name="plus" size={22} color={colors.text} strokeWidth={2.5} />
+        </PressableScale>
+      </View>
+    );
+    const pill = (
+      <View style={[styles.status, { backgroundColor: status.bg }]}>
+        <Text style={[styles.statusText, { color: status.fg }]} numberOfLines={1}>
+          {status.label}
+        </Text>
+      </View>
+    );
+
+    if (desktop) {
+      return (
+        <View style={[styles.tableRow, last && styles.tableRowLast, open && styles.rowOpen]}>
+          <View style={styles.tableCells}>
+            <View style={styles.flex}>{name}</View>
+            <View style={[{ width: COL_W.rate }, styles.cellEnd]}>{rate}</View>
+            <View style={[{ width: COL_W.stock }, styles.cellCenter]}>{stepper}</View>
+            <View style={[{ width: COL_W.status }, styles.cellEnd]}>{pill}</View>
+          </View>
+          {open ? renderPanel(item) : null}
+        </View>
+      );
+    }
+
+    return (
+      <View style={[styles.card, shadow.sm, open && styles.cardOpen]}>
+        <View style={styles.cardTop}>
+          <View style={styles.flex}>{name}</View>
+          {pill}
+        </View>
+        <View style={styles.cardBottom}>
+          <View style={styles.cardLine}>
+            <Text style={styles.cardLabel}>Rate</Text>
+            {rate}
+          </View>
+          <View style={styles.cardLine}>
+            <Text style={styles.cardLabel}>In stock</Text>
+            {stepper}
+          </View>
+        </View>
+        {open ? renderPanel(item) : null}
+      </View>
+    );
+  };
+
+  const empty = loading ? undefined : (
+    <Card>
+      <EmptyState
+        icon="box"
+        title={query || filter !== 'all' ? 'No item matches' : 'No items yet'}
+        hint={
+          query ? 'Try a shorter word.' : filter !== 'all' ? 'Nothing here right now.' : undefined
+        }
+      />
+    </Card>
+  );
+
+  // ---------------------------------------------------------------------------------------------
+  // Desktop
+  // ---------------------------------------------------------------------------------------------
+  // Restock + stock log: a right-hand column when there is room, else under the table.
+  const sideCards = (
+    <>
+      <View style={[styles.restock, shadow.sm]} testID="restock-card">
+        <View style={styles.restockHead}>
+          <Icon name="alert" size={22} color={colors.onSecondary} strokeWidth={2.5} />
+          <Text style={styles.restockTitle}>Restock needed</Text>
+          <Text style={styles.restockCount}>
+            {restock.length} {restock.length === 1 ? 'item' : 'items'}
+          </Text>
+        </View>
+        <View style={styles.restockBody}>
+          {restock.length === 0 ? (
+            <Text style={styles.muted}>Everything is above its reorder level.</Text>
+          ) : (
+            restock.slice(0, 8).map((it) => {
+              const out = it.stock <= 0;
+              return (
+                <View key={it.shop_product_id} style={styles.restockRow}>
+                  <Text style={styles.restockName} numberOfLines={1}>
+                    {cleanName(it.name)}
+                  </Text>
+                  <Text
+                    style={[styles.restockLeft, { color: out ? colors.danger : colors.accent }]}
+                  >
+                    {formatStock(it.stock)} left
+                  </Text>
+                </View>
+              );
+            })
+          )}
+          {restock.length > 8 ? (
+            <Text style={styles.muted}>and {restock.length - 8} more</Text>
+          ) : null}
+        </View>
+        {restock.length > 0 ? (
+          <View style={styles.restockFoot}>
+            <BigButton
+              label="Share reorder list"
+              icon="share"
+              variant="success"
+              size="compact"
+              onPress={() => void shareReorder()}
+              testID="share-reorder"
+            />
+          </View>
+        ) : null}
+      </View>
+
+      <View style={[styles.logCard, shadow.sm]} testID="stock-log">
+        <View style={styles.logHead}>
+          <Text style={styles.logTitle}>Recent stock log</Text>
+          <Text style={styles.muted}>Today</Text>
+        </View>
+        {log === null ? (
+          <ActivityIndicator color={colors.primary} />
+        ) : log.length === 0 ? (
+          <Text style={styles.muted}>No stock changes yet today.</Text>
+        ) : (
+          log.slice(0, 8).map((m, i) => (
+            <View key={m.id} style={[styles.logRow, i > 0 && styles.logRowRule]}>
+              <View style={styles.flex}>
+                <Text style={styles.logName} numberOfLines={1}>
+                  {cleanName(m.name)}
+                </Text>
+                <Text style={styles.muted} numberOfLines={1}>
+                  {m.type === 'sale'
+                    ? `Sold${m.bill_no ? ` on Bill ${m.bill_no}` : ''}`
+                    : m.type === 'receipt'
+                      ? (m.note ?? 'Stock received')
+                      : (m.note ?? 'Correction')}{' '}
+                  ·{' '}
+                  {new Date(m.created_at).toLocaleTimeString('en-IN', {
+                    hour: 'numeric',
+                    minute: '2-digit',
+                  })}
+                </Text>
+              </View>
+              <Text style={[styles.logDelta, m.delta > 0 && styles.logDeltaUp]}>
+                {m.delta > 0 ? '+' : '−'}
+                {formatStock(Math.abs(m.delta))} {unitById.get(m.shop_product_id) ?? ''}
+              </Text>
+            </View>
+          ))
+        )}
+      </View>
+    </>
+  );
+
+  if (desktop) {
+    return (
+      <View style={styles.wide}>
+        <FlatList
+          style={styles.colMain}
+          data={shown}
+          keyExtractor={(it) => it.shop_product_id}
+          extraData={`${openId}|${qtyText}|${JSON.stringify(busy)}`}
+          contentContainerStyle={styles.wideList}
+          keyboardShouldPersistTaps="handled"
+          initialNumToRender={20}
+          ListHeaderComponent={
+            <View style={styles.wideHead}>
+              {filterTabs}
+              {loading ? <ActivityIndicator size="large" color={colors.primary} /> : null}
+              {shown.length > 0 ? (
+                <View style={styles.tableHead}>
+                  <Text style={[styles.th, styles.flex]}>Item</Text>
+                  <Text style={[styles.th, styles.thEnd, { width: COL_W.rate }]}>Rate (₹)</Text>
+                  <Text style={[styles.th, styles.thCenter, { width: COL_W.stock }]}>In stock</Text>
+                  <Text style={[styles.th, styles.thEnd, { width: COL_W.status }]}>Status</Text>
+                </View>
+              ) : null}
+            </View>
+          }
+          ListEmptyComponent={empty}
+          ListFooterComponent={
+            roomy ? undefined : <View style={styles.sideStack}>{sideCards}</View>
+          }
+          renderItem={renderItem}
+        />
+        {roomy ? (
+          <ScrollView style={styles.colSide} contentContainerStyle={styles.sideContent}>
+            {sideCards}
+          </ScrollView>
+        ) : null}
+      </View>
+    );
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Phone
+  // ---------------------------------------------------------------------------------------------
   return (
     <View style={styles.root}>
       <FlatList
         data={shown}
         keyExtractor={(it) => it.shop_product_id}
-        extraData={`${openId}|${qtyText}|${busy}`}
+        extraData={`${openId}|${qtyText}|${JSON.stringify(busy)}`}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         initialNumToRender={20}
         ListHeaderComponent={
           <View style={styles.head}>
-            <View style={styles.summary}>
-              <Text style={styles.summaryText} testID="stock-summary">
-                {summary.total} items
-              </Text>
-              {summary.out > 0 ? <Pill label={`${summary.out} OUT`} color={colors.danger} bg={colors.dangerSoft} /> : null}
-              {summary.low > 0 ? <Pill label={`${summary.low} LOW`} color={colors.warn} bg={colors.warnBg} /> : null}
-            </View>
             <View style={[styles.searchBox, shadow.sm]}>
-              <Icon name="search" size={24} color={colors.textMuted} />
+              <Icon name="search" size={22} color={colors.textMuted} />
               <TextInput
                 testID="stock-search"
                 value={query}
-                onChangeText={setQuery}
-                placeholder="Search items"
+                onChangeText={(q) => useStockView.getState().setQuery(q)}
+                placeholder="Search stock…"
                 placeholderTextColor={colors.textMuted}
                 style={styles.searchInput}
                 accessibilityLabel="Search stock"
                 autoCorrect={false}
               />
               {query ? (
-                <PressableScale accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setQuery('')}>
+                <PressableScale
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear search"
+                  onPress={() => useStockView.getState().setQuery('')}
+                >
                   <Icon name="x" size={22} color={colors.textMuted} />
                 </PressableScale>
               ) : null}
             </View>
+            <Text style={styles.srOnly} testID="stock-summary">
+              {counts.total} items
+            </Text>
+            {filterTabs}
             {loading ? <ActivityIndicator size="large" color={colors.primary} /> : null}
           </View>
         }
-        ListEmptyComponent={
-          loading ? undefined : (
-            <Card>
-              <EmptyState icon="box" title={query ? 'No item matches' : 'No items yet'} hint={query ? 'Try a shorter word.' : undefined} />
-            </Card>
-          )
-        }
-        renderItem={({ item }) => {
-          const level = stockLevel(item.stock, item.reorder_level);
-          const tone = LEVEL_STYLE[level];
-          const open = openId === item.shop_product_id;
-          const unit = stockUnit(item);
-          return (
-            <View style={[styles.row, shadow.sm, level !== 'ok' && { borderColor: tone!.fg }, open && styles.rowOpen]}>
-              <PressableScale
-                testID={`stock-${item.shop_product_id}`}
-                accessibilityRole="button"
-                accessibilityLabel={`${cleanName(item.name)}, ${formatStock(item.stock)} ${unit}${level === 'ok' ? '' : level === 'out' ? ', out of stock' : ', low stock'}`}
-                accessibilityState={{ expanded: open }}
-                onPress={() => toggle(item.shop_product_id)}
-                to={0.99}
-                style={styles.rowMain}
-              >
-                <View style={styles.rowText}>
-                  <Text style={styles.name}>{cleanName(item.name)}</Text>
-                  {tone ? (
-                    <View style={styles.rowPill}>
-                      <Pill label={tone.label} color={tone.fg} bg={tone.bg} />
-                    </View>
-                  ) : null}
-                </View>
-                <View style={styles.count}>
-                  <Text style={[styles.countNum, tone && { color: tone.fg }]}>{formatStock(item.stock)}</Text>
-                  <Text style={styles.countUnit}>{unit}</Text>
-                </View>
-              </PressableScale>
-
-              {open ? (
-                <View style={styles.panel}>
-                  <View style={styles.qtyRow}>
-                    {QUICK.map((n) => (
-                      <PressableScale
-                        key={n}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${n} ${unit}`}
-                        onPress={() => setQtyText(String(n))}
-                        style={[styles.chip, qty === n && styles.chipOn]}
-                      >
-                        <Text style={[styles.chipText, qty === n && styles.chipTextOn]}>{n}</Text>
-                      </PressableScale>
-                    ))}
-                    <TextInput
-                      testID="stock-qty"
-                      value={qtyText}
-                      onChangeText={(t) => setQtyText(t.replace(/[^0-9.,]/g, '').slice(0, 7))}
-                      keyboardType="decimal-pad"
-                      inputMode="decimal"
-                      accessibilityLabel={`Quantity in ${unit}`}
-                      selectTextOnFocus
-                      style={styles.qtyInput}
-                    />
-                    <Text style={styles.qtyUnit}>{unit}</Text>
-                  </View>
-                  <View style={styles.actions}>
-                    <BigButton
-                      testID="stock-remove"
-                      label="Remove"
-                      icon="minus"
-                      variant="secondary"
-                      onPress={() => void change(item, -1)}
-                      disabled={!qtyOk || busy}
-                      style={styles.flex}
-                    />
-                    <BigButton
-                      testID="stock-add"
-                      label="Add stock"
-                      icon="plus"
-                      variant="success"
-                      onPress={() => void change(item, 1)}
-                      disabled={!qtyOk || busy}
-                      style={styles.flex}
-                    />
-                  </View>
-                </View>
-              ) : null}
-            </View>
-          );
-        }}
+        ListEmptyComponent={empty}
+        renderItem={renderItem}
       />
+    </View>
+  );
+}
+
+/** "₹ [46] / kg": saves on Enter or blur; goes back to the saved price when the change is refused. */
+/** The count between − and +: shows the stock, and takes a typed count (saved on Enter or blur). */
+function StockCountInput({
+  item,
+  unit,
+  busy,
+  color,
+  onSet,
+}: {
+  item: CatalogueItem;
+  unit: string;
+  busy: boolean;
+  color: string;
+  onSet(item: CatalogueItem, text: string): Promise<boolean>;
+}) {
+  // null = show the live count; a string = what the owner is typing.
+  const [draft, setDraft] = useState<string | null>(null);
+  const shown = formatStock(item.stock);
+  const commit = async () => {
+    if (busy || draft === null) return;
+    if (draft === shown) return setDraft(null);
+    await onSet(item, draft);
+    setDraft(null); // saved: the new count arrives as a prop; refused: the old one shows again
+  };
+  return (
+    <>
+      {busy ? (
+        <View style={[styles.stepQty, styles.stepQtyBusy]}>
+          <ActivityIndicator size="small" color={colors.primaryDark} />
+        </View>
+      ) : (
+        <TextInput
+          value={draft ?? shown}
+          onChangeText={(t) => setDraft(t.replace(/[^0-9.,]/g, '').slice(0, 8))}
+          onSubmitEditing={() => void commit()}
+          onBlur={() => void commit()}
+          keyboardType={item.is_loose ? 'decimal-pad' : 'number-pad'}
+          inputMode={item.is_loose ? 'decimal' : 'numeric'}
+          selectTextOnFocus
+          returnKeyType="done"
+          accessibilityLabel={`Stock of ${cleanName(item.name)} in ${unit}`}
+          style={[styles.stepQty, { color }]}
+          testID={`count-${item.shop_product_id}`}
+        />
+      )}
+      <Text style={styles.stepUnit} numberOfLines={1}>
+        {unit}
+      </Text>
+    </>
+  );
+}
+
+function RateInput({
+  item,
+  unit,
+  onSave,
+}: {
+  item: CatalogueItem;
+  unit: string;
+  onSave(item: CatalogueItem, text: string): Promise<boolean>;
+}) {
+  // null = show the saved price; a string = what the owner is typing (until it is saved or refused).
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const text = draft ?? rupees(item.price_paise);
+  const commit = async () => {
+    if (saving || draft === null) return;
+    if (draft === rupees(item.price_paise)) return setDraft(null);
+    const sent = draft;
+    setSaving(true);
+    try {
+      await onSave(item, sent);
+    } finally {
+      setSaving(false);
+      // Saved: the new price arrives as a prop. Refused: the old one shows again. Anything typed
+      // while it was saving is kept.
+      setDraft((d) => (d === sent ? null : d));
+    }
+  };
+  return (
+    <View style={styles.rate}>
+      <Text style={styles.rateSign}>₹</Text>
+      <TextInput
+        value={text}
+        onChangeText={(t) => setDraft(t.replace(/[^0-9.,]/g, '').slice(0, 8))}
+        onSubmitEditing={() => void commit()}
+        onBlur={() => void commit()}
+        keyboardType="decimal-pad"
+        inputMode="decimal"
+        selectTextOnFocus
+        returnKeyType="done"
+        accessibilityLabel={`Price of ${cleanName(item.name)} per ${unit}`}
+        style={[styles.rateInput, saving && styles.saving]}
+        testID={`price-${item.shop_product_id}`}
+      />
+      <Text style={styles.rateUnit} numberOfLines={1}>
+        /{unit}
+      </Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
-  flex: { flex: 1 },
-  content: { padding: space.md, gap: space.sm + 2, width: '100%', maxWidth: 900, alignSelf: 'center', paddingBottom: space.xl },
+  flex: { flex: 1, minWidth: 0 },
+  muted: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '500',
+    color: colors.textMuted,
+  },
+  srOnly: { position: 'absolute', width: 1, height: 1, overflow: 'hidden', opacity: 0 },
+
+  // Phone
+  content: {
+    padding: space.md,
+    gap: space.sm + 2,
+    width: '100%',
+    maxWidth: 900,
+    alignSelf: 'center',
+    paddingBottom: space.xl,
+  },
   head: { gap: space.md, marginBottom: space.xs },
-  summary: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
-  summaryText: { fontSize: fontSize.large - 4, fontWeight: '900', color: colors.text, marginRight: space.xs },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.sm,
-    minHeight: 60,
+    minHeight: 56,
     paddingHorizontal: space.md,
-    borderRadius: radius.md,
+    borderRadius: radius.sm,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
   },
-  searchInput: { flex: 1, minWidth: 0, minHeight: 56, fontSize: fontSize.base, color: colors.text },
-  row: {
-    borderRadius: radius.md,
+  searchInput: {
+    fontFamily: fonts.body,
+    flex: 1,
+    minWidth: 0,
+    minHeight: 52,
+    fontSize: fontSize.small + 2,
+    color: colors.text,
+  },
+  card: {
+    gap: space.sm + 4,
+    padding: space.md,
+    borderRadius: radius.lg,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
-    overflow: 'hidden',
   },
-  rowOpen: { borderWidth: 2, borderColor: colors.primary },
-  rowMain: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, minHeight: 76 },
-  rowText: { flex: 1, gap: 6 },
-  rowPill: { alignSelf: 'flex-start' },
-  name: { fontSize: fontSize.base, fontWeight: '800', color: colors.text },
-  count: { alignItems: 'flex-end', minWidth: 72 },
-  countNum: { fontSize: fontSize.title, fontWeight: '900', color: colors.text, lineHeight: fontSize.title + 4 },
-  countUnit: { fontSize: fontSize.small, fontWeight: '700', color: colors.textMuted },
-  panel: { gap: space.md, padding: space.md, paddingTop: 0 },
+  cardOpen: { borderWidth: 2, borderColor: colors.primary },
+  cardTop: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
+  cardBottom: {
+    gap: space.sm,
+    paddingTop: space.sm,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  cardLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.sm,
+  },
+  cardLabel: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '600',
+    color: colors.textMuted,
+  },
+
+  // Filter tabs
+  tabs: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    gap: space.xs,
+    padding: space.xs,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  tabsFull: { alignSelf: 'stretch' },
+  tab: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space.sm,
+    minHeight: 48,
+    paddingHorizontal: space.md,
+    borderRadius: radius.sm,
+  },
+  tabFull: { flex: 1, paddingHorizontal: space.xs },
+  tabOn: { backgroundColor: colors.surface },
+  tabDot: { width: 10, height: 10, borderRadius: 5 },
+  tabText: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '600',
+    color: colors.textMuted,
+    fontVariant: ['tabular-nums'],
+  },
+  tabTextOn: { color: colors.primaryDark, fontWeight: '700' },
+
+  // Item parts
+  nameBlock: { gap: 2, minHeight: 48, justifyContent: 'center' },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
+  name: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small + 2,
+    fontWeight: '600',
+    color: colors.text,
+    flexShrink: 1,
+  },
+  looseTag: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 4,
+    backgroundColor: colors.surfaceVariant,
+  },
+  looseText: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '700',
+    color: colors.primaryDark,
+  },
+  sub: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '500',
+    color: colors.textMuted,
+  },
+  status: { paddingHorizontal: space.sm + 4, paddingVertical: 6, borderRadius: radius.pill },
+  statusText: { fontFamily: fonts.body, fontSize: fontSize.small, fontWeight: '700' },
+  // Same frame as the stock bar: a grey bar with the white box you type in.
+  rate: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+    minHeight: 58,
+    padding: space.xs,
+    paddingLeft: 6,
+    borderRadius: radius.sm,
+    backgroundColor: colors.surfaceAlt,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  rateSign: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '600',
+    color: colors.textMuted,
+  },
+  rateInput: {
+    fontFamily: fonts.body,
+    width: 76,
+    minHeight: 44,
+    paddingHorizontal: 6,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    textAlign: 'right',
+    fontSize: fontSize.small,
+    fontWeight: '700',
+    color: colors.text,
+    fontVariant: ['tabular-nums'],
+  },
+  rateUnit: {
+    fontFamily: fonts.body,
+    // Fixed width so "/kg" and "/pkt" rows keep their price boxes in one straight column.
+    width: 40,
+    fontSize: fontSize.small,
+    fontWeight: '600',
+    color: colors.textMuted,
+  },
+  stepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+    padding: space.xs,
+    borderRadius: radius.sm,
+    backgroundColor: colors.surfaceAlt,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  stepBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepOff: { opacity: 0.4 },
+  saving: { opacity: 0.6 },
+  // The white box you type the count in; the unit sits outside it, like "/pkt" on the rate.
+  stepQty: {
+    fontFamily: fonts.body,
+    width: 64,
+    minHeight: 44,
+    paddingHorizontal: 6,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    textAlign: 'right',
+    fontSize: fontSize.small,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  stepQtyBusy: { alignItems: 'center', justifyContent: 'center' },
+  stepUnit: {
+    fontFamily: fonts.body,
+    width: 36,
+    fontSize: fontSize.small,
+    fontWeight: '600',
+    color: colors.textMuted,
+  },
+
+  // Bigger amounts panel
+  panel: {
+    gap: space.sm + 4,
+    paddingTop: space.sm,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  panelWide: { marginTop: space.sm },
   qtyRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
   chip: {
     minWidth: 56,
     height: 56,
     paddingHorizontal: space.sm,
-    borderRadius: radius.md,
+    borderRadius: radius.sm,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surfaceAlt,
@@ -282,20 +1008,168 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   chipOn: { backgroundColor: colors.primary, borderColor: colors.primary },
-  chipText: { fontSize: fontSize.base, fontWeight: '900', color: colors.text },
-  chipTextOn: { color: '#FFFFFF' },
-  qtyInput: {
-    width: 96,
-    height: 56,
-    borderRadius: radius.md,
-    borderWidth: 2,
-    borderColor: colors.borderStrong,
-    backgroundColor: '#FFFFFF',
-    textAlign: 'center',
-    fontSize: fontSize.base + 2,
-    fontWeight: '900',
+  chipText: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small + 2,
+    fontWeight: '700',
     color: colors.text,
   },
-  qtyUnit: { fontSize: fontSize.base, fontWeight: '800', color: colors.textMuted },
+  chipTextOn: { color: colors.onPrimary },
+  qtyInput: {
+    fontFamily: fonts.body,
+    width: 96,
+    height: 56,
+    borderRadius: radius.sm,
+    borderWidth: 2,
+    borderColor: colors.primaryDark,
+    backgroundColor: colors.surface,
+    textAlign: 'center',
+    fontSize: fontSize.small + 4,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  qtyUnit: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small + 2,
+    fontWeight: '600',
+    color: colors.textMuted,
+  },
   actions: { flexDirection: 'row', gap: space.sm },
+
+  // Desktop
+  wide: {
+    flex: 1,
+    flexDirection: 'row',
+    gap: space.lg,
+    paddingHorizontal: space.lg,
+    backgroundColor: colors.bg,
+  },
+  colMain: { flex: 1, minWidth: 0 },
+  colSide: { width: 340, flexGrow: 0, flexShrink: 0 },
+  sideStack: { marginTop: space.lg, gap: space.md },
+  wideList: { paddingTop: space.lg, paddingBottom: space.xl },
+  wideHead: { gap: space.md },
+  sideContent: { paddingTop: space.lg, paddingBottom: space.xl, gap: space.md },
+  tableHead: {
+    flexDirection: 'row',
+    gap: space.md,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.sm + 2,
+    backgroundColor: colors.surfaceAlt,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderTopLeftRadius: radius.lg,
+    borderTopRightRadius: radius.lg,
+  },
+  th: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '600',
+    color: colors.textMuted,
+  },
+  thEnd: { textAlign: 'right' },
+  thCenter: { textAlign: 'center' },
+  tableRow: {
+    paddingHorizontal: space.lg,
+    paddingVertical: space.sm + 4,
+    backgroundColor: colors.surface,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: colors.border,
+  },
+  tableRowLast: { borderBottomLeftRadius: radius.lg, borderBottomRightRadius: radius.lg },
+  rowOpen: { backgroundColor: colors.surfaceAlt },
+  tableCells: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  cellEnd: { alignItems: 'flex-end' },
+  cellCenter: { alignItems: 'center' },
+
+  restock: {
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    overflow: 'hidden',
+  },
+  restockHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm + 4,
+    backgroundColor: colors.crimson,
+  },
+  restockTitle: {
+    fontFamily: fonts.body,
+    flex: 1,
+    fontSize: fontSize.small + 2,
+    fontWeight: '700',
+    color: colors.onSecondary,
+  },
+  restockCount: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '600',
+    color: colors.onSecondary,
+  },
+  restockBody: { padding: space.md, gap: space.sm },
+  restockRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.sm,
+  },
+  restockName: {
+    fontFamily: fonts.body,
+    flex: 1,
+    fontSize: fontSize.small,
+    fontWeight: '500',
+    color: colors.text,
+  },
+  restockLeft: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  restockFoot: { paddingHorizontal: space.md, paddingBottom: space.md },
+
+  logCard: {
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: space.md,
+    gap: space.xs,
+  },
+  logHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: space.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  logTitle: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small + 2,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  logRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.sm },
+  logRowRule: { borderTopWidth: 1, borderTopColor: colors.surfaceMuted },
+  logName: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  logDelta: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '700',
+    color: colors.textMuted,
+    fontVariant: ['tabular-nums'],
+  },
+  logDeltaUp: { color: colors.primaryDark },
 });

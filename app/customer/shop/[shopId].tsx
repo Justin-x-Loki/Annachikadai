@@ -1,6 +1,14 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Modal, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Modal,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 
 import type { Intent } from '@shared/contracts/intents.ts';
 import type { CatalogueItem, Shop, StockBand } from '@shared/contracts/types.ts';
@@ -29,6 +37,7 @@ import {
   SectionTitle,
   shadow,
   space,
+  fonts,
 } from '@/ui';
 import { TalkButton } from '@/voice/TalkButton';
 import { createTts } from '@/voice/tts';
@@ -65,17 +74,25 @@ export default function ShopScreen() {
         setShop(s);
         setCatalogue(items);
       })
-      .catch(() => !cancelled && setLoadError('Could not load this shop. Please check your internet and try again.'));
+      .catch(
+        () =>
+          !cancelled &&
+          setLoadError('Could not load this shop. Please check your internet and try again.'),
+      );
     return () => {
       cancelled = true;
       tts.cancel();
     };
   }, [shopId, cart, tts]);
 
-  const byId = useMemo(() => new Map((catalogue ?? []).map((c) => [c.shop_product_id, c])), [catalogue]);
+  const byId = useMemo(
+    () => new Map((catalogue ?? []).map((c) => [c.shop_product_id, c])),
+    [catalogue],
+  );
 
   const bandOf = useCallback(
-    (c: CatalogueItem): StockBand => liveBands[c.shop_product_id] ?? stockBand(c.stock, c.reorder_level),
+    (c: CatalogueItem): StockBand =>
+      liveBands[c.shop_product_id] ?? stockBand(c.stock, c.reorder_level),
     [liveBands],
   );
 
@@ -124,7 +141,9 @@ export default function ShopScreen() {
     shop_id: shopId,
     context: {
       open_bills: [],
-      cart: cart.getState().lines.map((l) => ({ shop_product_id: l.shop_product_id, name: l.name, qty: l.qty })),
+      cart: cart
+        .getState()
+        .lines.map((l) => ({ shop_product_id: l.shop_product_id, name: l.name, qty: l.qty })),
     },
   });
 
@@ -133,7 +152,9 @@ export default function ShopScreen() {
     try {
       handleResponse(await call());
     } catch (e) {
-      setMessage(e instanceof Error ? `Sorry, that did not work: ${e.message}` : 'Sorry, that did not work.');
+      setMessage(
+        e instanceof Error ? `Sorry, that did not work: ${e.message}` : 'Sorry, that did not work.',
+      );
     } finally {
       setBusy(false);
     }
@@ -158,7 +179,9 @@ export default function ShopScreen() {
       setConfirmOpen(false);
       router.replace({ pathname: '/customer/order/[orderId]', params: { orderId: res.order_id } });
     } catch (e) {
-      setPlaceError(e instanceof Error ? e.message : 'Could not place the order. Please try again.');
+      setPlaceError(
+        e instanceof Error ? e.message : 'Could not place the order. Please try again.',
+      );
     } finally {
       setPlacing(false);
     }
@@ -209,7 +232,13 @@ export default function ShopScreen() {
         </FadeIn>
 
         <FadeIn delay={80}>
-          <TalkButton onAudio={onAudio} onText={onText} onPressStart={() => tts.cancel()} busy={busy} label="Hold to ask or order" />
+          <TalkButton
+            onAudio={onAudio}
+            onText={onText}
+            onPressStart={() => tts.cancel()}
+            busy={busy}
+            label="Hold to ask or order"
+          />
         </FadeIn>
         {message ? (
           <FadeIn>
@@ -230,7 +259,10 @@ export default function ShopScreen() {
                 <Text style={styles.question}>{clarification.question}</Text>
               </View>
               <ChoiceChips
-                options={clarification.options.map((o) => ({ id: o.shop_product_id, label: o.label }))}
+                options={clarification.options.map((o) => ({
+                  id: o.shop_product_id,
+                  label: o.label,
+                }))}
                 onSelect={(id) => {
                   addById(id);
                   setClarification(null);
@@ -248,15 +280,29 @@ export default function ShopScreen() {
           <SectionTitle
             title="Your cart"
             icon="cart"
-            right={lines.length > 0 ? <Pill label={String(lines.length)} color={colors.onPrimary} bg={colors.primary} /> : null}
+            right={
+              lines.length > 0 ? (
+                <Pill label={String(lines.length)} color={colors.onPrimary} bg={colors.primary} />
+              ) : null
+            }
           />
           {lines.length === 0 ? (
-            <EmptyState icon="bag" title="Your bag is empty" hint="Say what you want, or tap Add below." />
+            <EmptyState
+              icon="bag"
+              title="Your bag is empty"
+              hint="Say what you want, or tap Add below."
+            />
           ) : null}
           {lines.map((l) => (
             <View key={l.line_id} style={styles.cartLine}>
               <View style={styles.flex}>
-                <LineItemRow name={l.name} qty={l.qty} unit={l.unit} ratePaise={l.rate_paise} amountPaise={l.amount_paise} />
+                <LineItemRow
+                  name={l.name}
+                  qty={l.qty}
+                  unit={l.unit}
+                  ratePaise={l.rate_paise}
+                  amountPaise={l.amount_paise}
+                />
               </View>
               <PressableScale
                 accessibilityRole="button"
@@ -271,7 +317,11 @@ export default function ShopScreen() {
           ))}
         </Card>
 
-        <SectionTitle title="All items" icon="search" right={<Text style={styles.count}>{catalogue.length}</Text>} />
+        <SectionTitle
+          title="All items"
+          icon="search"
+          right={<Text style={styles.count}>{catalogue.length}</Text>}
+        />
         <View style={[styles.searchBox, shadow.sm]}>
           <Icon name="search" size={22} color={colors.textMuted} />
           <TextInput
@@ -334,7 +384,11 @@ export default function ShopScreen() {
           })}
         </View>
         {shown.length === 0 ? (
-          <EmptyState icon="search" title="No items found" hint="Try another word, or just ask by voice." />
+          <EmptyState
+            icon="search"
+            title="No items found"
+            hint="Try another word, or just ask by voice."
+          />
         ) : null}
       </ScrollView>
 
@@ -367,7 +421,12 @@ export default function ShopScreen() {
         </View>
       </View>
 
-      <Modal visible={confirmOpen} transparent animationType="slide" onRequestClose={() => setConfirmOpen(false)}>
+      <Modal
+        visible={confirmOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setConfirmOpen(false)}
+      >
         <View style={styles.backdrop}>
           <View style={styles.sheet} testID="confirm-sheet">
             <View style={styles.grabber} />
@@ -405,7 +464,12 @@ export default function ShopScreen() {
                 onPress={() => void confirmOrder()}
                 testID="confirm-order"
               />
-              <BigButton label="Back" variant="ghost" disabled={placing} onPress={() => setConfirmOpen(false)} />
+              <BigButton
+                label="Back"
+                variant="ghost"
+                disabled={placing}
+                onPress={() => setConfirmOpen(false)}
+              />
             </ScrollView>
           </View>
         </View>
@@ -424,7 +488,13 @@ const styles = StyleSheet.create({
     maxWidth: 900,
     alignSelf: 'center',
   },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.lg, backgroundColor: colors.bg },
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: space.lg,
+    backgroundColor: colors.bg,
+  },
   flex: { flex: 1 },
   shopRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   shopIcon: {
@@ -435,10 +505,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  title: { fontSize: fontSize.large + 2, fontWeight: '900', color: colors.text },
+  title: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.large + 2,
+    fontWeight: '900',
+    color: colors.text,
+  },
   metaRow: { flexDirection: 'row', gap: space.md, flexWrap: 'wrap', marginTop: 2 },
   meta: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  metaText: { fontSize: 15, color: colors.textMuted, fontWeight: '700' },
+  metaText: { fontFamily: fonts.body, fontSize: 15, color: colors.textMuted, fontWeight: '700' },
   liveDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.leaf },
   liveText: { color: colors.leaf },
   bubble: {
@@ -452,10 +527,22 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 4,
     backgroundColor: colors.surfaceAlt,
   },
-  message: { fontSize: fontSize.base - 2, color: colors.text, fontStyle: 'italic', flexShrink: 1 },
+  message: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base - 2,
+    color: colors.text,
+    fontStyle: 'italic',
+    flexShrink: 1,
+  },
   clarify: { backgroundColor: colors.warnBg, borderColor: '#FFE08A' },
   clarifyHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  question: { fontSize: fontSize.base, fontWeight: '800', color: colors.text, flex: 1 },
+  question: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base,
+    fontWeight: '800',
+    color: colors.text,
+    flex: 1,
+  },
   cartLine: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   removeBtn: {
     width: 52,
@@ -465,7 +552,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  count: { fontSize: fontSize.small - 2, fontWeight: '800', color: colors.textMuted },
+  count: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small - 2,
+    fontWeight: '800',
+    color: colors.textMuted,
+  },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -477,7 +569,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
-  search: { flex: 1, minHeight: 52, fontSize: fontSize.base - 2, color: colors.text },
+  search: {
+    fontFamily: fonts.body,
+    flex: 1,
+    minHeight: 52,
+    fontSize: fontSize.base - 2,
+    color: colors.text,
+  },
   clear: {
     width: 34,
     height: 34,
@@ -508,12 +606,40 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  initialText: { fontSize: fontSize.base, fontWeight: '900', color: colors.primaryDark },
-  itemName: { fontSize: fontSize.base - 2, fontWeight: '800', color: colors.text },
-  category: { fontSize: 14, color: colors.textMuted, fontWeight: '600', textTransform: 'capitalize' },
-  itemMeta: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.sm },
-  itemPrice: { fontSize: fontSize.base, fontWeight: '900' },
-  barWrap: { position: 'absolute', left: 0, right: 0, bottom: 0, padding: space.sm + 4, alignItems: 'center' },
+  initialText: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base,
+    fontWeight: '900',
+    color: colors.primaryDark,
+  },
+  itemName: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base - 2,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  category: {
+    fontFamily: fonts.body,
+    fontSize: 14,
+    color: colors.textMuted,
+    fontWeight: '600',
+    textTransform: 'capitalize',
+  },
+  itemMeta: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: space.sm,
+  },
+  itemPrice: { fontFamily: fonts.body, fontSize: fontSize.base, fontWeight: '900' },
+  barWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    padding: space.sm + 4,
+    alignItems: 'center',
+  },
   bar: {
     width: '100%',
     maxWidth: 900,
@@ -549,12 +675,17 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: colors.surface,
   },
-  barBadgeText: { color: '#FFFFFF', fontSize: 13, fontWeight: '900' },
-  barLabel: { fontSize: 15, color: colors.textMuted, fontWeight: '800' },
+  barBadgeText: { fontFamily: fonts.body, color: '#FFFFFF', fontSize: 13, fontWeight: '900' },
+  barLabel: { fontFamily: fonts.body, fontSize: 15, color: colors.textMuted, fontWeight: '800' },
   barMid: { flexGrow: 1, flexShrink: 1, minWidth: 90 },
-  barTotal: { fontSize: fontSize.large + 2 },
+  barTotal: { fontFamily: fonts.body, fontSize: fontSize.large + 2 },
   placeBtn: { minHeight: 60, paddingHorizontal: space.md + 4, flexShrink: 1 },
-  backdrop: { flex: 1, backgroundColor: 'rgba(43,29,14,0.55)', justifyContent: 'flex-end', alignItems: 'center' },
+  backdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(43,29,14,0.55)',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+  },
   sheet: {
     width: '100%',
     maxWidth: 680,
@@ -563,7 +694,14 @@ const styles = StyleSheet.create({
     borderTopRightRadius: radius.lg + 8,
     maxHeight: '90%',
   },
-  grabber: { alignSelf: 'center', width: 56, height: 6, borderRadius: 3, backgroundColor: colors.border, marginTop: space.sm },
+  grabber: {
+    alignSelf: 'center',
+    width: 56,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: colors.border,
+    marginTop: space.sm,
+  },
   sheetContent: { padding: space.lg, gap: space.sm + 2 },
   sheetTotal: {
     flexDirection: 'row',
@@ -574,7 +712,12 @@ const styles = StyleSheet.create({
     borderTopColor: colors.border,
     borderStyle: 'dashed',
   },
-  sheetTotalLabel: { fontSize: fontSize.large, fontWeight: '800', color: colors.text },
+  sheetTotalLabel: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.large,
+    fontWeight: '800',
+    color: colors.text,
+  },
   payNote: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -583,7 +726,13 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.leafSoft,
   },
-  payNoteText: { fontSize: fontSize.small, color: colors.leaf, fontWeight: '700', flexShrink: 1 },
+  payNoteText: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    color: colors.leaf,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
   errorBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -592,5 +741,11 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.dangerSoft,
   },
-  error: { fontSize: fontSize.base - 2, color: colors.danger, fontWeight: '700', flexShrink: 1 },
+  error: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base - 2,
+    color: colors.danger,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
 });

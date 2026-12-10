@@ -5,7 +5,19 @@ import { StyleSheet, Text, View } from 'react-native';
 import type { StockBand, Uuid } from '@shared/contracts/types.ts';
 import type { StockAnswer } from '@shared/contracts/voice.ts';
 
-import { BigButton, Card, colors, FadeIn, fontSize, Icon, MoneyText, radius, space, type IconName } from '@/ui';
+import {
+  BigButton,
+  Card,
+  colors,
+  FadeIn,
+  fontSize,
+  Icon,
+  MoneyText,
+  radius,
+  space,
+  type IconName,
+  fonts,
+} from '@/ui';
 
 export const BAND_TEXT: Record<StockBand, string> = {
   in_stock: 'In stock',
@@ -13,7 +25,11 @@ export const BAND_TEXT: Record<StockBand, string> = {
   out_of_stock: 'Out of stock',
 };
 
-const BAND_ICON: Record<StockBand, IconName> = { in_stock: 'check', few_left: 'alert', out_of_stock: 'x' };
+const BAND_ICON: Record<StockBand, IconName> = {
+  in_stock: 'check',
+  few_left: 'alert',
+  out_of_stock: 'x',
+};
 const BAND_STYLE: Record<StockBand, { fg: string; bg: string }> = {
   in_stock: { fg: colors.ok, bg: colors.leafSoft },
   few_left: { fg: colors.warn, bg: colors.warnBg },
@@ -80,7 +96,9 @@ export function AnswerCard({ answer, liveBands, onAdd }: AnswerCardProps) {
                     <Text style={styles.subName}>{s.name}</Text>
                     <View style={styles.subMetaRow}>
                       <Text style={styles.subPrice}>₹{s.price_paise / 100}</Text>
-                      <Text style={[styles.diff, cheaper ? styles.diffCheaper : null]}>{priceDiffText(s.price_diff_paise)}</Text>
+                      <Text style={[styles.diff, cheaper ? styles.diffCheaper : null]}>
+                        {priceDiffText(s.price_diff_paise)}
+                      </Text>
                       <BandLabel band={sb} />
                     </View>
                   </View>
@@ -113,9 +131,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  name: { fontSize: fontSize.large, fontWeight: '900', color: colors.text, flex: 1 },
-  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.md },
-  price: { fontSize: fontSize.large, fontWeight: '900', color: colors.primaryDark },
+  name: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.large,
+    fontWeight: '900',
+    color: colors.text,
+    flex: 1,
+  },
+  row: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: space.md,
+  },
+  price: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.large,
+    fontWeight: '900',
+    color: colors.primaryDark,
+  },
   band: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -125,7 +159,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     alignSelf: 'flex-start',
   },
-  bandText: { fontSize: 15, fontWeight: '800' },
+  bandText: { fontFamily: fonts.body, fontSize: 15, fontWeight: '800' },
   subs: {
     gap: space.sm,
     marginTop: space.sm,
@@ -134,7 +168,14 @@ const styles = StyleSheet.create({
     borderTopColor: colors.border,
     borderStyle: 'dashed',
   },
-  subTitle: { fontSize: fontSize.small - 2, fontWeight: '800', color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 1 },
+  subTitle: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small - 2,
+    fontWeight: '800',
+    color: colors.textMuted,
+    textTransform: 'uppercase',
+    letterSpacing: 1,
+  },
   subRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -144,9 +185,19 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bg,
   },
   subInfo: { flex: 1, gap: 4 },
-  subName: { fontSize: fontSize.base - 2, fontWeight: '800', color: colors.text },
+  subName: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base - 2,
+    fontWeight: '800',
+    color: colors.text,
+  },
   subMetaRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
-  subPrice: { fontSize: fontSize.small - 2, fontWeight: '800', color: colors.text },
-  diff: { fontSize: 15, fontWeight: '800', color: colors.textMuted },
+  subPrice: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small - 2,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  diff: { fontFamily: fonts.body, fontSize: 15, fontWeight: '800', color: colors.textMuted },
   diffCheaper: { color: colors.ok },
 });

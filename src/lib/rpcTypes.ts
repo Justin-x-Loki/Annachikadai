@@ -14,6 +14,15 @@ export interface StockAdjustment {
   movement_id: Uuid;
 }
 
+/** set_price (0012): the price after the change, with the old one and the product's MRP. */
+export interface PriceChange {
+  shop_product_id: Uuid;
+  name: string;
+  price_paise: number;
+  old_price_paise: number;
+  mrp_paise: number;
+}
+
 /** One item in the briefing's stock lists. `unit` is the selling unit: kg / l, or 'pcs' for packs. */
 export interface BriefingStockItem {
   shop_product_id: Uuid;
@@ -80,6 +89,11 @@ export interface ClientRpcFunctions extends RpcFunctions {
   adjust_stock: {
     args: { p_shop_product_id: Uuid; p_delta: number; p_reason: string | null };
     returns: StockAdjustment;
+  };
+  /** Owner only, own shop (0012). ₹1 .. ₹1 lakh, never above the MRP. */
+  set_price: {
+    args: { p_shop_product_id: Uuid; p_price_paise: number };
+    returns: PriceChange;
   };
 }
 

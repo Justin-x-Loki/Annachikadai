@@ -5,11 +5,23 @@ import { useCallback, useMemo } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import type { Language } from '@shared/contracts/types.ts';
+import { formatINR } from '@shared/money.ts';
 
-import { BigButton, colors, fontSize, Icon, PressableScale, radius, shadow, space } from '@/ui';
+import {
+  BigButton,
+  colors,
+  fontSize,
+  Icon,
+  PressableScale,
+  radius,
+  shadow,
+  space,
+  fonts,
+} from '@/ui';
 
 import { BRIEFING_FOOTNOTE, buildBriefingScript } from './briefing';
 import { useBriefingStore } from './briefingStore';
+import { todaySummary, useToday } from './todayStore';
 
 const LANG_LABEL: Record<Language, string> = { en: 'English', ta: 'தமிழ்', hi: 'हिंदी' };
 const LANG_ORDER: Language[] = ['en', 'ta', 'hi'];
@@ -23,7 +35,11 @@ export interface BriefingCardProps {
   row?: boolean;
 }
 
-const ROW_LABEL: Record<Language, string> = { en: "Today's briefing", ta: 'இன்றைய நிலவரம் · Today', hi: 'आज का हिसाब · Today' };
+const ROW_LABEL: Record<Language, string> = {
+  en: "Today's briefing",
+  ta: 'இன்றைய நிலவரம் · Today',
+  hi: 'आज का हिसाब · Today',
+};
 
 export function BriefingCard({ shopId, open, onToggle, row = false }: BriefingCardProps) {
   const status = useBriefingStore((s) => s.status);
@@ -32,6 +48,10 @@ export function BriefingCard({ shopId, open, onToggle, row = false }: BriefingCa
   const lang = useBriefingStore((s) => s.lang);
   const playing = useBriefingStore((s) => s.playing);
   const notice = useBriefingStore((s) => s.notice);
+  // Two plain selectors: a selector that builds a new object each time would re-render forever.
+  const todayBills = useToday((s) => s.bills);
+  const todayLoaded = useToday((s) => s.loaded);
+  const today = todayLoaded ? todaySummary(todayBills) : null;
 
   // Fresh numbers every time the counter comes into view; speech stops when it leaves.
   useFocusEffect(
@@ -41,7 +61,10 @@ export function BriefingCard({ shopId, open, onToggle, row = false }: BriefingCa
     }, [shopId]),
   );
 
-  const script = useMemo(() => (briefing ? buildBriefingScript(briefing, lang) : null), [briefing, lang]);
+  const script = useMemo(
+    () => (briefing ? buildBriefingScript(briefing, lang) : null),
+    [briefing, lang],
+  );
   const toggle = () => {
     const s = useBriefingStore.getState();
     if (s.playing) s.stop();
@@ -59,12 +82,21 @@ export function BriefingCard({ shopId, open, onToggle, row = false }: BriefingCa
         style={[styles.row, shadow.sm]}
         testID="briefing-row"
       >
-        <Text style={styles.rowText} numberOfLines={1}>
-          {ROW_LABEL[lang]}
-        </Text>
         <View style={[styles.rowPlay, playing && styles.rowStop]}>
           <Icon name={playing ? 'stop' : 'play'} size={22} color="#FFFFFF" strokeWidth={2.75} />
         </View>
+        <View style={styles.rowTexts}>
+          <Text style={styles.rowText} numberOfLines={1}>
+            {ROW_LABEL[lang]}
+          </Text>
+          {today ? (
+            <Text style={styles.rowSub} numberOfLines={1}>
+              {today.count} {today.count === 1 ? 'bill' : 'bills'} · {formatINR(today.totalPaise)}{' '}
+              today
+            </Text>
+          ) : null}
+        </View>
+        <Icon name="chevronRight" size={20} color={colors.textMuted} />
       </PressableScale>
     );
   }
@@ -115,7 +147,9 @@ export function BriefingCard({ shopId, open, onToggle, row = false }: BriefingCa
                     onPress={() => useBriefingStore.getState().setLang(l)}
                     style={[styles.lang, l === lang && styles.langOn]}
                   >
-                    <Text style={[styles.langText, l === lang && styles.langTextOn]}>{LANG_LABEL[l]}</Text>
+                    <Text style={[styles.langText, l === lang && styles.langTextOn]}>
+                      {LANG_LABEL[l]}
+                    </Text>
                   </PressableScale>
                 ))}
               </View>
@@ -150,29 +184,56 @@ const styles = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   titleWrap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 56 },
   row: {
-    minHeight: 56,
+    minHeight: 64,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
-    paddingLeft: space.md,
-    paddingRight: space.xs,
-    borderRadius: radius.pill,
+    gap: space.sm + 4,
+    paddingLeft: space.sm + 4,
+    paddingRight: space.md,
+    paddingVertical: space.sm,
+    borderRadius: radius.lg,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
   },
-  rowText: { flex: 1, fontSize: fontSize.small, fontWeight: '800', color: colors.text },
-  rowPlay: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  rowTexts: { flex: 1, minWidth: 0 },
+  rowText: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  rowSub: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '500',
+    color: colors.textMuted,
+    fontVariant: ['tabular-nums'],
+  },
+  rowPlay: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   rowStop: { backgroundColor: colors.danger },
   icon: {
     width: 36,
     height: 36,
-    borderRadius: 18,
+    borderRadius: radius.sm,
     backgroundColor: colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  title: { fontSize: fontSize.base, fontWeight: '900', color: colors.text, flexShrink: 1 },
+  title: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base,
+    fontWeight: '900',
+    color: colors.text,
+    flexShrink: 1,
+  },
   chevronOpen: { transform: [{ rotate: '90deg' }] },
   body: { gap: space.sm + 4 },
   langs: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
@@ -186,9 +247,30 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceAlt,
   },
   langOn: { backgroundColor: colors.primary, borderColor: colors.primary },
-  langText: { fontSize: fontSize.small, fontWeight: '800', color: colors.text },
+  langText: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '800',
+    color: colors.text,
+  },
   langTextOn: { color: '#FFFFFF' },
-  text: { fontSize: fontSize.base - 2, lineHeight: 30, fontWeight: '600', color: colors.text },
-  notice: { fontSize: fontSize.small, fontWeight: '700', color: colors.warn },
-  footnote: { fontSize: fontSize.small, color: colors.textMuted, fontStyle: 'italic' },
+  text: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base - 2,
+    lineHeight: 30,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  notice: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '700',
+    color: colors.warn,
+  },
+  footnote: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    color: colors.textMuted,
+    fontStyle: 'italic',
+  },
 });

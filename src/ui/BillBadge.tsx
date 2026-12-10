@@ -5,7 +5,7 @@ import type { BillNo } from '@shared/contracts/types.ts';
 
 import { Icon } from './Icon';
 import { nativeDriver, PressableScale, prefersReducedMotion } from './motion';
-import { billColors, colors, radius, shadow } from './theme';
+import { billColors, colors, radius, shadow, fonts } from './theme';
 
 export interface BillBadgeProps {
   billNo: BillNo;
@@ -17,7 +17,13 @@ export interface BillBadgeProps {
 }
 
 /** Colour + big number. Active state adds a thick ring, lift and a check mark, so it is not colour-only. */
-export function BillBadge({ billNo, active = false, open = false, onPress, testID }: BillBadgeProps) {
+export function BillBadge({
+  billNo,
+  active = false,
+  open = false,
+  onPress,
+  testID,
+}: BillBadgeProps) {
   const c = billColors[billNo];
   const lift = useState(() => new Animated.Value(active ? 1 : 0))[0];
 
@@ -26,7 +32,12 @@ export function BillBadge({ billNo, active = false, open = false, onPress, testI
       lift.setValue(active ? 1 : 0);
       return;
     }
-    Animated.spring(lift, { toValue: active ? 1 : 0, useNativeDriver: nativeDriver, speed: 20, bounciness: 10 }).start();
+    Animated.spring(lift, {
+      toValue: active ? 1 : 0,
+      useNativeDriver: nativeDriver,
+      speed: 20,
+      bounciness: 10,
+    }).start();
   }, [active, lift]);
 
   const scale = lift.interpolate({ inputRange: [0, 1], outputRange: [1, 1.08] });
@@ -71,7 +82,7 @@ const styles = StyleSheet.create({
   },
   active: { borderWidth: 4, borderColor: colors.text },
   inactive: { borderWidth: 4, borderColor: 'transparent' },
-  num: { fontSize: 30, fontWeight: '900' },
+  num: { fontFamily: fonts.body, fontSize: 30, fontWeight: '900' },
   tick: {
     position: 'absolute',
     top: -8,
