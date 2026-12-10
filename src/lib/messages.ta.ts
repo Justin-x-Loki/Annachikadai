@@ -384,4 +384,8 @@ export const ta: Messages = {
   'search.itemOrSku': 'பொருள் அல்லது SKU தேடுங்கள்…',
   'search.add': '{name} சேர்',
   'cust.intro': 'ஸ்டாக் கேளுங்கள், முன்கூட்டியே ஆர்டர் செய்யுங்கள். எடுக்கும்போது பணம் கட்டுங்கள்.',
+  'add.packHint': 'உ.தா. 200 g, 1 L, 6 pcs',
+  'add.perKg': 'கிலோவுக்கு',
+  'add.perL': 'லிட்டருக்கு',
+  'add.dateHelp': 'நாள்/மாதம்/வருடம்',
 };

@@ -382,4 +382,8 @@ export const en = {
   'search.itemOrSku': 'Search item or SKU…',
   'search.add': 'Add {name}',
   'cust.intro': 'Ask what is in stock and order ahead. Pay when you pick up.',
+  'add.packHint': 'e.g. 200 g, 1 L, 6 pcs',
+  'add.perKg': 'per kg',
+  'add.perL': 'per litre',
+  'add.dateHelp': 'Day/Month/Year',
 } as const;

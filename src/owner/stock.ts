@@ -90,11 +90,16 @@ export function summariseStock(items: readonly StockItem[]): StockSummary {
 /** Applies live levels (realtime / RPC result) on top of a loaded catalogue. */
 export function withLevels<T extends StockItem>(
   items: readonly T[],
-  levels: Readonly<Record<Uuid, { stock: number; reorder_level: number } | undefined>>,
+  levels: Readonly<
+    Record<Uuid, { stock: number; reorder_level: number; expires_on?: string | null } | undefined>
+  >,
 ): T[] {
   return items.map((it) => {
     const l = levels[it.shop_product_id];
-    return l ? { ...it, stock: l.stock, reorder_level: l.reorder_level } : it;
+    if (!l) return it;
+    const next = { ...it, stock: l.stock, reorder_level: l.reorder_level };
+    // Live expiry (0016) only for items that carry the field.
+    return l.expires_on !== undefined && 'expires_on' in it ? { ...next, expires_on: l.expires_on } : next;
   });
 }
 

@@ -232,8 +232,16 @@ export default function OwnerLayout() {
           tabBarIcon: tabIcon('box'),
         }}
       />
-      {/* Settings: reached from the header gear, not a tab. */}
-      <Tabs.Screen name="settings" options={{ href: null, title: t('title.settings') }} />
+      {/* Settings: reached from the header gear, not a tab. Not `href: null`: expo-router sends a
+          navigation to such a screen back to the first tab on phones. */}
+      <Tabs.Screen
+        name="settings"
+        options={{
+          title: t('title.settings'),
+          tabBarButton: () => null,
+          tabBarItemStyle: styles.hiddenTab,
+        }}
+      />
     </Tabs>
   );
 }
@@ -257,6 +265,7 @@ const styles = StyleSheet.create({
   // Tamil / Hindi glyphs are taller: a little more room under the icon.
   tabBarTall: { height: 88 },
   tabIconSlot: { minHeight: 32 },
+  hiddenTab: { display: 'none' },
   label: { alignItems: 'center' },
   labelText: { fontFamily: fonts.body, fontSize: fontSize.small, lineHeight: 26, fontWeight: '800' },
   tabIcon: {

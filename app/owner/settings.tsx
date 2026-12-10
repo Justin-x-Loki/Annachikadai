@@ -8,7 +8,7 @@ import QRCode from 'react-native-qrcode-svg';
 
 import type { Language } from '@shared/contracts/types.ts';
 
-import { resolveOwnerLanguage, useT } from '@/lib/i18n';
+import { resolveOwnerLanguage, t as tr, useT } from '@/lib/i18n';
 import { useBillStore } from '@/owner/billStore';
 import { useOwnerVoice } from '@/owner/ownerVoice';
 import { isDemoUpi, isValidUpiVpa, saveOwnerLanguage, saveShopSettings } from '@/owner/settings';
@@ -70,7 +70,7 @@ export default function Settings() {
     setLangSaving(true);
     try {
       await saveOwnerLanguage(l);
-      showToast(t('settings.languageSaved'));
+      showToast(tr('settings.languageSaved'));
     } catch (e) {
       showToast(t('settings.saveFailed', { error: (e as Error).message }), 'error');
     } finally {

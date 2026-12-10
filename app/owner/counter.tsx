@@ -21,6 +21,7 @@ import { BriefingCard } from '@/owner/BriefingCard';
 import { selectPlayedToday, useBriefingStore } from '@/owner/briefingStore';
 import { useOwnerCatalogue } from '@/owner/catalogueStore';
 import { useCloseFlow } from '@/owner/closeFlow';
+import { CameraSheet, type CameraSheetHandle } from '@/owner/CameraSheet';
 import { ItemSearch } from '@/owner/ItemSearch';
 import { applyTapIntents, useOwnerVoice } from '@/owner/ownerVoice';
 import { stockTag } from '@/owner/stock';
@@ -87,6 +88,8 @@ export default function Counter() {
   const [adding, setAdding] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [typed, setTyped] = useState('');
+  const [scanning, setScanning] = useState(false);
+  const camera = useRef<CameraSheetHandle>(null);
 
   // Briefing on the phone: a folded card (tap to read) until it has been played once today or a bill
   // is open, then one "Today's briefing ▶" row. On the desktop it is a card in the right column.
@@ -475,6 +478,14 @@ export default function Counter() {
               <Icon name="send" size={22} color={colors.onPrimary} strokeWidth={2.5} />
             </PressableScale>
           </View>
+          <BigButton
+            label={t('counter.scanItem')}
+            icon="camera"
+            variant="secondary"
+            size="compact"
+            onPress={() => setScanning(true)}
+            testID="counter-scan-item"
+          />
           {openNos.length > 0 ? (
             <PressableScale
               testID="clear-all-bills"
@@ -490,6 +501,7 @@ export default function Counter() {
           ) : null}
         </View>
       ) : null}
+      <CameraSheet ref={camera} visible={scanning} onClose={() => setScanning(false)} />
     </>
   );
 
@@ -729,7 +741,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.sm,
-    minHeight: 48,
+    // 56 px: bill tabs are tapped mid-rush (phone fix, round 4).
+    minHeight: 56,
     paddingHorizontal: space.md,
     borderRadius: radius.sm,
   },

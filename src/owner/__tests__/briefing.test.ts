@@ -98,7 +98,7 @@ describe('buildBriefingScript', () => {
     expect(hi.text).toContain('कल की बिक्री ₹30,646.75, 44 बिल.');
   });
 
-  it('never exceeds 60 words, however long the lists and names are', () => {
+  it('never exceeds BRIEFING_MAX_WORDS (70) words, however long the lists and names are', () => {
     const long = (i: number) => stock(`x-${i}`, `Tata Sampann Unpolished Organic Toor Dal Premium Pack ${i} kg`, i);
     const heavy: Briefing = {
       ...base,
@@ -164,5 +164,64 @@ describe('buildBriefingScript', () => {
     expect(upliftText(2.96)).toBe('3');
     expect(upliftText(2.43)).toBe('2.5');
     expect(upliftText(2.2)).toBe('2');
+  });
+});
+
+describe('expiring line (round 4)', () => {
+  const exp = (name: string, days: number) => ({
+    shop_product_id: `sp-${name}`,
+    sku: name,
+    name,
+    brand: null,
+    unit: 'pcs' as const,
+    is_loose: false,
+    stock: 4,
+    expires_on: '2026-12-10',
+    days_left: days,
+  });
+  const withExp: Briefing = {
+    ...base,
+    expiring_count: 3,
+    expiring: [exp('Aavin Milk 500 ml', 0), exp('Modern Sandwich Bread 400 g', 1), exp('Amul Butter 100 g', 3)],
+  };
+
+  it('lists the items with relative days, before the festival line, in all three languages', () => {
+    const en = buildBriefingScript(withExp, 'en').text;
+    expect(en).toContain('3 items expire this week: Aavin Milk today, Modern Sandwich Bread tomorrow, Amul Butter in 3 days.');
+    expect(en.indexOf('expire this week')).toBeLessThan(en.indexOf('Pongal'));
+    const ta = buildBriefingScript(withExp, 'ta').text;
+    expect(ta).toContain('இந்த வாரம் 3 பொருள் காலாவதி: Aavin Milk இன்று, Modern Sandwich Bread நாளை');
+    expect(ta.indexOf('காலாவதி')).toBeLessThan(ta.indexOf('பொங்கல்'));
+    const hi = buildBriefingScript(withExp, 'hi').text;
+    expect(hi).toContain('इस हफ़्ते 3 आइटम एक्सपायर होंगे: Aavin Milk आज, Modern Sandwich Bread कल');
+    expect(hi.indexOf('एक्सपायर')).toBeLessThan(hi.indexOf('पोंगल'));
+  });
+
+  it('says "already expired" for past dates and is absent with nothing expiring', () => {
+    expect(buildBriefingScript({ ...base, expiring_count: 1, expiring: [exp('Paneer 200 g', -1)] }, 'en').text).toContain(
+      '1 item expires this week: Paneer already expired.',
+    );
+    expect(buildBriefingScript(base, 'en').text).not.toContain('expire');
+    expect(buildBriefingScript({ ...base, expiring: [], expiring_count: 0 }, 'ta').text).not.toContain('காலாவதி');
+  });
+
+  it('stays within 70 words with long lists, keeping the expiring count and the festival', () => {
+    const many: Briefing = {
+      ...withExp,
+      out_of_stock_count: 30,
+      out_of_stock: Array.from({ length: 8 }, (_, i) => stock(`o${i}`, `Some Very Long Product Name Number ${i} 500 g`, 0)),
+      low_stock_count: 30,
+      low_stock: Array.from({ length: 8 }, (_, i) => stock(`l${i}`, `Another Long Product Name Number ${i} 1 kg`, 2)),
+      pending_orders: 9,
+      expiring_count: 8,
+      expiring: Array.from({ length: 8 }, (_, i) => exp(`Long Perishable Product ${i} 200 g`, i)),
+    };
+    for (const lang of ['en', 'ta', 'hi'] as Language[]) {
+      const s = buildBriefingScript(many, lang);
+      expect(s.words, `${lang}: ${s.text}`).toBeLessThanOrEqual(70);
+      expect(s.text).toMatch(/8/);
+    }
+    expect(buildBriefingScript(many, 'en').text).toContain('items expire this week');
+    expect(buildBriefingScript(many, 'en').text).toContain('Pongal');
   });
 });

@@ -325,9 +325,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
+  // 56 px touch targets (phone fix, round 4).
   stepBtn: {
-    width: 48,
-    height: 48,
+    width: 56,
+    height: 56,
     borderRadius: radius.sm - 2,
     alignItems: 'center',
     justifyContent: 'center',

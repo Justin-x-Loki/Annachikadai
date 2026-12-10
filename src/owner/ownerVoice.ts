@@ -65,14 +65,20 @@ export interface OwnerVoiceState {
 
 type Levels = Readonly<Record<Uuid, { stock: number }>>;
 let levels: Levels = {};
-let navigate: ((to: 'counter') => void) | null = null;
+/** Owner screens the voice loop (and the integration step) can switch to. */
+export type OwnerRoute = 'counter' | 'orders' | 'stock' | 'settings';
+let navigate: ((to: OwnerRoute) => void) | null = null;
 
 /** The layout passes Realtime stock levels so a chip "how much is left" answer is live. */
 export function setOwnerStockLevels(next: Levels): void {
   levels = next;
 }
-export function setOwnerNavigator(fn: ((to: 'counter') => void) | null): void {
+export function setOwnerNavigator(fn: ((to: OwnerRoute) => void) | null): void {
   navigate = fn;
+}
+/** Switch the owner to a screen (no-op until the owner layout has mounted). */
+export function navigateOwner(to: OwnerRoute): void {
+  navigate?.(to);
 }
 
 let tts: Tts | null | undefined;

@@ -299,10 +299,6 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
                   style={[styles.qr, shadow.md]}
                   accessibilityLabel={t('close.qrA11y', { amount: formatINR(total) })}
                 >
-                  <View style={styles.qrFrame}>
-                    <QRCode value={upiUri} size={200} color={colors.text} />
-                  </View>
-                  <Text style={styles.sub}>{shop.upi_vpa}</Text>
                   {demoUpi ? (
                     <View style={styles.demoWarn} testID="demo-upi-warning" accessibilityRole="alert">
                       <Icon name="alert" size={20} color={colors.warn} strokeWidth={2.5} />
@@ -320,6 +316,10 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
                       </PressableScale>
                     </View>
                   ) : null}
+                  <View style={styles.qrFrame}>
+                    <QRCode value={upiUri} size={200} color={colors.text} />
+                  </View>
+                  <Text style={styles.sub}>{shop.upi_vpa}</Text>
                 </View>
               ) : null}
               {phase !== 'paid' ? payButtons : null}

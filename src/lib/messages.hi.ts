@@ -384,4 +384,8 @@ export const hi: Messages = {
   'search.itemOrSku': 'आइटम या SKU खोजें…',
   'search.add': '{name} जोड़ो',
   'cust.intro': 'स्टॉक पूछिए, पहले से ऑर्डर कीजिए। लेते समय पैसे दीजिए।',
+  'add.packHint': 'जैसे 200 g, 1 L, 6 pcs',
+  'add.perKg': 'किलो के हिसाब से',
+  'add.perL': 'लीटर के हिसाब से',
+  'add.dateHelp': 'दिन/महीना/साल',
 };
