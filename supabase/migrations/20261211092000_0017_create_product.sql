@@ -106,6 +106,12 @@ begin
   end if;
   v_exp := case when v_qty > 0 then p_expiry else null end;
 
+  -- One create at a time per shop: a double-tapped Confirm (or a tap racing a spoken "seri") would
+  -- otherwise not see the other call's uncommitted products row and create the item twice, each
+  -- with the opening stock. The second call now waits, finds the first one's row, and returns
+  -- created = false.
+  perform pg_advisory_xact_lock(hashtext('create_product'), hashtext(v_shop::text));
+
   -- 1. The global product: reuse by name + brand + pack, else create.
   select * into v_product from public.products p
   where lower(p.name) = lower(v_name)
