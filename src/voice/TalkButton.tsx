@@ -27,7 +27,9 @@ import {
 
 // No extension on purpose: Metro must pick recorder.web.ts on web. `./recorder.ts` would load the native stub.
 import { createRecorder, RecorderException, type WarmRecorder } from './recorder';
-import type { RecorderError, TalkButtonProps, TalkState } from './types.ts';
+import type { ListeningState, RecorderError, TalkButtonProps, TalkState } from './types.ts';
+import { resumeListening } from './useListeningSession.ts';
+import { setManualCapture } from './voiceActivity.ts';
 
 const MIN_AUDIO_BYTES = 44 + 16_000 * 2 * 0.3; // shorter than ~300 ms is an accidental tap
 
@@ -51,6 +53,16 @@ const FILLS: Record<TalkState, readonly string[]> = {
   thinking: ['#006069', '#083A44'],
   done: gradients.leaf,
   error: ['#BA1A1A', '#93000A'],
+};
+
+/** Idle-button text while hands-free listening is on (the hold-to-talk texts are unchanged). */
+const HANDS_FREE_TEXT: Record<Exclude<ListeningState, 'off'>, string> = {
+  armed: 'Say “Hey Annachi”',
+  listening: 'Listening — just speak',
+  hearing: 'Hearing you…',
+  sending: 'Thinking…',
+  speaking: 'Speaking…',
+  asleep: 'Asleep — tap to wake',
 };
 
 const STATE_ICON: Record<TalkState, IconName> = {
@@ -79,6 +91,8 @@ export function TalkButton({
   label = 'Hold to talk',
   prewarm = false,
   compact = false,
+  handsFree = 'off',
+  handsFreeLevel = 0,
 }: TalkButtonProps) {
   const { width } = useWindowDimensions();
   const [state, setState] = useState<TalkState>('idle');
@@ -94,11 +108,13 @@ export function TalkButton({
   const onAudioRef = useRef(onAudio);
   const onPressStartRef = useRef(onPressStart);
   const busyRef = useRef(busy);
+  const handsFreeRef = useRef(handsFree);
   const viewRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     onAudioRef.current = onAudio;
     onPressStartRef.current = onPressStart;
     busyRef.current = busy;
+    handsFreeRef.current = handsFree;
   });
   // Adjust state while rendering (React-endorsed) when the parent's busy flag falls: thinking -> done.
   const [prevBusy, setPrevBusy] = useState(busy);
@@ -147,12 +163,19 @@ export function TalkButton({
     if (!disabled && !heldRef.current) onPressStartRef.current?.();
     if (disabled || busyRef.current || heldRef.current || startingRef.current || activeRef.current)
       return;
+    if (handsFreeRef.current === 'asleep') {
+      // A tap on the sleeping hands-free button wakes it instead of starting a hold.
+      void resumeListening();
+      return;
+    }
     heldRef.current = true;
+    setManualCapture(true); // hands-free listening pauses: hold-to-talk owns this utterance
     setErrorKey(null);
     setNote(null);
     const rec = getRecorder();
     if (!rec) {
       heldRef.current = false;
+      setManualCapture(false);
       fail('unsupported');
       return;
     }
@@ -163,6 +186,7 @@ export function TalkButton({
     } catch (e) {
       startingRef.current = false;
       heldRef.current = false;
+      setManualCapture(false);
       if (e instanceof RecorderException && e.code === 'unsupported' && e.cause === 'cancelled') {
         setState('idle');
         return;
@@ -183,12 +207,14 @@ export function TalkButton({
   const release = useCallback(() => {
     if (!heldRef.current) return;
     heldRef.current = false;
+    setManualCapture(false);
     void finishRecording();
   }, [finishRecording]);
 
   const abort = useCallback(() => {
     if (!heldRef.current && !activeRef.current && !startingRef.current) return;
     heldRef.current = false;
+    setManualCapture(false);
     if (activeRef.current) {
       activeRef.current = false;
       recRef.current?.cancel();
@@ -204,6 +230,7 @@ export function TalkButton({
     const offLevel = rec.onLevel(setLevel);
     const offAuto = rec.onAutoStop(() => {
       heldRef.current = false;
+      setManualCapture(false);
       setNote('Stopped at 15 seconds');
       void finishRecording();
     });
@@ -217,6 +244,7 @@ export function TalkButton({
     () => () => {
       recRef.current?.dispose();
       recRef.current = null;
+      if (heldRef.current) setManualCapture(false);
     },
     [],
   );
@@ -269,7 +297,11 @@ export function TalkButton({
   }, [spaceBarHold, press, release, abort]);
 
   const shown: TalkState = busy ? 'thinking' : state;
-  const text =
+  // Hands-free only changes how the idle button looks; holding still records exactly as before.
+  const hf = shown === 'idle' && handsFree !== 'off' ? handsFree : null;
+  const text = hf
+    ? HANDS_FREE_TEXT[hf]
+    :
     shown === 'listening'
       ? 'Listening… release to send'
       : shown === 'thinking'
@@ -288,7 +320,10 @@ export function TalkButton({
   };
 
   const listening = shown === 'listening';
-  const pulse = useLoop(listening, 1100);
+  const hfLive = hf === 'listening' || hf === 'hearing';
+  const pulse = useLoop(listening || hfLive, 1100);
+  const meterLevel = hf ? handsFreeLevel : level;
+  const fill = hf === 'hearing' || hf === 'listening' ? FILLS.listening : hf === 'sending' ? FILLS.thinking : FILLS[shown];
   const spin = useLoop(shown === 'thinking', 1400);
   const canSend = !busy && !!typed.trim();
 
@@ -320,7 +355,7 @@ export function TalkButton({
             listening && { transform: [{ scale: 0.98 }] },
           ]}
         >
-          {disabled ? null : <Gradient colors={FILLS[shown]} />}
+          {disabled ? null : <Gradient colors={fill} />}
           {/* Soft decorative circles for depth. */}
           <View style={[styles.blob, styles.blobA]} />
           <View style={[styles.blob, styles.blobB]} />
@@ -353,7 +388,7 @@ export function TalkButton({
             <Animated.View
               style={[
                 styles.mic,
-                { transform: [{ scale: 1 + level * 0.35 }] },
+                { transform: [{ scale: 1 + meterLevel * 0.35 }] },
                 shown === 'thinking' && {
                   transform: [
                     {
@@ -378,7 +413,7 @@ export function TalkButton({
             {text}
           </Text>
           <View style={styles.meterTrack}>
-            <View style={[styles.meter, { width: `${Math.round(level * 100)}%` }]} />
+            <View style={[styles.meter, { width: `${Math.round(meterLevel * 100)}%` }]} />
           </View>
         </Pressable>
       </View>

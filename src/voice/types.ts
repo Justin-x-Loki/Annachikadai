@@ -24,7 +24,22 @@ export interface TalkButtonProps {
   compact?: boolean;
   /** Leave out the "or hold Space" line (the desktop dock shows its own key cap). */
   hideSpaceHint?: boolean;
+  /** Hands-free listening state (useListeningSession). When set and not 'off', the idle button shows
+   *  it instead of "Hold to talk". Hold-to-talk keeps working exactly as before. */
+  handsFree?: ListeningState;
+  /** 0..1 input level from the listening session, shown on the meter while hands-free. */
+  handsFreeLevel?: number;
 }
+
+/**
+ * Hands-free listening session state.
+ *  off: not started.  armed: wake word engine listening on-device, nothing is captured or sent.
+ *  listening: mic open, waiting for speech.  hearing: an utterance is being captured.
+ *  sending: the utterance went to onUtterance and has not resolved yet.
+ *  speaking: the app's own text-to-speech is playing (detection paused).
+ *  asleep: no utterance for 25 s, mic released; toggle again (or tap) to resume.
+ */
+export type ListeningState = 'off' | 'armed' | 'listening' | 'hearing' | 'sending' | 'speaking' | 'asleep';
 
 export interface Recorder {
   /** Resolves once the mic is live (< 100 ms after permission is granted). */
