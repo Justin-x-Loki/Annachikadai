@@ -76,6 +76,19 @@ export interface CreatedProduct {
   /** true: a new global products row was made (else an existing one was reused). */
   product_created: boolean;
   movement_id: Uuid | null;
+  /** 0019: the product's barcode (canonical digits), null when none / older database. */
+  gtin?: string | null;
+  /** 0019: this call saved p_gtin onto the product (new product, or a name match without one). */
+  gtin_saved?: boolean;
+}
+
+/** set_product_gtin (0019). `changed: false` = the item already had exactly this barcode. */
+export interface GtinChange {
+  shop_product_id: Uuid;
+  product_id: Uuid;
+  name: string;
+  gtin: string;
+  changed: boolean;
 }
 
 /** set_price (0012): the price after the change, with the old one and the product's MRP. */
@@ -187,9 +200,13 @@ export interface ClientRpcFunctions extends RpcFunctions {
       p_price_paise: number;
       p_qty: number;
       p_expiry: string | null;
+      /** 0019: barcode (8/12/13/14 digits). Leave it out on a database without 0019. */
+      p_gtin?: string | null;
     };
     returns: CreatedProduct;
   };
+  /** 0019: attach a barcode to an item the caller's shop sells; only when it has none yet. */
+  set_product_gtin: { args: { p_shop_product_id: Uuid; p_gtin: string }; returns: GtinChange };
 }
 
 export type ClientRpcName = keyof ClientRpcFunctions;

@@ -31,6 +31,7 @@ const row: ShopProductWithProduct = {
     is_loose: false,
     mrp_paise: 13000,
     created_at: '2026-01-01T00:00:00Z',
+    gtin: '8900000000012',
   },
 };
 
@@ -49,7 +50,13 @@ describe('toCatalogueItem', () => {
       mrp_paise: 13000,
       stock: 7,
       reorder_level: 3,
+      gtin: '8900000000012',
     });
+  });
+
+  it('reads gtin as null on a database without migration 0019', () => {
+    const { gtin: _g, ...old } = row.products!;
+    expect(mod.toCatalogueItem({ ...row, products: old as typeof row.products })?.gtin).toBeNull();
   });
 
   it('returns null when the embedded product is missing', () => {

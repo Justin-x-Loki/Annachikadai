@@ -18,6 +18,7 @@ import type {
   CreatedProduct,
   ExpiringItem,
   ExpiryChange,
+  GtinChange,
   PriceChange,
   StockAdjustment,
 } from './rpcTypes.ts';
@@ -80,6 +81,8 @@ export function toCatalogueItem(row: ShopProductWithProduct): CatalogueItem | nu
     mrp_paise: p.mrp_paise,
     stock: row.stock,
     reorder_level: row.reorder_level,
+    // 0019; undefined on an older database.
+    gtin: (p as { gtin?: string | null }).gtin ?? null,
   };
 }
 
@@ -287,6 +290,8 @@ export interface NewProductInput {
   qty: number;
   /** YYYY-MM-DD nearest expiry of the opening stock. */
   expiry?: string | null;
+  /** Barcode seen by the camera (0019). Sent only when set, so older databases still work. */
+  gtin?: string | null;
 }
 
 /** Owner: add a new item to the shop (0017). `created: false` = it was already there, unchanged. */
@@ -302,7 +307,12 @@ export const createProduct = (p: NewProductInput): Promise<CreatedProduct> =>
     p_price_paise: p.price_paise,
     p_qty: p.qty,
     p_expiry: p.expiry ?? null,
+    ...(p.gtin ? { p_gtin: p.gtin } : {}),
   });
+
+/** Owner: attach a barcode to an item the shop already sells, only when it has none (0019). */
+export const setProductGtin = (shopProductId: Uuid, gtin: string): Promise<GtinChange> =>
+  callRpc('set_product_gtin', { p_shop_product_id: shopProductId, p_gtin: gtin });
 
 export interface StockLogEntry {
   id: Uuid;

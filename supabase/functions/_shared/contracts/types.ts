@@ -90,6 +90,8 @@ export interface CatalogueItem {
   mrp_paise: number;
   stock: number;
   reorder_level: number;
+  /** Barcode (canonical digits, migration 0019); null / absent when not known. */
+  gtin?: string | null;
 }
 
 export interface Profile {

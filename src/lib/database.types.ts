@@ -272,6 +272,7 @@ export type Database = {
           brand: string | null
           category: string
           created_at: string
+          gtin: string | null
           id: string
           is_loose: boolean
           mrp_paise: number
@@ -284,6 +285,7 @@ export type Database = {
           brand?: string | null
           category: string
           created_at?: string
+          gtin?: string | null
           id?: string
           is_loose?: boolean
           mrp_paise: number
@@ -296,6 +298,7 @@ export type Database = {
           brand?: string | null
           category?: string
           created_at?: string
+          gtin?: string | null
           id?: string
           is_loose?: boolean
           mrp_paise?: number

@@ -65,6 +65,15 @@ describe('round 4 RPC wrappers', () => {
     });
   });
 
+  it('createProduct sends p_gtin only when a barcode is known (0019); setProductGtin calls its RPC', async () => {
+    await db.createProduct({ name: 'Tiger', unit: 'g', is_loose: false, pack_size: 100, price_paise: 1000, qty: 1, gtin: '8900000000012' });
+    await db.createProduct({ name: 'Tiger', unit: 'g', is_loose: false, pack_size: 100, price_paise: 1000, qty: 1, gtin: null });
+    await db.setProductGtin('sp-9', '8900000000029');
+    expect((calls[0] as { args: Record<string, unknown> }).args.p_gtin).toBe('8900000000012');
+    expect('p_gtin' in (calls[1] as { args: Record<string, unknown> }).args).toBe(false);
+    expect(calls[2]).toEqual({ fn: 'set_product_gtin', args: { p_shop_product_id: 'sp-9', p_gtin: '8900000000029' } });
+  });
+
   it('getExpiring and setExpiry call their RPCs', async () => {
     reply = [];
     await db.getExpiring();
