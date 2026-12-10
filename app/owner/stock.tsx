@@ -36,7 +36,7 @@ import { type MsgKey, t as tr, useT } from '@/lib/i18n';
 import { useShopStock } from '@/lib/realtime';
 import type { CreatedProduct } from '@/lib/rpcTypes';
 import { AddItemSheet } from '@/owner/AddItemSheet';
-import { useOwnerUi } from '@/owner/ownerUi';
+import { takeStockFilter, useOwnerUi } from '@/owner/ownerUi';
 import { useOwnerCatalogue } from '@/owner/catalogueStore';
 import { expiryStatus, isExpiring, istToday } from '@/owner/expiry';
 import { DateField } from '@/owner/ProductFields';
@@ -105,7 +105,7 @@ export default function Stock() {
 
   const [catalogue, setCatalogue] = useState<StockCatalogueItem[] | null>(null);
   const query = useStockView((s) => s.query);
-  const [filter, setFilter] = useState<Filter>('all');
+  const [filter, setFilter] = useState<Filter>(() => takeStockFilter() ?? 'all');
   const [openId, setOpenId] = useState<string | null>(null);
   const [qtyText, setQtyText] = useState('1');
   const [busy, setBusy] = useState<Record<string, boolean>>({});
@@ -122,7 +122,8 @@ export default function Stock() {
   const [seenFilter, setSeenFilter] = useState(stockFilter);
   if (stockFilter !== seenFilter) {
     setSeenFilter(stockFilter);
-    if (stockFilter) setFilter(stockFilter.filter);
+    const next = takeStockFilter();
+    if (next) setFilter(next);
   }
   useEffect(() => {
     if (stockFilter) useStockView.getState().setQuery('');

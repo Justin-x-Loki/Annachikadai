@@ -8,6 +8,7 @@
 // Voice runs in src/owner/ownerVoice.ts; this screen shows its results and keeps the tap paths.
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 
 import type { BillLine, BillNo, Language, OpenBill } from '@shared/contracts/types.ts';
 import { formatINR } from '@shared/money.ts';
@@ -22,6 +23,7 @@ import { selectPlayedToday, useBriefingStore } from '@/owner/briefingStore';
 import { useOwnerCatalogue } from '@/owner/catalogueStore';
 import { useCloseFlow } from '@/owner/closeFlow';
 import { ItemSearch } from '@/owner/ItemSearch';
+import { maybeAutoStart, useHandsFree } from '@/owner/handsFree';
 import { useOwnerUi } from '@/owner/ownerUi';
 import { applyTapIntents, useOwnerVoice } from '@/owner/ownerVoice';
 import { stockTag } from '@/owner/stock';
@@ -100,6 +102,15 @@ export default function Counter() {
   useEffect(() => {
     if (feedbackKey !== undefined) scrollRef.current?.scrollTo({ y: 0, animated: true });
   }, [feedbackKey]);
+
+  // Settings: "Start hands-free when I open the counter" (off by default). Runs once the session
+  // is mounted (controls set) and again each time the counter is opened.
+  const handsFreeReady = useHandsFree((s) => s.controls !== null);
+  useFocusEffect(
+    useCallback(() => {
+      if (handsFreeReady) void maybeAutoStart();
+    }, [handsFreeReady]),
+  );
 
   useEffect(() => {
     if (!confirmClear) return;

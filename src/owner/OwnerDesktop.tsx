@@ -23,6 +23,8 @@ import {
 } from '@/ui';
 import { TalkButton } from '@/voice/TalkButton';
 
+import { useHandsFree } from './handsFree';
+import { HandsFreeToggle } from './HandsFreeDock';
 import { sendOwnerAudio } from './ownerAudio';
 
 import { ItemSearch } from './ItemSearch';
@@ -256,6 +258,9 @@ export function OwnerDesktopDock() {
   const section = useOwnerSection();
   const t = useT();
   const talkTexts = useTalkTexts();
+  const handsFree = useHandsFree((s) => s.state);
+  const handsFreeLevel = useHandsFree((s) => s.level);
+  const wakeWord = useHandsFree((s) => s.wakeWord);
   return (
     <View style={styles.dockOuter}>
       <View style={[styles.dock, shadow.md]} testID="owner-dock">
@@ -270,9 +275,12 @@ export function OwnerDesktopDock() {
             prewarm
             compact
             hideSpaceHint
+            handsFree={handsFree === 'armed' && !wakeWord ? 'listening' : handsFree}
+            handsFreeLevel={handsFreeLevel}
           />
         </View>
         <View style={styles.dockTexts}>
+          <HandsFreeToggle compact />
           <Text style={styles.dockLead}>
             {section === 'stock'
               ? t('shell.dockStock')

@@ -16,6 +16,7 @@ import {
   type OwnerSection,
 } from '@/owner/OwnerDesktop';
 import { OwnerDock } from '@/owner/OwnerDock';
+import { HandsFreeHost } from '@/owner/HandsFreeDock';
 import { OwnerOnboarding } from '@/owner/Onboarding';
 import { OwnerScanSheet } from '@/owner/OwnerScanSheet';
 import { useOwnerUi } from '@/owner/ownerUi';
@@ -184,6 +185,7 @@ export default function OwnerLayout() {
           <DesktopBottom />
         </View>
         <OwnerScanSheet />
+        <HandsFreeHost />
       </View>
     );
   }
@@ -265,6 +267,7 @@ export default function OwnerLayout() {
         />
       </Tabs>
       <OwnerScanSheet />
+      <HandsFreeHost />
     </>
   );
 }

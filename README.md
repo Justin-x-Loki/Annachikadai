@@ -134,9 +134,10 @@ keeps working at any time. With the optional wake word set up (`EXPO_PUBLIC_PICO
 `docs/hands-free.md`) the dock reads "Say 'Hey Annachi'" instead and nothing is captured until then.
 
 Hands-free switches itself off when the tab is hidden, on sign-out, when the shop changes, and after
-three commands in a row that failed (it says why). While a voice close is counting down it pauses
-so a stray word cannot land on the bill being closed, then resumes. Settings has "Start hands-free
-when I open the counter" (off by default, stored on this device). Web only.
+three commands in a row that failed (it says why). While a close is counting down, hands-free speech
+is ignored (not sent) so a stray word cannot land on the bill being closed; "UPI vandhachu" after the
+countdown works as usual. Settings has "Start hands-free when I open the counter" (off by default,
+stored on this device). Web only. Details: `docs/hands-free.md`.
 
 ## Scan an item
 
@@ -187,7 +188,7 @@ before anything is applied, and every write is an owner-checked RPC. The pipelin
 ## Tests
 
 ```bash
-npm test             # unit tests: 41 files, 709 tests (currently all passing)
+npm test             # unit tests: 42 files, 716 tests (currently all passing)
 npm run test:int     # integration tests against a hosted Supabase project (service-role key needed)
 ```
 

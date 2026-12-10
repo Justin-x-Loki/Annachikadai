@@ -10,6 +10,7 @@ import type { Language } from '@shared/contracts/types.ts';
 
 import { resolveOwnerLanguage, t as tr, useT } from '@/lib/i18n';
 import { useBillStore } from '@/owner/billStore';
+import { useAutoStart } from '@/owner/handsFree';
 import { useOwnerVoice } from '@/owner/ownerVoice';
 import { isDemoUpi, isValidUpiVpa, saveOwnerLanguage, saveShopSettings } from '@/owner/settings';
 import { useSession } from '@/session';
@@ -33,6 +34,7 @@ export default function Settings() {
   const shop = useSession((s) => s.shop);
   const signOut = useSession((s) => s.signOut);
   const openBills = useBillStore((s) => Object.values(s.bills).filter(Boolean).length);
+  const autoStart = useAutoStart((s) => s.on);
 
   // null = show the saved value; a string = what the owner is typing.
   const [vpaDraft, setVpa] = useState<string | null>(null);
@@ -192,6 +194,23 @@ export default function Settings() {
         />
       </Section>
 
+      <Section icon="mic" title={t('settings.handsFreeTitle')} hint={t('settings.handsFreeHint')}>
+        <PressableScale
+          accessibilityRole="switch"
+          accessibilityState={{ checked: autoStart }}
+          aria-checked={autoStart}
+          accessibilityLabel={t('settings.handsFreeAuto')}
+          onPress={() => useAutoStart.getState().set(!autoStart)}
+          style={styles.switchRow}
+          testID="settings-handsfree-auto"
+        >
+          <Text style={[styles.label, styles.flex]}>{t('settings.handsFreeAuto')}</Text>
+          <View style={[styles.track, autoStart && styles.trackOn]}>
+            <View style={[styles.knob, autoStart && styles.knobOn]} />
+          </View>
+        </PressableScale>
+      </Section>
+
       <Section icon="user" title={t('settings.account')}>
         <Text style={styles.hint}>{t('settings.clearBillsHint')}</Text>
         <PressableScale
@@ -253,6 +272,12 @@ function Section({
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
+  flex: { flex: 1 },
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 48 },
+  track: { width: 52, height: 30, borderRadius: 15, backgroundColor: '#BDC9CA', padding: 3, justifyContent: 'center' },
+  trackOn: { backgroundColor: colors.secondary },
+  knob: { width: 24, height: 24, borderRadius: 12, backgroundColor: '#FFFFFF' },
+  knobOn: { alignSelf: 'flex-end' },
   content: {
     padding: space.md,
     gap: space.md,

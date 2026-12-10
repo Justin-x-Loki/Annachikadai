@@ -8,8 +8,9 @@ import { useSession } from '@/session';
 import { colors, radius, shadow, space, useTalkTexts } from '@/ui';
 import { TalkButton } from '@/voice/TalkButton';
 
+import { useHandsFree } from './handsFree';
+import { HandsFreeToggle } from './HandsFreeDock';
 import { sendOwnerAudio } from './ownerAudio';
-
 import { useOwnerVoice } from './ownerVoice';
 
 export interface OwnerDockProps {
@@ -24,9 +25,13 @@ export function OwnerDock({ typed = false }: OwnerDockProps) {
   const talkTexts = useTalkTexts();
   // Full height (140) when there is room; on a short phone the 96 px version keeps the bill in view.
   const short = useWindowDimensions().height < 820;
+  const handsFree = useHandsFree((s) => s.state);
+  const handsFreeLevel = useHandsFree((s) => s.level);
+  const wakeWord = useHandsFree((s) => s.wakeWord);
   return (
     <View style={[styles.dock, shadow.lg]} testID="owner-dock">
       <View style={styles.inner}>
+        <HandsFreeToggle compact={short} />
         <TalkButton
           onAudio={sendOwnerAudio}
           onText={typed ? (text) => useOwnerVoice.getState().sendText(text) : undefined}
@@ -37,6 +42,8 @@ export function OwnerDock({ typed = false }: OwnerDockProps) {
           label={t('common.holdToTalk')}
           prewarm
           compact={short}
+          handsFree={handsFree === 'armed' && !wakeWord ? 'listening' : handsFree}
+          handsFreeLevel={handsFreeLevel}
         />
       </View>
     </View>

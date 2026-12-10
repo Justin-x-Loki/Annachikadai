@@ -27,3 +27,12 @@ export const useOwnerUi = create<OwnerUiState>((set, get) => ({
     set({ stockFilter: { filter, n: (get().stockFilter?.n ?? 0) + 1 } }),
   bumpCatalogue: () => set({ catalogueTick: get().catalogueTick + 1 }),
 }));
+
+let consumed = 0;
+/** The Stock screen takes a pending filter request once (also when it mounts after the request). */
+export function takeStockFilter(): StockFilterRequest | null {
+  const r = useOwnerUi.getState().stockFilter;
+  if (!r || r.n === consumed) return null;
+  consumed = r.n;
+  return r.filter;
+}

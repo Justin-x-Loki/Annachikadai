@@ -254,6 +254,11 @@ export function voiceErrorText(e: unknown): string {
   return msg ? localizeError(msg) : t('voice.failed');
 }
 
+/** Speak a client-built line in the owner's UI language (hands-free notices). */
+export function sayInUiLanguage(text: string): void {
+  say(text, true);
+}
+
 // ---- store ---------------------------------------------------------------------------------
 
 export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {

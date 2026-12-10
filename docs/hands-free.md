@@ -44,6 +44,32 @@ const hf = useListeningSession({
 <Switch onPress={hf.toggle} />   // or toggleListening() from anywhere
 ```
 
+## In the owner app
+
+- **Where:** the talk dock (phone and desktop) has a second control, **Hands-free**: tap once to
+  listen, tap again to stop. Next to it an always-visible line shows the state in the UI language
+  (listening / hearing you / sending / speaking / asleep — tap to wake) with a live level bar. The
+  talk button shows the same state while idle. Hold-to-talk works at any time.
+- **One session:** `<HandsFreeHost/>` (`src/owner/HandsFreeDock.tsx`) mounts `useListeningSession`
+  once in the owner layout and publishes its state to `useHandsFree` (`src/owner/handsFree.ts`).
+  Utterances go through `sendOwnerAudio` (`src/owner/ownerAudio.ts`), the same path as the talk
+  button, so with the camera open a hands-free command carries the camera frame too.
+- **Wake word:** "Say 'Hey Annachi'" is shown only when the Porcupine engine is really running;
+  without it the armed state is never mentioned.
+- **Safety rules** (all in `src/owner/handsFree.ts`):
+  - off when the tab is hidden (`visibilitychange`), on sign-out and when the shop changes;
+  - off after **3 hands-free commands in a row that ended in an error**; the app says why (the
+    last error) aloud and in a toast. A microphone error (blocked, no device) switches it off too;
+  - **close countdown rule:** while a close is counting down (or being written), hands-free
+    utterances are **dropped, not sent**, and the state line says "Not listening while the bill
+    closes". The bill being closed is still the active bill, so "2 Parle-G" said in those 5 s would
+    land on it. Listening continues, so "UPI vandhachu" / "cash" right after the countdown works
+    hands-free. Hold-to-talk during the countdown is a deliberate act and is sent as before.
+- **Settings:** "Start hands-free when I open the counter" (off by default, `localStorage`
+  `annachikadai.handsfree.autostart`). It starts when the counter screen gains focus, unless the
+  owner switched hands-free off by hand since the page loaded. Some browsers keep audio suspended
+  until the first tap; the dock then shows "asleep — tap to wake" or simply waits for the first tap.
+
 ## Wake word ("Hey Annachi"), optional
 
 With a wake word the session waits in `armed`: only the on-device wake word engine listens and no
