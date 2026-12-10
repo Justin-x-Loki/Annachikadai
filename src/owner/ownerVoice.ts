@@ -6,11 +6,12 @@ import type { Language, Uuid } from '@shared/contracts/types.ts';
 import type { VoiceRequest, VoiceResponse } from '@shared/contracts/voice.ts';
 import { create } from 'zustand';
 
-import { markOrderReady } from '@/lib/db.ts';
+import { createProduct, getExpiring, markOrderReady, setPrice, type NewProductInput } from '@/lib/db.ts';
 import { getUiLanguage, t } from '@/lib/i18n.ts';
 import { invokeVoice, invokeVoiceAudio, ttsLanguage, type VoiceCallError } from '@/lib/voice.ts';
 import { useSession } from '@/session/store.ts';
 import { hideToast, showToast } from '@/ui/Toast';
+import { withAttachedImage } from '@/voice/imageAttachment';
 import { createTts } from '@/voice/tts';
 import type { Tts } from '@/voice/types.ts';
 
@@ -22,18 +23,33 @@ import { billAwaitingPayment, useCloseFlow, VOICE_CLOSE_UNDO_MS } from './closeF
 import { pickupOrderToBill } from './pickup.ts';
 import { localizeError } from './errors.ts';
 import { withTimeout } from './rpcTimeout.ts';
+import { istToday } from './expiry.ts';
+import { useOwnerUi } from './ownerUi.ts';
+import { draftToInput, type ProductDraft } from './productDraft.ts';
 import { receiveStock, removeStock } from './stock.ts';
 import { cleanName, summariseIntents } from './transcript.ts';
 import {
+  applyPrice,
   clarificationChoice,
+  lastActionOf,
   runIntents,
   runSteps,
+  yesNo,
   type Clarification,
   type OwnerVoiceDeps,
+  type PriceConfirm,
+  type ProductProposal,
   type StockLine,
   type UndoAction,
   type VoiceOutcome,
 } from './voiceActions.ts';
+
+/** Client cap on a voice round trip that carries a photo (vision model + STT, voice hand-off §7). */
+export const VOICE_IMAGE_TIMEOUT_MS = 18_000;
+/** Same as src/lib/voice.ts VOICE_TIMEOUT_MS (kept here so tests that mock that module still work). */
+const VOICE_PLAIN_TIMEOUT_MS = 10_000;
+
+export type LastAction = NonNullable<VoiceRequest['context']>['last_action'];
 
 export interface Feedback {
   text: string;
@@ -50,10 +66,27 @@ export interface OwnerVoiceState {
   stock: StockLine[];
   clarifications: Clarification[];
   undo: UndoAction | null;
-  /** A stock receipt was picked without a number: ask how many. */
-  qtyPrompt: { shop_product_id: Uuid; label: string } | null;
+  /** A stock receipt was picked without a number: ask how many (with the heard expiry, if any). */
+  qtyPrompt: { shop_product_id: Uuid; label: string; expiry?: string | null } | null;
+  /** add_product waiting on the confirm card. `key` changes when the draft is refilled by voice. */
+  proposal: (ProductProposal & { key: number }) | null;
+  /** A rate picked by price, waiting for one tap / "seri". */
+  priceConfirm: PriceConfirm | null;
+  /** The request in flight carries a photo ("Reading the pack…"). */
+  readingImage: boolean;
+  /** What the previous command did (sent as context.last_action). */
+  lastAction: LastAction | null;
+  /** Every finished voice round trip: `ok` false when it ended in an error (hands-free counts these). */
+  lastRun: { n: number; ok: boolean; text: string } | null;
   sendText(text: string): Promise<void>;
   sendAudio(wav: Blob): Promise<void>;
+  /** The confirm card's edits, so a spoken "seri" confirms what is on screen. */
+  editProposal(draft: ProductDraft): void;
+  confirmProduct(input?: NewProductInput): Promise<void>;
+  cancelProduct(): void;
+  /** "Or did you mean" chip: receive into that existing item instead. */
+  pickAlternative(shopProductId: Uuid): Promise<void>;
+  answerPrice(yes: boolean): Promise<void>;
   pickChip(index: number, choiceId: Uuid): Promise<void>;
   pickQty(qty: number): Promise<void>;
   runUndo(): Promise<void>;
@@ -96,6 +129,7 @@ function getTts(): Tts | null {
 
 let replyLang: Language = 'en';
 let seq = 0;
+let runSeq = 0;
 
 // ---- effects -------------------------------------------------------------------------------
 
@@ -154,7 +188,7 @@ export function liveDeps(index: CatalogueIndex): OwnerVoiceDeps {
       hideToast(); // the close Undo toast no longer applies
       await useCloseFlow.getState().pay(mode);
     },
-    receive: (id, qty) => withTimeout(receiveStock(id, qty, 'Stock received (voice)')),
+    receive: (id, qty, expiresOn) => withTimeout(receiveStock(id, qty, 'Stock received (voice)', expiresOn)),
     unreceive: (id, qty) => withTimeout(removeStock(id, qty, 'Undo voice stock receipt')),
     briefing(action) {
       const b = useBriefingStore.getState();
@@ -171,15 +205,26 @@ export function liveDeps(index: CatalogueIndex): OwnerVoiceDeps {
       if (typeof live === 'number') return live;
       return index.get(id)?.stock ?? null;
     },
+    setPrice: (id, price) => withTimeout(setPrice({ p_shop_product_id: id, p_price_paise: price })),
+    lastItem() {
+      const items = useOwnerVoice.getState().lastAction?.items ?? [];
+      return items.length === 1 ? items[0]! : null;
+    },
+    pendingProduct: () => useOwnerVoice.getState().proposal?.draft.name ?? null,
+    getExpiring: () => withTimeout(getExpiring(7)),
   };
 }
 
 export function ownerVoiceRequest(): Omit<VoiceRequest, 'audio_base64' | 'audio_mime' | 'text'> {
   const s = useBillStore.getState();
   const open = openBillNos(s);
+  const last = useOwnerVoice.getState().lastAction;
   return {
     mode: 'owner',
     shop_id: useSession.getState().shop?.id ?? '',
+    // Echo text and spoken replies follow the owner's chosen language, not the detected one.
+    ui_language: getUiLanguage(),
+    today: istToday(),
     context: {
       active_bill: s.active,
       open_bills: open,
@@ -187,6 +232,7 @@ export function ownerVoiceRequest(): Omit<VoiceRequest, 'audio_base64' | 'audio_
         bill_no: n,
         lines: (s.bills[n]?.lines ?? []).map((l) => ({ shop_product_id: l.shop_product_id, name: l.name, qty: l.qty })),
       })),
+      ...(last ? { last_action: last } : {}),
     },
   };
 }
@@ -212,37 +258,76 @@ export function voiceErrorText(e: unknown): string {
 
 export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
   const show = (o: VoiceOutcome, opts: { keepClarifications?: boolean } = {}) => {
+    const prev = get().proposal;
     set({
       feedback: o.text ? { text: o.text, kind: o.kind, key: ++seq } : get().feedback,
       stock: o.stock,
       ...(opts.keepClarifications ? {} : { clarifications: o.clarifications }),
       undo: o.undo ?? (o.kind === 'error' ? get().undo : null),
+      ...(o.proposal ? { proposal: { ...o.proposal, key: ++seq } } : {}),
+      ...(o.priceConfirm ? { priceConfirm: o.priceConfirm } : {}),
+      ...(o.fillPrice !== undefined && prev
+        ? { proposal: { ...prev, draft: { ...prev.draft, rate: String(o.fillPrice / 100) }, key: ++seq } }
+        : {}),
     });
     say(o.speak, o.speakEnglish);
+    if (o.catalogueChanged) {
+      void useOwnerCatalogue.getState().reload();
+      useOwnerUi.getState().bumpCatalogue();
+    }
+    if (o.showExpiring) useOwnerUi.getState().requestStockFilter('expiring');
     if (o.goTo) navigate?.(o.goTo);
   };
 
-  const handle = async (resp: VoiceResponse, index: CatalogueIndex) => {
-    replyLang = ttsLanguage(resp.language);
-    const before = snap();
-    const outcome = await runIntents(resp, liveDeps(index));
-    set({ heard: { summary: summariseIntents(resp.intents, index, before, snap()), raw: resp.transcript }, qtyPrompt: null });
-    show(outcome);
+  const finished = (ok: boolean, text: string) => set({ lastRun: { n: ++runSeq, ok, text } });
+
+  /** A pending confirm (new item / rate) answered with "seri" / "venda". True when handled. */
+  const answerPending = async (said: string): Promise<boolean> => {
+    if (!get().proposal && !get().priceConfirm) return false;
+    const yn = yesNo(said);
+    if (!yn) return false;
+    if (get().priceConfirm) await get().answerPrice(yn === 'yes');
+    else if (yn === 'yes') await get().confirmProduct();
+    else get().cancelProduct();
+    return true;
   };
 
-  const run = async (call: () => Promise<VoiceResponse>) => {
+  const handle = async (resp: VoiceResponse, index: CatalogueIndex) => {
+    replyLang = resp.reply_language ?? ttsLanguage(resp.language);
+    if (await answerPending(resp.transcript)) {
+      set({ heard: { summary: null, raw: resp.transcript } });
+      return true;
+    }
+    const before = snap();
+    const outcome = await runIntents(resp, liveDeps(index));
+    const last = lastActionOf(resp.intents, index);
+    set({
+      heard: { summary: summariseIntents(resp.intents, index, before, snap()), raw: resp.transcript },
+      qtyPrompt: null,
+      ...(last ? { lastAction: last } : {}),
+      // A new add / receive replaces a card that was not confirmed.
+      ...(last && !outcome.proposal && last.type !== 'add_product' && outcome.fillPrice === undefined ? { proposal: null } : {}),
+      ...(outcome.priceConfirm ? {} : { priceConfirm: null }),
+    });
+    show(outcome);
+    return outcome.kind !== 'error';
+  };
+
+  const run = async (call: () => Promise<VoiceResponse>, opts: { image?: boolean } = {}) => {
     const shopId = useSession.getState().shop?.id;
     if (!shopId || get().busy) return;
-    set({ busy: true });
+    set({ busy: true, readingImage: opts.image === true });
     try {
       const [resp, index] = await Promise.all([call(), withTimeout(useOwnerCatalogue.getState().ready)]);
-      await handle(resp, index);
+      const ok = await handle(resp, index);
+      finished(ok, get().feedback?.text ?? '');
     } catch (e) {
       const text = voiceErrorText(e);
       set({ feedback: { text, kind: 'error', key: ++seq } });
       say(text, true);
+      finished(false, text);
     } finally {
-      set({ busy: false });
+      set({ busy: false, readingImage: false });
     }
   };
 
@@ -254,9 +339,24 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
     clarifications: [],
     undo: null,
     qtyPrompt: null,
+    proposal: null,
+    priceConfirm: null,
+    readingImage: false,
+    lastAction: null,
+    lastRun: null,
 
-    sendText: (text) => run(() => invokeVoice({ ...ownerVoiceRequest(), text })),
-    sendAudio: (wav) => run(() => invokeVoiceAudio(wav, ownerVoiceRequest())),
+    async sendText(text) {
+      // "seri" / "venda" for a waiting card needs no server round trip.
+      if (!get().busy && (await answerPending(text))) return;
+      const body = withAttachedImage({ ...ownerVoiceRequest(), text });
+      const image = 'image_base64' in body && !!body.image_base64;
+      return run(() => invokeVoice(body, image ? VOICE_IMAGE_TIMEOUT_MS : VOICE_PLAIN_TIMEOUT_MS), { image });
+    },
+    sendAudio(wav) {
+      const rest = withAttachedImage(ownerVoiceRequest());
+      const image = 'image_base64' in rest && !!rest.image_base64;
+      return run(() => (image ? invokeVoiceAudio(wav, rest, VOICE_IMAGE_TIMEOUT_MS) : invokeVoiceAudio(wav, rest)), { image });
+    },
 
     async pickChip(i, choiceId) {
       const c = get().clarifications[i];
@@ -264,10 +364,20 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
       const index = useOwnerCatalogue.getState().index;
       const choice = clarificationChoice(c, choiceId, { catalogue: index });
       if (!choice) return;
+      if ('askAgain' in choice) {
+        // Unknown `then` (or a rate question without a rate): change nothing, ask again.
+        const text = c.question.trim() || t('voice.failed');
+        set({ feedback: { text, kind: 'ask', key: ++seq } });
+        say(text, true);
+        return;
+      }
       const rest = get().clarifications.filter((_, j) => j !== i);
       if ('needQty' in choice) {
         const item = index.get(choice.needQty);
-        set({ clarifications: rest, qtyPrompt: { shop_product_id: choice.needQty, label: item ? cleanName(item.name) : t('voice.item') } });
+        set({
+          clarifications: rest,
+          qtyPrompt: { shop_product_id: choice.needQty, label: item ? cleanName(item.name) : t('voice.item'), ...(c.expiry ? { expiry: c.expiry } : {}) },
+        });
         const text = t('voice.howManyCame', { name: item ? cleanName(item.name) : '' }).replace(/\s+/g, ' ').trim();
         set({ feedback: { text, kind: 'ask', key: ++seq } });
         say(text, true);
@@ -275,6 +385,12 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
       }
       set({ clarifications: rest });
       const outcome = await runSteps(choice.steps, liveDeps(index), null);
+      const touched = choice.steps.flatMap((s) =>
+        s.kind === 'receive' ? s.items.map((x) => x.shop_product_id) : s.kind === 'set_price' && s.intent.shop_product_id ? [s.intent.shop_product_id] : [],
+      );
+      if (touched.length === 1 && choice.steps[0]?.kind === 'receive') {
+        set({ lastAction: { type: 'receive_stock', items: [{ shop_product_id: touched[0]!, name: cleanName(index.get(touched[0]!)?.name ?? '') }] } });
+      }
       // Bill edits from a chip are quiet (the line appears); stock answers and receipts are read out.
       const quiet = choice.steps.every((s) => s.kind === 'bills') && outcome.kind === 'ok';
       show({ ...outcome, speak: quiet ? null : outcome.speak, clarifications: rest }, { keepClarifications: true });
@@ -285,8 +401,112 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
       if (!p || !(qty > 0)) return;
       set({ qtyPrompt: null });
       const index = useOwnerCatalogue.getState().index;
-      const outcome = await runSteps([{ kind: 'receive', items: [{ shop_product_id: p.shop_product_id, qty }] }], liveDeps(index), null);
+      const outcome = await runSteps(
+        [{ kind: 'receive', items: [{ shop_product_id: p.shop_product_id, qty, ...(p.expiry ? { expiry: p.expiry } : {}) }] }],
+        liveDeps(index),
+        null,
+      );
       show(outcome, { keepClarifications: true });
+    },
+
+    editProposal(draft) {
+      const p = get().proposal;
+      if (p) set({ proposal: { ...p, draft } });
+    },
+
+    async confirmProduct(input) {
+      const p = get().proposal;
+      if (!p) return;
+      let args = input;
+      if (!args) {
+        const check = draftToInput(p.draft);
+        if (!check.ok) {
+          const text = t(check.error);
+          set({ feedback: { text, kind: 'ask', key: ++seq } });
+          say(text, true);
+          return;
+        }
+        args = check.input;
+      }
+      set({ busy: true });
+      try {
+        const res = await withTimeout(createProduct(args));
+        const name = cleanName(res.name);
+        const qty = Number(res.stock);
+        set({
+          proposal: null,
+          lastAction: { type: 'add_product', items: [{ shop_product_id: res.shop_product_id, name }] },
+        });
+        void useOwnerCatalogue.getState().reload();
+        useOwnerUi.getState().bumpCatalogue();
+        // No delete RPC exists: Undo takes the opening stock back off (the item stays listed at 0).
+        const undo: UndoAction | null =
+          res.created && qty > 0
+            ? { label: t('voice.undoProduct'), run: async () => void (await withTimeout(removeStock(res.shop_product_id, qty, 'Undo new item (voice)'))) }
+            : null;
+        show({
+          text: res.created ? t('voice.productAdded', { name }) : t('voice.productExists', { name }),
+          kind: 'ok',
+          speak: res.created ? t('voice.productAdded', { name }) : t('voice.productExists', { name }),
+          speakEnglish: true,
+          clarifications: get().clarifications,
+          stock: [],
+          undo,
+          goTo: null,
+        }, { keepClarifications: true });
+        finished(true, '');
+      } catch (e) {
+        const text = voiceErrorText(e);
+        set({ feedback: { text, kind: 'error', key: ++seq } });
+        say(text, true);
+        finished(false, text);
+      } finally {
+        set({ busy: false });
+      }
+    },
+
+    cancelProduct() {
+      if (!get().proposal) return;
+      const text = t('voice.productCancelled');
+      set({ proposal: null, feedback: { text, kind: 'ok', key: ++seq } });
+      say(text, true);
+    },
+
+    async pickAlternative(id) {
+      const p = get().proposal;
+      if (!p) return;
+      const qtyText = p.draft.qty.trim();
+      const qty = qtyText ? Number(qtyText) : 1;
+      set({ proposal: null });
+      const index = useOwnerCatalogue.getState().index;
+      const outcome = await runSteps(
+        [{ kind: 'receive', items: [{ shop_product_id: id, qty: qty > 0 ? qty : 1, ...(p.draft.expiry ? { expiry: p.draft.expiry } : {}) }] }],
+        liveDeps(index),
+        null,
+      );
+      set({ lastAction: { type: 'receive_stock', items: [{ shop_product_id: id, name: cleanName(index.get(id)?.name ?? '') }] } });
+      show(outcome, { keepClarifications: true });
+    },
+
+    async answerPrice(yes) {
+      const pc = get().priceConfirm;
+      if (!pc) return;
+      set({ priceConfirm: null });
+      if (!yes) {
+        const text = t('voice.rateCancelled');
+        set({ feedback: { text, kind: 'ok', key: ++seq } });
+        say(text, true);
+        return;
+      }
+      const index = useOwnerCatalogue.getState().index;
+      const r = await applyPrice(liveDeps(index), pc.shop_product_id, pc.price_paise, pc.name);
+      if ('error' in r) {
+        set({ feedback: { text: r.error, kind: 'error', key: ++seq } });
+        say(r.error, true);
+        return;
+      }
+      const text = [r.said, r.warning].filter(Boolean).join(' ');
+      show({ text, kind: 'ok', speak: text, speakEnglish: true, clarifications: get().clarifications, stock: [], undo: r.undo, goTo: null, catalogueChanged: true }, { keepClarifications: true });
     },
 
     async runUndo() {
@@ -296,8 +516,12 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
       try {
         await u.run();
         set({ feedback: { text: t('voice.undone'), kind: 'ok', key: ++seq }, stock: [] });
+        if (u.label === t('voice.undoRate')) {
+          void useOwnerCatalogue.getState().reload();
+          useOwnerUi.getState().bumpCatalogue();
+        }
       } catch (e) {
-        set({ feedback: { text: t('voice.undoFailed', { error: (e as Error).message }), kind: 'error', key: ++seq } });
+        set({ feedback: { text: t('voice.undoFailed', { error: localizeError((e as Error).message) }), kind: 'error', key: ++seq } });
       }
     },
 
@@ -307,7 +531,7 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
     },
 
     clear() {
-      set({ heard: null, feedback: null, stock: [], clarifications: [], undo: null, qtyPrompt: null });
+      set({ heard: null, feedback: null, stock: [], clarifications: [], undo: null, qtyPrompt: null, proposal: null, priceConfirm: null, lastAction: null });
     },
   };
 });

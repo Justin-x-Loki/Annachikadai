@@ -23,6 +23,8 @@ import {
 } from '@/ui';
 import { TalkButton } from '@/voice/TalkButton';
 
+import { sendOwnerAudio } from './ownerAudio';
+
 import { ItemSearch } from './ItemSearch';
 import { useStockView } from './stockView';
 import { useOwnerVoice } from './ownerVoice';
@@ -259,7 +261,7 @@ export function OwnerDesktopDock() {
       <View style={[styles.dock, shadow.md]} testID="owner-dock">
         <View style={styles.dockButton}>
           <TalkButton
-            onAudio={(wav) => useOwnerVoice.getState().sendAudio(wav)}
+            onAudio={sendOwnerAudio}
             onPressStart={() => useOwnerVoice.getState().silence()}
             busy={busy}
             disabled={!shopId}

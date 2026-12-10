@@ -8,7 +8,7 @@
 // "Expiring · N" filter, and an "above MRP" warning under the rate when set_price says so (0018).
 // Desktop (≥ DESKTOP_MIN_WIDTH): the list as a table, with "Restock needed" and today's stock log on
 // the right; the search box is in the owner top bar. Phone: one card per item.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -36,7 +36,7 @@ import { type MsgKey, t as tr, useT } from '@/lib/i18n';
 import { useShopStock } from '@/lib/realtime';
 import type { CreatedProduct } from '@/lib/rpcTypes';
 import { AddItemSheet } from '@/owner/AddItemSheet';
-import { CameraSheet, type CameraSheetHandle } from '@/owner/CameraSheet';
+import { useOwnerUi } from '@/owner/ownerUi';
 import { useOwnerCatalogue } from '@/owner/catalogueStore';
 import { expiryStatus, isExpiring, istToday } from '@/owner/expiry';
 import { DateField } from '@/owner/ProductFields';
@@ -113,10 +113,20 @@ export default function Stock() {
   /** Items whose last saved price is above their MRP (set_price `above_mrp`, 0018): the MRP. */
   const [aboveMrp, setAboveMrp] = useState<Record<string, number>>({});
   const [adding, setAdding] = useState(false);
-  const [scanning, setScanning] = useState(false);
-  const camera = useRef<CameraSheetHandle>(null);
   const today = istToday();
 
+  // Voice changed a price or added an item somewhere: reload this screen's own copy.
+  const catalogueTick = useOwnerUi((s) => s.catalogueTick);
+  // "enna expire aagudhu" asks for the Expiring filter (any tab).
+  const stockFilter = useOwnerUi((s) => s.stockFilter);
+  const [seenFilter, setSeenFilter] = useState(stockFilter);
+  if (stockFilter !== seenFilter) {
+    setSeenFilter(stockFilter);
+    if (stockFilter) setFilter(stockFilter.filter);
+  }
+  useEffect(() => {
+    if (stockFilter) useStockView.getState().setQuery('');
+  }, [stockFilter]);
   useEffect(() => {
     if (!shopId) return;
     let cancelled = false;
@@ -130,7 +140,7 @@ export default function Stock() {
     return () => {
       cancelled = true;
     };
-  }, [shopId]);
+  }, [shopId, catalogueTick]);
 
   const refreshLog = useCallback(() => {
     if (!shopId) return;
@@ -283,7 +293,7 @@ export default function Stock() {
         return next;
       });
       // New bill lines use the new price straight away.
-      void useOwnerCatalogue.getState().load(shopId);
+      void useOwnerCatalogue.getState().reload();
       showToast(
         `${cleanName(item.name)}: ${formatINR(res.old_price_paise)} → ${formatINR(res.price_paise)}`,
       );
@@ -347,7 +357,7 @@ export default function Stock() {
     }
     useStockView.getState().setQuery(cleanName(res.name));
     setFilter('all');
-    void useOwnerCatalogue.getState().load(shopId);
+    void useOwnerCatalogue.getState().reload();
   };
 
   const shareReorder = async () => {
@@ -394,7 +404,7 @@ export default function Stock() {
         icon="camera"
         variant="secondary"
         size="compact"
-        onPress={() => setScanning(true)}
+        onPress={() => useOwnerUi.getState().openScan()}
         style={desktop ? undefined : styles.flex}
         testID="stock-scan-item"
       />
@@ -403,7 +413,6 @@ export default function Stock() {
   const sheets = (
     <>
       <AddItemSheet visible={adding} onClose={() => setAdding(false)} onCreated={onCreated} />
-      <CameraSheet ref={camera} visible={scanning} onClose={() => setScanning(false)} />
     </>
   );
 

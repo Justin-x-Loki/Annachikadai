@@ -31,6 +31,8 @@ export interface ProductConfirmCardProps {
   onCancel(): void;
   /** Disables the buttons while the caller saves. */
   busy?: boolean;
+  /** Every edit, so the caller can confirm the on-screen values by voice ("seri"). */
+  onDraftChange?(draft: ProductDraft): void;
   testID?: string;
 }
 
@@ -41,6 +43,7 @@ export function ProductConfirmCard({
   onConfirm,
   onCancel,
   busy = false,
+  onDraftChange,
   testID = 'product-confirm',
 }: ProductConfirmCardProps) {
   const t = useT();
@@ -68,7 +71,10 @@ export function ProductConfirmCard({
       </View>
       <ProductFields
         draft={draft}
-        onChange={setDraft}
+        onChange={(d) => {
+          setDraft(d);
+          onDraftChange?.(d);
+        }}
         errorField={errorField}
         testIDPrefix={`${testID}-field`}
       />

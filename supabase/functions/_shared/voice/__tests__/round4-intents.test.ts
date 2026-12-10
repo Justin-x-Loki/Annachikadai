@@ -379,6 +379,17 @@ describe('pipeline: every new phrase needs no LLM', () => {
     expect(res.echo_text).toBe('Expiring soon: Aavin Milk 500 ml (11 Dec)');
   });
 
+  it('ui_language decides the reply language (echo text), not the spoken language', async () => {
+    const en = await run('stock kaattu', { language_hint: 'ta' });
+    const ta = await run('enna expire aagudhu', { language_hint: 'en', ui_language: 'ta' }, () => ({ data: [], error: null }));
+    const hi = await run('enna expire aagudhu', { language_hint: 'ta', ui_language: 'hi' }, () => ({ data: [], error: null }));
+    expect(en.res.reply_language).toBe('ta');
+    expect(ta.res.reply_language).toBe('ta');
+    expect(ta.res.echo_text).toMatch(/[\u0B80-\u0BFF]/);
+    expect(hi.res.reply_language).toBe('hi');
+    expect(hi.res.echo_text).toMatch(/[\u0900-\u097F]/);
+  });
+
   it('query_expiring without the RPC still answers (client shows its own list)', async () => {
     const { res } = await run('what is expiring', {}, () => ({ data: null, error: { message: 'function does not exist' } }));
     expect(res.intents).toEqual([{ type: 'query_expiring' }]);

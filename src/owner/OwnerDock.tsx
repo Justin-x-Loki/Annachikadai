@@ -8,6 +8,8 @@ import { useSession } from '@/session';
 import { colors, radius, shadow, space, useTalkTexts } from '@/ui';
 import { TalkButton } from '@/voice/TalkButton';
 
+import { sendOwnerAudio } from './ownerAudio';
+
 import { useOwnerVoice } from './ownerVoice';
 
 export interface OwnerDockProps {
@@ -26,7 +28,7 @@ export function OwnerDock({ typed = false }: OwnerDockProps) {
     <View style={[styles.dock, shadow.lg]} testID="owner-dock">
       <View style={styles.inner}>
         <TalkButton
-          onAudio={(wav) => useOwnerVoice.getState().sendAudio(wav)}
+          onAudio={sendOwnerAudio}
           onText={typed ? (text) => useOwnerVoice.getState().sendText(text) : undefined}
           onPressStart={() => useOwnerVoice.getState().silence()}
           busy={busy}

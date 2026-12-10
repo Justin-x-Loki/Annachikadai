@@ -61,6 +61,12 @@ export const VoiceRequestSchema = z
     mode: VoiceModeSchema,
     shop_id: IdSchema,
     language_hint: z.enum(LANGUAGES).optional(),
+    /**
+     * Round 4 integration: the language the reply should be written in (the owner's chosen UI
+     * language). Echo text and clarification questions use it; speech is still parsed in whatever
+     * language was spoken. Absent: the reply follows the detected language, as before.
+     */
+    ui_language: z.enum(LANGUAGES).optional(),
     /** Round 4: the caller's local date ('YYYY-MM-DD'), for spoken expiry dates. Default: today in IST. */
     today: IsoDateSchema.optional(),
     /**
@@ -144,6 +150,8 @@ export const VoiceResponseSchema = z.object({
   intents: z.array(IntentSchema),
   /** Short spoken confirmation, e.g. "Bill 1, 3 items, ₹412". */
   echo_text: z.string(),
+  /** Language echo_text and clarification questions are written in (speak them in it). */
+  reply_language: z.enum(LANGUAGES).optional(),
   /**
    * Answers to query_stock. `stock_answers` (customer) is always an array when `resolved` is present;
    * `stock_counts` (owner, exact numbers) is present only in owner mode.

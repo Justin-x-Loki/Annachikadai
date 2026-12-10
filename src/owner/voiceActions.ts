@@ -5,15 +5,17 @@
 // No React and no direct I/O here: every effect is an injected dependency, so this is unit-tested.
 import type { Intent, IntentOf } from '@shared/contracts/intents.ts';
 import type { BillNo, PaymentMode, Uuid } from '@shared/contracts/types.ts';
-import type { StockCount, VoiceResponse } from '@shared/contracts/voice.ts';
+import type { ExpiringItem as ServerExpiringItem, StockCount, VoiceResponse } from '@shared/contracts/voice.ts';
 import { formatINR } from '@shared/money.ts';
 
-import { t } from '@/lib/i18n.ts';
+import { getUiLanguage, t } from '@/lib/i18n.ts';
 import { unitLabel } from '@/lib/lineQty.ts';
-import type { StockAdjustment } from '@/lib/rpcTypes.ts';
+import type { ExpiringItem, PriceChange, StockAdjustment } from '@/lib/rpcTypes.ts';
 
 import type { ApplyResult, CatalogueIndex } from './applyIntents.ts';
+import { expiringLine } from './briefing.ts';
 import { echoFor } from './echo.ts';
+import { packText, type ProductDraft } from './productDraft.ts';
 import { formatStock, stockUnit } from './stock.ts';
 import { cleanName } from './transcript.ts';
 
@@ -26,7 +28,13 @@ export type Step =
   | { kind: 'paid'; mode: PaymentMode; inferred: boolean }
   | { kind: 'stock_query'; ids: Uuid[] }
   | { kind: 'receive'; items: ReceiveItem[] }
-  | { kind: 'briefing'; action: 'play' | 'stop' };
+  | { kind: 'briefing'; action: 'play' | 'stop' }
+  | { kind: 'set_price'; intent: IntentOf<'set_price'> }
+  | { kind: 'add_product'; intent: IntentOf<'add_product'> }
+  | { kind: 'navigate'; screen: OwnerScreen }
+  | { kind: 'query_expiring' };
+
+export type OwnerScreen = IntentOf<'navigate'>['screen'];
 
 /** Groups consecutive bill edits; every other intent becomes its own step, in spoken order. */
 export function splitIntents(intents: readonly Intent[]): Step[] {
@@ -55,6 +63,18 @@ export function splitIntents(intents: readonly Intent[]): Step[] {
       case 'briefing':
         steps.push({ kind: 'briefing', action: i.action });
         break;
+      case 'set_price':
+        steps.push({ kind: 'set_price', intent: i });
+        break;
+      case 'add_product':
+        steps.push({ kind: 'add_product', intent: i });
+        break;
+      case 'navigate':
+        steps.push({ kind: 'navigate', screen: i.screen });
+        break;
+      case 'query_expiring':
+        steps.push({ kind: 'query_expiring' });
+        break;
       case 'place_order':
         break; // customer only
       default:
@@ -80,11 +100,34 @@ export interface OwnerVoiceDeps {
   awaitingPayment(): { billNo: BillNo } | null;
   /** Closes now if still counting down, then rpc mark_bill_paid. Throws on failure. */
   pay(mode: PaymentMode): Promise<void>;
-  receive(shopProductId: Uuid, qty: number): Promise<StockAdjustment>;
+  /** `expiresOn` (YYYY-MM-DD) only when the receipt carried one (needs migration 0016). */
+  receive(shopProductId: Uuid, qty: number, expiresOn?: string): Promise<StockAdjustment>;
   unreceive(shopProductId: Uuid, qty: number): Promise<StockAdjustment>;
   briefing(action: 'play' | 'stop'): void;
   /** Live stock when known (Realtime levels, else the loaded catalogue). */
   stockOf(shopProductId: Uuid): number | null;
+  /** rpc set_price. Also used by Undo with the old price. */
+  setPrice(shopProductId: Uuid, pricePaise: number): Promise<PriceChange>;
+  /** The one item the previous voice command touched (context.last_action), for "onnu 50 rs". */
+  lastItem(): { shop_product_id?: Uuid; name: string } | null;
+  /** Name of the new item waiting on the confirm card, or null. */
+  pendingProduct(): string | null;
+  /** rpc get_expiring (client copy; used when the reply carries no list). */
+  getExpiring(): Promise<readonly Pick<ExpiringItem, 'shop_product_id' | 'name' | 'days_left'>[]>;
+}
+
+/** add_product waiting for the owner's Confirm (ProductConfirmCard). */
+export interface ProductProposal {
+  draft: ProductDraft;
+  alternatives: { id: Uuid; label: string }[];
+  source: 'voice' | 'image';
+}
+
+/** A price picked by price (needs_confirm): one tap (or "seri" / "haan") applies it. */
+export interface PriceConfirm {
+  shop_product_id: Uuid;
+  name: string;
+  price_paise: number;
 }
 
 export interface UndoAction {
@@ -110,8 +153,47 @@ export interface VoiceOutcome {
   /** Exact counts and stock read-backs, one line per item. */
   stock: StockLine[];
   undo: UndoAction | null;
-  /** Screen to show after the steps (pickup loads a bill: show the counter). */
-  goTo: 'counter' | null;
+  /** Screen to show after the steps (pickup loads a bill: show the counter; navigate). */
+  goTo: OwnerScreen | null;
+  /** add_product: open the confirm card with this. */
+  proposal?: ProductProposal;
+  /** set_price with needs_confirm: ask before writing. */
+  priceConfirm?: PriceConfirm;
+  /** "onnu 50 rs" while a new item waits on the confirm card: fill in its rate (paise). */
+  fillPrice?: number;
+  /** query_expiring: switch the Stock screen to its Expiring filter. */
+  showExpiring?: boolean;
+  /** The catalogue changed (price): reload it. */
+  catalogueChanged?: boolean;
+}
+
+/** add_product intent -> confirm-card draft. */
+export function draftFromIntent(i: IntentOf<'add_product'>): ProductDraft {
+  const loose = i.is_loose === true;
+  const unit = i.unit ?? 'pcs';
+  const rupees = (p: number | null | undefined) => (p ? String(Math.round(p) / 100) : '');
+  return {
+    name: i.name,
+    brand: i.brand ?? '',
+    pack: loose ? '' : packText(i.pack_size, unit),
+    is_loose: loose,
+    unit: loose ? (unit === 'l' || unit === 'ml' ? 'l' : 'kg') : unit,
+    rate: rupees(i.price_paise),
+    mrp: rupees(i.mrp_paise),
+    qty: i.qty !== undefined ? String(i.qty) : '',
+    expiry: i.expiry ?? '',
+  };
+}
+
+/** The spoken "what is expiring" line (at most 3 names), in the UI language. */
+export function expiringSpeech(items: readonly Pick<ExpiringItem, 'name' | 'days_left'>[]): string {
+  if (items.length === 0) return t('voice.expiringNone');
+  return expiringLine({ expiring: items as ExpiringItem[], expiring_count: items.length }, getUiLanguage(), 3) ?? t('voice.expiringNone');
+}
+
+/** Server-shaped expiring rows -> the fields the client list needs. */
+export function fromServerExpiring(rows: readonly ServerExpiringItem[]): Pick<ExpiringItem, 'shop_product_id' | 'name' | 'days_left'>[] {
+  return rows.map((r) => ({ shop_product_id: r.shop_product_id, name: r.name, days_left: r.days_left }));
 }
 
 const errText = (e: unknown): string => (e instanceof Error && e.message ? e.message : t('common.error'));
@@ -154,6 +236,15 @@ export async function runSteps(
   let undo: UndoAction | null = null;
   let goTo: VoiceOutcome['goTo'] = null;
   let briefingPlay = false;
+  /** Client-built lines that replace the server echo (expiring list, price confirm). */
+  const says: string[] = [];
+  /** Shown and spoken after the echo (above-MRP warning). */
+  const warnings: string[] = [];
+  let proposal: ProductProposal | undefined;
+  let priceConfirm: PriceConfirm | undefined;
+  let fillPrice: number | undefined;
+  let showExpiring = false;
+  let catalogueChanged = false;
   const nameOf = (id: Uuid) => {
     const item = deps.catalogue.get(id);
     return item ? cleanName(item.name) : t('voice.item');
@@ -248,7 +339,7 @@ export async function runSteps(
         const done: ReceiveItem[] = [];
         for (const it of step.items) {
           try {
-            const res = await deps.receive(it.shop_product_id, it.qty);
+            const res = it.expiry ? await deps.receive(it.shop_product_id, it.qty, it.expiry) : await deps.receive(it.shop_product_id, it.qty);
             done.push(it);
             const item = deps.catalogue.get(it.shop_product_id);
             const unit = item ? stockUnit(item) : '';
@@ -275,12 +366,81 @@ export async function runSteps(
         deps.briefing(step.action);
         if (step.action === 'play') briefingPlay = true;
         break;
+      case 'set_price': {
+        const { intent } = step;
+        let id = intent.shop_product_id;
+        if (!id && intent.applies_to === 'last_item') {
+          const pending = deps.pendingProduct();
+          if (pending) {
+            fillPrice = intent.price_paise;
+            says.push(t('voice.pendingRate', { name: pending, price: formatINR(intent.price_paise) }));
+            break;
+          }
+          id = deps.lastItem()?.shop_product_id;
+        }
+        if (!id || !deps.catalogue.get(id)) {
+          asks.push(t('voice.whichItemRate'));
+          break;
+        }
+        if (intent.needs_confirm) {
+          priceConfirm = { shop_product_id: id, name: nameOf(id), price_paise: intent.price_paise };
+          asks.push(t('voice.confirmRate', { name: nameOf(id), price: formatINR(intent.price_paise) }));
+          break;
+        }
+        const r = await applyPrice(deps, id, intent.price_paise, nameOf(id));
+        if ('error' in r) {
+          errors.push(r.error);
+          break;
+        }
+        catalogueChanged = true;
+        undo = r.undo;
+        if (r.warning) warnings.push(r.warning);
+        if (!resp || !echoFor(resp)) says.push(r.said);
+        break;
+      }
+      case 'add_product':
+        // Never written blindly: the confirm card (or "seri" / "haan") decides.
+        proposal = {
+          draft: draftFromIntent(step.intent),
+          alternatives: (step.intent.alternatives ?? []).map((a) => ({ id: a.shop_product_id, label: a.label })),
+          source: step.intent.source ?? 'voice',
+        };
+        break;
+      case 'navigate':
+        goTo = step.screen;
+        break;
+      case 'query_expiring': {
+        let list: Pick<ExpiringItem, 'shop_product_id' | 'name' | 'days_left'>[] | null = resp?.resolved?.expiring ? fromServerExpiring(resp.resolved.expiring) : null;
+        if (!list) {
+          try {
+            list = [...(await deps.getExpiring())];
+          } catch {
+            list = null;
+          }
+        }
+        if (list) says.push(expiringSpeech(list));
+        showExpiring = true;
+        goTo = 'stock';
+        break;
+      }
     }
   }
 
-  const base = { clarifications, stock, undo, goTo };
+  const base = {
+    clarifications,
+    stock,
+    undo,
+    goTo,
+    ...(proposal ? { proposal } : {}),
+    ...(priceConfirm ? { priceConfirm } : {}),
+    ...(fillPrice !== undefined ? { fillPrice } : {}),
+    ...(showExpiring ? { showExpiring } : {}),
+    ...(catalogueChanged ? { catalogueChanged } : {}),
+  };
+  const warn = warnings.join(' ');
+  const withWarn = (x: string) => [x, warn].filter(Boolean).join(' ');
   if (errors.length > 0) {
-    const text = errors.join(' ');
+    const text = withWarn(errors.join(' '));
     return { ...base, text, kind: 'error', speak: text, speakEnglish: true };
   }
   if (asks.length > 0) {
@@ -288,12 +448,48 @@ export async function runSteps(
     return { ...base, text, kind: 'ask', speak: text, speakEnglish: true };
   }
   if (closePrompt) return { ...base, text: closePrompt, kind: 'ok', speak: closePrompt, speakEnglish: true };
+  if (says.length > 0) {
+    const text = withWarn(says.join(' '));
+    return { ...base, text, kind: 'ok', speak: briefingPlay ? null : text, speakEnglish: true };
+  }
   const echo = resp ? echoFor(resp) : '';
   if (echo) {
-    return { ...base, text: echo, kind: clarifications.length > 0 ? 'ask' : 'ok', speak: briefingPlay ? null : echo, speakEnglish: false };
+    const kind = clarifications.length > 0 || proposal ? 'ask' : 'ok';
+    if (warn) {
+      // The echo is server-written in the reply language; the warning is client-built in the UI
+      // language, which is the same language whenever the request sent ui_language.
+      const text = withWarn(echo);
+      return { ...base, text, kind, speak: briefingPlay ? null : text, speakEnglish: true };
+    }
+    return { ...base, text: echo, kind, speak: briefingPlay ? null : echo, speakEnglish: false };
   }
-  const text = [...notes, ...stock.map((s) => s.text)].join('. ');
-  return { ...base, text, kind: 'ok', speak: briefingPlay || !text ? null : text, speakEnglish: true };
+  const text = withWarn([...notes, ...stock.map((s) => s.text)].join('. '));
+  return { ...base, text, kind: proposal ? 'ask' : 'ok', speak: briefingPlay || !text ? null : text, speakEnglish: true };
+}
+
+/** set_price with Undo (back to the old price) and the above-MRP warning (0018). */
+export async function applyPrice(
+  deps: Pick<OwnerVoiceDeps, 'setPrice'>,
+  id: Uuid,
+  pricePaise: number,
+  name: string,
+): Promise<{ said: string; undo: UndoAction; warning: string | null } | { error: string }> {
+  try {
+    const res = await deps.setPrice(id, pricePaise);
+    const old = res.old_price_paise;
+    return {
+      said: t('voice.rateSet', { name, price: formatINR(res.price_paise) }),
+      undo: {
+        label: t('voice.undoRate'),
+        run: async () => {
+          await deps.setPrice(id, old);
+        },
+      },
+      warning: res.above_mrp ? t('voice.aboveMrp', { name, mrp: formatINR(res.mrp_paise) }) : null,
+    };
+  } catch (e) {
+    return { error: `${name}: ${errText(e)}` };
+  }
 }
 
 /** One voice reply, start to finish. */
@@ -304,26 +500,33 @@ export function runIntents(
   return runSteps(splitIntents(resp.intents), deps, resp);
 }
 
-export type ChipResult = { steps: Step[] } | { needQty: Uuid };
+export type ChipResult = { steps: Step[] } | { needQty: Uuid } | { askAgain: true };
 
 /**
- * A choice-chip tap on a clarification. `then` decides what the chosen option does:
- * add to the bill, set a quantity, show its stock, or receive stock (never added to a bill).
+ * A choice-chip tap on a clarification. `then` decides what the chosen option does: add to the
+ * bill, set a quantity, show its stock, receive stock (with the heard expiry), or set its rate.
+ * An unknown `then` (a newer server) does nothing and asks again: it never falls through to
+ * add_items, which would put the item on a bill.
  */
 export function clarificationChoice(c: Clarification, choiceId: Uuid, deps: Pick<OwnerVoiceDeps, 'catalogue'>): ChipResult | null {
   const item = deps.catalogue.get(choiceId);
   if (!item) return null;
-  switch (c.then) {
+  const then: string = c.then;
+  switch (then) {
     case 'query_stock':
       return { steps: [{ kind: 'stock_query', ids: [choiceId] }] };
     case 'receive_stock':
-      return c.qty ? { steps: [{ kind: 'receive', items: [{ shop_product_id: choiceId, qty: c.qty }] }] } : { needQty: choiceId };
+      return c.qty
+        ? { steps: [{ kind: 'receive', items: [{ shop_product_id: choiceId, qty: c.qty, ...(c.expiry ? { expiry: c.expiry } : {}) }] }] }
+        : { needQty: choiceId };
     case 'set_qty':
       return {
         steps: [{ kind: 'bills', intents: [{ type: 'set_qty', ...(c.bill_no ? { bill_no: c.bill_no } : {}), shop_product_id: choiceId, qty: c.qty ?? 1 }] }],
       };
+    case 'set_price':
+      // The chip is the confirmation: no second "confirm?" for the price.
+      return c.price_paise ? { steps: [{ kind: 'set_price', intent: { type: 'set_price', shop_product_id: choiceId, price_paise: c.price_paise } }] } : { askAgain: true };
     case 'add_items':
-    default:
       return {
         steps: [
           {
@@ -338,7 +541,55 @@ export function clarificationChoice(c: Clarification, choiceId: Uuid, deps: Pick
           },
         ],
       };
+    default:
+      return { askAgain: true };
   }
+}
+
+/** The pending receipt expiry of a "how many came in?" prompt, from its clarification. */
+export type QtyPromptExpiry = string | null | undefined;
+
+/**
+ * What the previous command did, for context.last_action ("onnu 50 rs"). Last add / receive /
+ * add_product wins; null when the reply had none of them.
+ */
+export function lastActionOf(
+  intents: readonly Intent[],
+  catalogue: CatalogueIndex,
+): { type: 'add_items' | 'receive_stock' | 'add_product'; items: { shop_product_id?: Uuid; name: string }[] } | null {
+  for (let k = intents.length - 1; k >= 0; k--) {
+    const i = intents[k]!;
+    const label = (id: Uuid) => cleanName(catalogue.get(id)?.name ?? id);
+    if (i.type === 'add_items' && i.items.length > 0)
+      return { type: 'add_items', items: i.items.slice(0, 20).map((x) => ({ shop_product_id: x.shop_product_id, name: label(x.shop_product_id) })) };
+    if (i.type === 'receive_stock' && i.items.length > 0)
+      return { type: 'receive_stock', items: i.items.slice(0, 20).map((x) => ({ shop_product_id: x.shop_product_id, name: label(x.shop_product_id) })) };
+    if (i.type === 'add_product') return { type: 'add_product', items: [{ name: i.name }] };
+  }
+  return null;
+}
+
+/** "seri" / "haan" / "ok" -> yes, "venda" / "nahi" / "cancel" -> no; anything longer -> null. */
+const YES = new Set(['seri', 'sari', 'sariya', 'seriya', 'ok', 'okay', 'okey', 'haan', 'han', 'haa', 'ha', 'haanji', 'ji', 'yes', 'yeah', 'yep', 'confirm', 'aama', 'aamaa', 'aam', 'theek', 'thik', 'done', 'podu', 'சரி', 'ஆமா', 'ஆமாம்', 'ஓகே', 'हाँ', 'हां', 'हा', 'ठीक', 'ओके', 'जी']);
+const NO = new Set(['venda', 'vendaam', 'vendam', 'vendaa', 'nahi', 'nahin', 'nai', 'na', 'no', 'nope', 'cancel', 'illa', 'illai', 'வேண்டாம்', 'வேணாம்', 'இல்லை', 'नहीं', 'नही', 'ना', 'रद्द']);
+const FILLER = new Set(['hai', 'pannu', 'pannunga', 'karo', 'kar', 'do', 'it', 'please', 'sir', 'anna', 'bhai', 'है', 'करो', 'பண்ணு']);
+export function yesNo(text: string): 'yes' | 'no' | null {
+  const words = text
+    .toLowerCase()
+    .replace(/[.,!?।"“”']/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0 || words.length > 4) return null;
+  let yes = 0;
+  let no = 0;
+  for (const w of words) {
+    if (YES.has(w)) yes++;
+    else if (NO.has(w)) no++;
+    else if (!FILLER.has(w)) return null;
+  }
+  if (no > 0 && yes === 0) return 'no';
+  if (yes > 0 && no === 0) return 'yes';
+  return null;
 }
 
 /** Quantities offered when a stock receipt was heard without a number. */

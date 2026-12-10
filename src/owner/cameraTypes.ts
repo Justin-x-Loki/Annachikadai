@@ -25,6 +25,8 @@ export interface CameraSheetProps {
   children?: ReactNode;
   /** Replaces the default hint line. */
   hint?: string;
+  /** Talk control went down (default: silence the owner voice loop). */
+  onTalkStart?(): void;
   ref?: Ref<CameraSheetHandle>;
 }
 

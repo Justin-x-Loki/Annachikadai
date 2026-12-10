@@ -187,7 +187,7 @@ before anything is applied, and every write is an owner-checked RPC. The pipelin
 ## Tests
 
 ```bash
-npm test             # unit tests: 40 files, 673 tests (currently all passing)
+npm test             # unit tests: 41 files, 709 tests (currently all passing)
 npm run test:int     # integration tests against a hosted Supabase project (service-role key needed)
 ```
 

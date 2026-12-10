@@ -315,6 +315,8 @@ export async function runPipeline(args: {
 
   const language: Language =
     languageOf(stt?.value.language) ?? req.language_hint ?? mostCommon(built.chunkLanguages) ?? 'en';
+  // What the reply is written in: the owner's UI language when the client sent it.
+  const replyLanguage: Language = req.ui_language ?? language;
 
   // ---- LLM (skipped when there is nothing for it to decide)
   // A segment whose number cannot be a quantity ("4821") is never shown to the LLM: validate.ts asks about it.
@@ -350,7 +352,7 @@ export async function runPipeline(args: {
     calls: llm?.calls ?? fastCalls ?? [],
     segments: usable,
     context: req.context,
-    language,
+    language: replyLanguage,
     fallbackOptions: built.fallbackOptions,
     digest,
     brands: shop.brands,
@@ -375,7 +377,7 @@ export async function runPipeline(args: {
   let expiring: ExpiringItem[] | null | undefined;
   if (req.mode === 'owner' && intents.some((i) => i.type === 'query_expiring')) expiring = await loadExpiring(client);
 
-  const echo = buildEcho({ mode: req.mode, language, intents, byId: shop.byId, context: req.context, stockAnswers, stockCounts, expiring, today });
+  const echo = buildEcho({ mode: req.mode, language: replyLanguage, intents, byId: shop.byId, context: req.context, stockAnswers, stockCounts, expiring, today });
   timings.total_ms = ms(t0);
   const model = llm?.model ?? null;
   const response: VoiceResponse = {
@@ -384,6 +386,7 @@ export async function runPipeline(args: {
     language: stt?.value.language ?? null,
     intents,
     echo_text: echo,
+    reply_language: replyLanguage,
     ...(stockAnswers.length || stockCounts.length || expiring
       ? {
           resolved: {

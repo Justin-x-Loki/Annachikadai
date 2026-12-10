@@ -15,6 +15,9 @@ export interface OwnerCatalogueState {
   ready: Promise<CatalogueIndex>;
   error: string | null;
   load(shopId: Uuid | null): Promise<CatalogueIndex>;
+  /** Re-fetch the current shop's catalogue (after a price change or a new item). Keeps the old
+   *  rows on screen until the new ones arrive. */
+  reload(): Promise<CatalogueIndex>;
 }
 
 const empty: CatalogueIndex = new Map();
@@ -46,6 +49,22 @@ export const useOwnerCatalogue = create<OwnerCatalogueState>((set, get) => ({
       },
     );
     set({ shopId, ready, ...(shopId !== get().shopId ? { items: [], index: empty } : {}) });
+    return ready;
+  },
+
+  reload() {
+    const shopId = get().shopId;
+    if (!shopId) return get().ready;
+    const mine = ++seq;
+    const ready = getCatalogue(shopId).then(
+      (rows) => {
+        const index: CatalogueIndex = new Map(rows.map((c) => [c.shop_product_id, c]));
+        if (mine === seq) set({ items: rows, index, error: null });
+        return index;
+      },
+      () => get().index,
+    );
+    set({ ready });
     return ready;
   },
 }));

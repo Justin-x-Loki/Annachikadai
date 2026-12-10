@@ -21,8 +21,8 @@ import { BriefingCard } from '@/owner/BriefingCard';
 import { selectPlayedToday, useBriefingStore } from '@/owner/briefingStore';
 import { useOwnerCatalogue } from '@/owner/catalogueStore';
 import { useCloseFlow } from '@/owner/closeFlow';
-import { CameraSheet, type CameraSheetHandle } from '@/owner/CameraSheet';
 import { ItemSearch } from '@/owner/ItemSearch';
+import { useOwnerUi } from '@/owner/ownerUi';
 import { applyTapIntents, useOwnerVoice } from '@/owner/ownerVoice';
 import { stockTag } from '@/owner/stock';
 import { paymentLabel, useToday } from '@/owner/todayStore';
@@ -88,8 +88,6 @@ export default function Counter() {
   const [adding, setAdding] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [typed, setTyped] = useState('');
-  const [scanning, setScanning] = useState(false);
-  const camera = useRef<CameraSheetHandle>(null);
 
   // Briefing on the phone: a folded card (tap to read) until it has been played once today or a bill
   // is open, then one "Today's briefing ▶" row. On the desktop it is a card in the right column.
@@ -185,8 +183,11 @@ export default function Counter() {
     if (voiceUndo) void voice().runUndo();
     else store.getState().undo();
   };
+  const readingImage = useOwnerVoice((s) => s.readingImage);
   const feedbackText = busy
-    ? t('common.thinking')
+    ? readingImage
+      ? t('scan.reading')
+      : t('common.thinking')
     : (feedback?.text ?? (heard?.summary || t('counter.holdAndSpeak')));
 
   // ---------------------------------------------------------------------------------------------
@@ -483,7 +484,7 @@ export default function Counter() {
             icon="camera"
             variant="secondary"
             size="compact"
-            onPress={() => setScanning(true)}
+            onPress={() => useOwnerUi.getState().openScan()}
             testID="counter-scan-item"
           />
           {openNos.length > 0 ? (
@@ -501,7 +502,6 @@ export default function Counter() {
           ) : null}
         </View>
       ) : null}
-      <CameraSheet ref={camera} visible={scanning} onClose={() => setScanning(false)} />
     </>
   );
 

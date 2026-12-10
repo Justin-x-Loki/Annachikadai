@@ -17,7 +17,10 @@ import {
 } from '@/owner/OwnerDesktop';
 import { OwnerDock } from '@/owner/OwnerDock';
 import { OwnerOnboarding } from '@/owner/Onboarding';
-import { setOwnerNavigator, setOwnerStockLevels } from '@/owner/ownerVoice';
+import { OwnerScanSheet } from '@/owner/OwnerScanSheet';
+import { useOwnerUi } from '@/owner/ownerUi';
+import { VoiceConfirm } from '@/owner/VoiceConfirm';
+import { setOwnerNavigator, setOwnerStockLevels, useOwnerVoice } from '@/owner/ownerVoice';
 import { useToday } from '@/owner/todayStore';
 import { useSession } from '@/session';
 import {
@@ -67,6 +70,20 @@ function tabIcon(name: IconName) {
   );
 }
 
+/** A new item / rate waiting for the owner, floating just above the dock on every tab. */
+function VoiceConfirmHost() {
+  const scanOpen = useOwnerUi((s) => s.scanOpen);
+  const waiting = useOwnerVoice((s) => s.proposal !== null || s.priceConfirm !== null);
+  if (scanOpen || !waiting) return null;
+  return (
+    <View pointerEvents="box-none" style={styles.confirmHost}>
+      <View style={styles.confirmInner}>
+        <VoiceConfirm />
+      </View>
+    </View>
+  );
+}
+
 /** Desktop: the close sheet grows upward over the main column, above the voice dock. */
 function DesktopBottom() {
   const { height } = useWindowDimensions();
@@ -79,6 +96,7 @@ function DesktopBottom() {
       >
         <CloseBillSheet inline />
       </View>
+      <VoiceConfirmHost />
       <OwnerDesktopDock />
     </View>
   );
@@ -100,6 +118,7 @@ function OwnerBottom(props: BottomTabBarProps) {
       >
         <CloseBillSheet inline />
       </View>
+      <VoiceConfirmHost />
       <OwnerDock typed={false} />
       <BottomTabBar {...props} />
     </View>
@@ -164,85 +183,89 @@ export default function OwnerLayout() {
           </View>
           <DesktopBottom />
         </View>
+        <OwnerScanSheet />
       </View>
     );
   }
 
   return (
-    <Tabs
-      tabBar={(props) => <OwnerBottom {...props} />}
-      screenOptions={{
-        title: shopName,
-        // Leave room for the settings button; a long shop name wraps to two smaller lines.
-        headerTitle: () => (
-          <View style={{ maxWidth: Math.max(160, width - 100) }}>
-            <HeaderTitle
-              title={shopName}
-              caption={area ? t('common.ownerArea', { area }) : t('common.owner')}
-              captionLarge
-              titleLines={2}
-            />
-          </View>
-        ),
-        headerBackground: HeaderBackground,
-        headerTintColor: '#FFFFFF',
-        headerStyle: styles.header,
-        headerRight: () => (
-          <View style={styles.right}>
-            <IconButton
-              icon="settings"
-              label={t('common.settings')}
-              large
-              onPress={() => router.navigate('/owner/settings')}
-              testID="header-settings"
-            />
-          </View>
-        ),
-        sceneStyle: { backgroundColor: colors.bg },
-        tabBarActiveTintColor: colors.primaryDark,
-        tabBarInactiveTintColor: colors.textMuted,
-        tabBarLabelPosition: 'below-icon',
-        tabBarStyle: [styles.tabBar, lang !== 'en' && styles.tabBarTall],
-        tabBarIconStyle: styles.tabIconSlot,
-      }}
-    >
-      {/* `/owner` (where the role guard lands) redirects to the Counter; hidden from the tab bar. */}
-      <Tabs.Screen name="index" options={{ href: null }} />
-      <Tabs.Screen
-        name="counter"
-        options={{
-          tabBarLabel: tabLabel('counter'),
-          tabBarAccessibilityLabel: t('nav.counter'),
-          tabBarIcon: tabIcon('receipt'),
+    <>
+      <Tabs
+        tabBar={(props) => <OwnerBottom {...props} />}
+        screenOptions={{
+          title: shopName,
+          // Leave room for the settings button; a long shop name wraps to two smaller lines.
+          headerTitle: () => (
+            <View style={{ maxWidth: Math.max(160, width - 100) }}>
+              <HeaderTitle
+                title={shopName}
+                caption={area ? t('common.ownerArea', { area }) : t('common.owner')}
+                captionLarge
+                titleLines={2}
+              />
+            </View>
+          ),
+          headerBackground: HeaderBackground,
+          headerTintColor: '#FFFFFF',
+          headerStyle: styles.header,
+          headerRight: () => (
+            <View style={styles.right}>
+              <IconButton
+                icon="settings"
+                label={t('common.settings')}
+                large
+                onPress={() => router.navigate('/owner/settings')}
+                testID="header-settings"
+              />
+            </View>
+          ),
+          sceneStyle: { backgroundColor: colors.bg },
+          tabBarActiveTintColor: colors.primaryDark,
+          tabBarInactiveTintColor: colors.textMuted,
+          tabBarLabelPosition: 'below-icon',
+          tabBarStyle: [styles.tabBar, lang !== 'en' && styles.tabBarTall],
+          tabBarIconStyle: styles.tabIconSlot,
         }}
-      />
-      <Tabs.Screen
-        name="orders"
-        options={{
-          tabBarLabel: tabLabel('orders'),
-          tabBarAccessibilityLabel: t('nav.orders'),
-          tabBarIcon: tabIcon('bag'),
-        }}
-      />
-      <Tabs.Screen
-        name="stock"
-        options={{
-          tabBarLabel: tabLabel('stock'),
-          tabBarAccessibilityLabel: t('nav.stock'),
-          tabBarIcon: tabIcon('box'),
-        }}
-      />
-      {/* Settings: reached from the header gear, not a tab. Not `href: null`: expo-router sends a
+      >
+        {/* `/owner` (where the role guard lands) redirects to the Counter; hidden from the tab bar. */}
+        <Tabs.Screen name="index" options={{ href: null }} />
+        <Tabs.Screen
+          name="counter"
+          options={{
+            tabBarLabel: tabLabel('counter'),
+            tabBarAccessibilityLabel: t('nav.counter'),
+            tabBarIcon: tabIcon('receipt'),
+          }}
+        />
+        <Tabs.Screen
+          name="orders"
+          options={{
+            tabBarLabel: tabLabel('orders'),
+            tabBarAccessibilityLabel: t('nav.orders'),
+            tabBarIcon: tabIcon('bag'),
+          }}
+        />
+        <Tabs.Screen
+          name="stock"
+          options={{
+            tabBarLabel: tabLabel('stock'),
+            tabBarAccessibilityLabel: t('nav.stock'),
+            tabBarIcon: tabIcon('box'),
+          }}
+        />
+        {/* Settings: reached from the header gear, not a tab. Not `href: null`: expo-router sends a
           navigation to such a screen back to the first tab on phones. */}
-      <Tabs.Screen
-        name="settings"
-        options={{
-          title: t('title.settings'),
-          tabBarButton: () => null,
-          tabBarItemStyle: styles.hiddenTab,
-        }}
-      />
-    </Tabs>
+        <Tabs.Screen
+          name="settings"
+          options={{
+            title: t('title.settings'),
+            tabBarButton: () => null,
+            tabBarItemStyle: styles.hiddenTab,
+          }}
+        />
+      </Tabs>
+      <OwnerScanSheet />
+    </>
   );
 }
 
@@ -255,6 +278,15 @@ const styles = StyleSheet.create({
   right: { paddingRight: space.md },
   bottom: { zIndex: 10, backgroundColor: colors.surface, ...shadow.lg },
   sheetHost: { position: 'absolute', left: 0, right: 0, bottom: '100%' },
+  confirmHost: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: '100%',
+    alignItems: 'center',
+    zIndex: 5,
+  },
+  confirmInner: { width: '100%', maxWidth: 560, padding: space.sm },
   tabBar: {
     height: 80,
     paddingTop: 6,
@@ -267,7 +299,12 @@ const styles = StyleSheet.create({
   tabIconSlot: { minHeight: 32 },
   hiddenTab: { display: 'none' },
   label: { alignItems: 'center' },
-  labelText: { fontFamily: fonts.body, fontSize: fontSize.small, lineHeight: 26, fontWeight: '800' },
+  labelText: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    lineHeight: 26,
+    fontWeight: '800',
+  },
   tabIcon: {
     width: 56,
     height: 32,

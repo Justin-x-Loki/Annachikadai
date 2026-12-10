@@ -3,17 +3,20 @@ import type { BillNo, CatalogueItem } from '@shared/contracts/types.ts';
 import type { StockCount, VoiceResponse } from '@shared/contracts/voice.ts';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { StockAdjustment } from '@/lib/rpcTypes.ts';
+import type { PriceChange, StockAdjustment } from '@/lib/rpcTypes.ts';
 
 import { applyIntents, EMPTY_BILLS, type BillsState, type CatalogueIndex } from '../applyIntents.ts';
 import {
   clarificationChoice,
   closePromptText,
+  draftFromIntent,
+  lastActionOf,
   runIntents,
   runSteps,
   splitIntents,
   type Clarification,
   type OwnerVoiceDeps,
+  yesNo,
 } from '../voiceActions.ts';
 
 function item(id: string, name: string, price: number, unit: CatalogueItem['unit'] = 'pcs', stock = 10): CatalogueItem {
@@ -49,6 +52,10 @@ function harness(initial: BillsState = EMPTY_BILLS) {
   /** True once the countdown has run out (the close is written; Undo is too late). */
   let closedNow = false;
   const stock = new Map<string, number>([...cat.values()].map((c) => [c.shop_product_id, c.stock]));
+  const prices = new Map<string, number>([...cat.values()].map((c) => [c.shop_product_id, c.price_paise]));
+  let last: { shop_product_id?: string; name: string } | null = null;
+  let pending: string | null = null;
+  let expiring: { shop_product_id: string; name: string; days_left: number }[] = [];
   const adj = (id: string, delta: number): StockAdjustment => {
     const next = (stock.get(id) ?? 0) + delta;
     stock.set(id, next);
@@ -97,12 +104,31 @@ function harness(initial: BillsState = EMPTY_BILLS) {
     unreceive: vi.fn(async (id: string, qty: number) => adj(id, -qty)),
     briefing: vi.fn(),
     stockOf: vi.fn((id: string) => stock.get(id) ?? null),
+    setPrice: vi.fn(async (id: string, price: number): Promise<PriceChange> => {
+      const old = prices.get(id) ?? 0;
+      prices.set(id, price);
+      const mrp = cat.get(id)?.mrp_paise ?? price;
+      return { shop_product_id: id, name: cat.get(id)?.name ?? id, price_paise: price, old_price_paise: old, mrp_paise: mrp, above_mrp: !cat.get(id)?.is_loose && price > mrp };
+    }),
+    lastItem: vi.fn((): { shop_product_id?: string; name: string } | null => last),
+    pendingProduct: vi.fn((): string | null => pending),
+    getExpiring: vi.fn(async () => expiring),
   } satisfies OwnerVoiceDeps;
   return {
     deps,
     get state() { return state; },
     get sheet() { return sheet; },
     stock,
+    prices,
+    setLast: (x: typeof last) => {
+      last = x;
+    },
+    setPending: (x: string | null) => {
+      pending = x;
+    },
+    setExpiring: (x: typeof expiring) => {
+      expiring = x;
+    },
     countdownEnds: () => {
       closedNow = true;
     },
@@ -391,5 +417,227 @@ describe('applyIntents (reducer) leaves the new intents to the step runner', () 
     expect(r.state).toEqual(EMPTY_BILLS);
     expect(r.closeRequested).toBeNull();
     expect(r.ordersReady).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Round 4 integration: set_price, add_product, expiry receipts, navigate, query_expiring, chips
+// ---------------------------------------------------------------------------------------------
+
+describe('round 4 intents: splitIntents', () => {
+  it('turns every new intent into its own step, in spoken order', () => {
+    const steps = splitIntents([
+      { type: 'set_price', shop_product_id: 'sugar', price_paise: 4600 },
+      { type: 'add_product', name: 'Tiger biscuit', price_paise: 500, qty: 20, needs_confirm: true },
+      { type: 'navigate', screen: 'stock' },
+      { type: 'query_expiring' },
+    ]);
+    expect(steps.map((s) => s.kind)).toEqual(['set_price', 'add_product', 'navigate', 'query_expiring']);
+  });
+});
+
+describe('set_price', () => {
+  it('"sugar ka rate 46 karo": writes, speaks the echo, Undo restores the old price', async () => {
+    const h = harness();
+    const out = await runIntents(reply([{ type: 'set_price', shop_product_id: 'sugar', price_paise: 4600 }], 'Sugar: rate ₹46'), h.deps);
+    expect(h.deps.setPrice).toHaveBeenCalledWith('sugar', 4600);
+    expect(out).toMatchObject({ kind: 'ok', text: 'Sugar: rate ₹46', speak: 'Sugar: rate ₹46', catalogueChanged: true });
+    expect(out.undo?.label).toBe('Undo rate');
+    await out.undo!.run();
+    expect(h.deps.setPrice).toHaveBeenLastCalledWith('sugar', 4400);
+    expect(h.prices.get('sugar')).toBe(4400);
+  });
+
+  it('above the MRP: the warning line is shown and spoken after the echo', async () => {
+    const h = harness();
+    const out = await runIntents(reply([{ type: 'set_price', shop_product_id: 'surf-s', price_paise: 6500 }], 'Surf Excel 500 g: rate ₹65'), h.deps);
+    expect(out.text).toBe('Surf Excel 500 g: rate ₹65 Careful: above the MRP of ₹60.');
+    expect(out.speak).toBe(out.text);
+  });
+
+  it('needs_confirm ("Surf rate 62" picked by price): nothing is written, one tap / "seri" decides', async () => {
+    const h = harness();
+    const out = await runIntents(reply([{ type: 'set_price', shop_product_id: 'surf-s', price_paise: 6200, needs_confirm: true }], 'Surf 500 g: ₹62? Please confirm'), h.deps);
+    expect(h.deps.setPrice).not.toHaveBeenCalled();
+    expect(out.kind).toBe('ask');
+    expect(out.priceConfirm).toEqual({ shop_product_id: 'surf-s', name: 'Surf Excel Easy Wash 500 g', price_paise: 6200 });
+    expect(out.text).toContain('₹62');
+  });
+
+  it("applies_to 'last_item' with the id from last_action writes that item", async () => {
+    const h = harness();
+    const out = await runIntents(reply([{ type: 'set_price', shop_product_id: 'surf-s', price_paise: 5000, applies_to: 'last_item' }], 'Surf: rate ₹50'), h.deps);
+    expect(h.deps.setPrice).toHaveBeenCalledWith('surf-s', 5000);
+    expect(out.kind).toBe('ok');
+  });
+
+  it("applies_to 'last_item' without an id uses the client's own last single item", async () => {
+    const h = harness();
+    h.setLast({ shop_product_id: 'maggi', name: 'Maggi' });
+    await runIntents(reply([{ type: 'set_price', price_paise: 1500, applies_to: 'last_item' }], ''), h.deps);
+    expect(h.deps.setPrice).toHaveBeenCalledWith('maggi', 1500);
+  });
+
+  it("applies_to 'last_item' with a new item on the confirm card fills in its rate instead", async () => {
+    const h = harness();
+    h.setPending('Tiger biscuit');
+    const out = await runIntents(reply([{ type: 'set_price', price_paise: 5000, applies_to: 'last_item' }], 'Rate ₹50'), h.deps);
+    expect(h.deps.setPrice).not.toHaveBeenCalled();
+    expect(out.fillPrice).toBe(5000);
+    expect(out.text).toContain('Tiger biscuit');
+  });
+
+  it("applies_to 'last_item' with nothing to apply it to asks which item", async () => {
+    const h = harness();
+    const out = await runIntents(reply([{ type: 'set_price', price_paise: 5000, applies_to: 'last_item' }], 'x'), h.deps);
+    expect(out.kind).toBe('ask');
+    expect(h.deps.setPrice).not.toHaveBeenCalled();
+  });
+
+  it('a refused price is an error (no Undo)', async () => {
+    const h = harness();
+    h.deps.setPrice.mockRejectedValueOnce(new Error('price must be between ₹1 and ₹1,00,000'));
+    const out = await runIntents(reply([{ type: 'set_price', shop_product_id: 'sugar', price_paise: 4600 }], 'Sugar: rate ₹46'), h.deps);
+    expect(out.kind).toBe('error');
+    expect(out.undo).toBeNull();
+  });
+});
+
+describe('receive_stock with expiry', () => {
+  it('passes the expiry to the stock write; without one the 3-argument path is kept', async () => {
+    const h = harness();
+    await runIntents(reply([{ type: 'receive_stock', items: [{ shop_product_id: 'surf-s', qty: 10, expiry: '2026-12-11' }, { shop_product_id: 'sugar', qty: 5 }] }]), h.deps);
+    expect(h.deps.receive.mock.calls).toEqual([
+      ['surf-s', 10, '2026-12-11'],
+      ['sugar', 5],
+    ]);
+  });
+});
+
+describe('add_product', () => {
+  it('opens the confirm card prefilled; nothing is written', async () => {
+    const h = harness();
+    const out = await runIntents(
+      reply([{ type: 'add_product', name: 'Tiger biscuit', brand: 'Britannia', pack_size: 100, unit: 'g', price_paise: 500, mrp_paise: 600, qty: 20, expiry: '2027-03-01', needs_confirm: true, alternatives: [{ shop_product_id: 'maggi', label: 'Maggi 70 g' }] }], 'New item: Tiger biscuit ₹5 × 20. Confirm?'),
+      h.deps,
+    );
+    expect(out.kind).toBe('ask');
+    expect(out.proposal).toEqual({
+      draft: { name: 'Tiger biscuit', brand: 'Britannia', pack: '100 g', is_loose: false, unit: 'g', rate: '5', mrp: '6', qty: '20', expiry: '2027-03-01' },
+      alternatives: [{ id: 'maggi', label: 'Maggi 70 g' }],
+      source: 'voice',
+    });
+    expect(h.deps.receive).not.toHaveBeenCalled();
+    expect(h.deps.setPrice).not.toHaveBeenCalled();
+  });
+
+  it('draftFromIntent: loose goods get kg / l, missing fields stay empty', () => {
+    expect(draftFromIntent({ type: 'add_product', name: 'Kadalai', is_loose: true, unit: 'g', needs_confirm: true })).toMatchObject({ is_loose: true, unit: 'kg', pack: '', rate: '', qty: '' });
+    expect(draftFromIntent({ type: 'add_product', name: 'Oil', is_loose: true, unit: 'ml', needs_confirm: true }).unit).toBe('l');
+  });
+});
+
+describe('navigate and query_expiring', () => {
+  it('navigate goes to the screen and speaks the echo', async () => {
+    const out = await runIntents(reply([{ type: 'navigate', screen: 'stock' }], 'Stock'), harness().deps);
+    expect(out).toMatchObject({ goTo: 'stock', text: 'Stock', kind: 'ok' });
+  });
+
+  it('query_expiring with the server list: at most 3 names spoken, Expiring filter opened', async () => {
+    const h = harness();
+    const expiring = ['Paneer', 'Aavin Milk 500 ml', 'Curd', 'Butter'].map((name, k) => ({ shop_product_id: `x${k}`, name, qty: 2, expiry: '2026-12-1' + k, days_left: k }));
+    const out = await runIntents(reply([{ type: 'query_expiring' }], 'Expiring soon: …', { resolved: { stock_answers: [], expiring } }), h.deps);
+    expect(out.showExpiring).toBe(true);
+    expect(out.goTo).toBe('stock');
+    expect(out.text).toContain('Paneer');
+    expect(out.text).toContain('Curd');
+    expect(out.text).not.toContain('Butter');
+    expect(h.deps.getExpiring).not.toHaveBeenCalled();
+  });
+
+  it('query_expiring without a server list reads get_expiring on the client', async () => {
+    const h = harness();
+    h.setExpiring([{ shop_product_id: 'a', name: 'Amul Paneer 200 g', days_left: 0 }]);
+    const out = await runIntents(reply([{ type: 'query_expiring' }], 'Here is what is expiring soon'), h.deps);
+    expect(h.deps.getExpiring).toHaveBeenCalled();
+    expect(out.text).toContain('Amul Paneer');
+  });
+
+  it('query_expiring with nothing expiring says so', async () => {
+    const out = await runIntents(reply([{ type: 'query_expiring' }], 'x', { resolved: { stock_answers: [], expiring: [] } }), harness().deps);
+    expect(out.text).toBe('Nothing expires in the next 7 days.');
+  });
+});
+
+describe('clarification chips: every `then` value', () => {
+  const c = (then: string, extra: Partial<Clarification> = {}): Clarification =>
+    ({ type: 'ask_clarification', question: 'Which one?', options: [{ shop_product_id: 'surf-s', label: 'S' }, { shop_product_id: 'surf-l', label: 'L' }], spoken_phrase: 'surf', then, ...extra }) as Clarification;
+
+  it("then: 'set_price' sets the rate of the chosen pack and NEVER adds it to a bill", async () => {
+    const h = harness();
+    const choice = clarificationChoice(c('set_price', { price_paise: 5800 }), 'surf-s', h.deps);
+    expect(choice).toEqual({ steps: [{ kind: 'set_price', intent: { type: 'set_price', shop_product_id: 'surf-s', price_paise: 5800 } }] });
+    const out = await runSteps((choice as { steps: never }).steps, h.deps, null);
+    expect(h.deps.setPrice).toHaveBeenCalledWith('surf-s', 5800);
+    expect(h.deps.applyBills).not.toHaveBeenCalled();
+    expect(h.state.bills[1]).toBeUndefined();
+    expect(out.text).toBe('Surf Excel Easy Wash 500 g: rate ₹58');
+    expect(out.undo?.label).toBe('Undo rate');
+  });
+
+  it("then: 'set_price' without a rate asks again", () => {
+    expect(clarificationChoice(c('set_price'), 'surf-s', harness().deps)).toEqual({ askAgain: true });
+  });
+
+  it("then: 'receive_stock' carries the heard expiry", async () => {
+    const h = harness();
+    const choice = clarificationChoice(c('receive_stock', { qty: 10, expiry: '2026-12-11' }), 'surf-s', h.deps) as { steps: never };
+    await runSteps(choice.steps, h.deps, null);
+    expect(h.deps.receive).toHaveBeenCalledWith('surf-s', 10, '2026-12-11');
+  });
+
+  it("then: 'set_qty' sets the quantity on the bill", () => {
+    expect(clarificationChoice(c('set_qty', { qty: 3, bill_no: 2 }), 'surf-l', harness().deps)).toEqual({
+      steps: [{ kind: 'bills', intents: [{ type: 'set_qty', bill_no: 2, shop_product_id: 'surf-l', qty: 3 }] }],
+    });
+  });
+
+  it("then: 'add_items' / 'query_stock' / 'receive_stock' (no qty) keep their behaviour", () => {
+    const d = harness().deps;
+    expect(clarificationChoice(c('add_items'), 'surf-s', d)).toMatchObject({ steps: [{ kind: 'bills' }] });
+    expect(clarificationChoice(c('query_stock'), 'surf-s', d)).toEqual({ steps: [{ kind: 'stock_query', ids: ['surf-s'] }] });
+    expect(clarificationChoice(c('receive_stock'), 'surf-s', d)).toEqual({ needQty: 'surf-s' });
+  });
+
+  it('an unknown `then` does nothing and asks again (never falls through to add_items)', async () => {
+    const h = harness();
+    for (const then of ['add_product', 'navigate', 'something_new']) {
+      expect(clarificationChoice(c(then), 'surf-s', h.deps), then).toEqual({ askAgain: true });
+    }
+    expect(h.deps.applyBills).not.toHaveBeenCalled();
+  });
+
+  it('an option that is not in the catalogue is ignored', () => {
+    expect(clarificationChoice(c('set_price', { price_paise: 100 }), 'nope', harness().deps)).toBeNull();
+  });
+});
+
+describe('yesNo and lastActionOf', () => {
+  it('reads short yes / no answers in ta / hi / en, nothing else', () => {
+    for (const y of ['seri', 'Sari.', 'ok', 'OK pannu', 'haan', 'haan ji', 'yes', 'சரி', 'हाँ', 'theek hai']) expect(yesNo(y), y).toBe('yes');
+    for (const n of ['venda', 'vendaam', 'nahi', 'cancel', 'no', 'வேண்டாம்', 'नहीं']) expect(yesNo(n), n).toBe('no');
+    for (const x of ['', 'onnu 50 rs', 'seri venda', 'Surf rate 62', 'ok ok ok ok ok', '2 maggi']) expect(yesNo(x), x).toBeNull();
+  });
+
+  it('last add / receive / add_product wins, with names', () => {
+    expect(lastActionOf([{ type: 'receive_stock', items: [{ shop_product_id: 'surf-s', qty: 10 }] }], cat)).toEqual({
+      type: 'receive_stock',
+      items: [{ shop_product_id: 'surf-s', name: 'Surf Excel Easy Wash 500 g' }],
+    });
+    expect(lastActionOf([{ type: 'add_items', items: [{ shop_product_id: 'maggi', qty: 1, unit: 'pcs', spoken: 'm', confidence: 1 }] }, { type: 'add_product', name: 'Tiger', needs_confirm: true }], cat)).toEqual({
+      type: 'add_product',
+      items: [{ name: 'Tiger' }],
+    });
+    expect(lastActionOf([{ type: 'navigate', screen: 'stock' }], cat)).toBeNull();
   });
 });

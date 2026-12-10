@@ -44,7 +44,7 @@ function initialProblem(): CameraProblem | null {
   });
 }
 
-function Live({ onClose, onAudio, busy, children, hint, ref }: CameraSheetProps) {
+function Live({ onClose, onAudio, busy, children, hint, onTalkStart, ref }: CameraSheetProps) {
   const t = useT();
   const talkTexts = useTalkTexts();
   const voiceBusy = useOwnerVoice((s) => s.busy);
@@ -159,7 +159,7 @@ function Live({ onClose, onAudio, busy, children, hint, ref }: CameraSheetProps)
         <View style={styles.talk}>
           <TalkButton
             onAudio={onAudio ?? ((wav) => useOwnerVoice.getState().sendAudio(wav))}
-            onPressStart={() => useOwnerVoice.getState().silence()}
+            onPressStart={onTalkStart ?? (() => useOwnerVoice.getState().silence())}
             busy={busy ?? voiceBusy}
             texts={talkTexts}
             label={t('common.holdToTalk')}
