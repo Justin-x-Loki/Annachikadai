@@ -27,11 +27,13 @@ import {
   dropHandsFreeUtterance,
   handsFreeStatus,
   isHandsFreeOn,
+  scanPausePlan,
   stopHandsFree,
   toggleHandsFree,
   useHandsFree,
 } from './handsFree';
 import { sendOwnerAudio } from './ownerAudio';
+import { useOwnerUi } from './ownerUi';
 import { sayInUiLanguage, useOwnerVoice } from './ownerVoice';
 
 function micErrorText(code: RecorderError | 'failed'): string {
@@ -60,7 +62,8 @@ export function HandsFreeHost() {
   const hf = useListeningSession({
     async onUtterance(wav) {
       // A close is counting down (or being written): this speech could land on that bill.
-      if (dropHandsFreeUtterance(useCloseFlow.getState().phase)) return;
+      // Scan-fix: the camera sheet is open; only its own talk control sends audio.
+      if (dropHandsFreeUtterance(useCloseFlow.getState().phase, useOwnerUi.getState().scanOpen)) return;
       if (useOwnerVoice.getState().busy) return;
       const before = useOwnerVoice.getState().lastRun?.n;
       await sendOwnerAudio(wav);
@@ -86,6 +89,24 @@ export function HandsFreeHost() {
     useHandsFree.setState({ controls: { start, stop, toggle } });
     return () => useHandsFree.setState({ controls: null, state: 'off', level: 0 });
   }, [start, stop, toggle]);
+
+  // Scan-fix: suspended while the camera sheet is open, back on when it closes.
+  const scanOpen = useOwnerUi((s) => s.scanOpen);
+  const pausedByScan = useRef(false);
+  useEffect(() => {
+    const hfState = useHandsFree.getState();
+    const plan = scanPausePlan({ scanOpen, on: isHandsFreeOn(hfState.state), pausedByScan: pausedByScan.current, userStopped: hfState.userStopped });
+    if (plan === 'pause') {
+      pausedByScan.current = true;
+      hfState.controls?.stop();
+      showToast(tr('hf.scanPaused'), 'info');
+    } else if (plan === 'resume') {
+      pausedByScan.current = false;
+      void hfState.controls?.start();
+    } else if (!scanOpen) {
+      pausedByScan.current = false;
+    }
+  }, [scanOpen]);
 
   // Off when the tab is hidden (phone locked, another app, another tab).
   useEffect(() => {

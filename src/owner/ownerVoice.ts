@@ -34,6 +34,8 @@ import {
   lastActionOf,
   runIntents,
   runSteps,
+  scanQtyQuestion,
+  scanSafeIntents,
   yesNo,
   type Clarification,
   type OwnerVoiceDeps,
@@ -239,6 +241,8 @@ export function ownerVoiceRequest(): Omit<VoiceRequest, 'audio_base64' | 'audio_
   const open = openBillNos(s);
   const last = useOwnerVoice.getState().lastAction;
   const barcode = barcodeSource?.() ?? null;
+  // Scan-fix: the open "Scan item" sheet makes every request stock intake only (server scan mode).
+  const scan = useOwnerUi.getState().scanOpen;
   return {
     ...(barcode ? { barcode } : {}),
     mode: 'owner',
@@ -247,6 +251,7 @@ export function ownerVoiceRequest(): Omit<VoiceRequest, 'audio_base64' | 'audio_
     ui_language: getUiLanguage(),
     today: istToday(),
     context: {
+      ...(scan ? { mode: 'scan' as const } : {}),
       active_bill: s.active,
       open_bills: open,
       bill_lines: open.map((n) => ({
@@ -335,8 +340,13 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
     return true;
   };
 
-  const handle = async (resp: VoiceResponse, index: CatalogueIndex) => {
-    replyLang = resp.reply_language ?? ttsLanguage(resp.language);
+  const handle = async (raw: VoiceResponse, index: CatalogueIndex, scan: boolean) => {
+    replyLang = raw.reply_language ?? ttsLanguage(raw.language);
+    // Scan-fix, defence in depth: while the camera sheet is open nothing may touch a bill, whatever
+    // the server sent (an older deployed function has no scan mode).
+    const guard = scan ? scanSafeIntents(raw.intents) : null;
+    const blocked = guard !== null && guard.blocked.length > 0;
+    const resp: VoiceResponse = guard ? { ...raw, intents: guard.intents, ...(blocked ? { echo_text: '' } : {}) } : raw;
     if (await answerPending(resp.transcript)) {
       set({ heard: { summary: null, raw: resp.transcript } });
       return true;
@@ -347,8 +357,15 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
       set({ heard: { summary: null, raw: resp.transcript } });
       return true;
     }
+    if (blocked && resp.intents.length === 0) {
+      const text = t('scan.billBlocked');
+      set({ heard: { summary: null, raw: resp.transcript }, feedback: { text, kind: 'ask', key: ++seq } });
+      say(text, true);
+      return true;
+    }
     const before = snap();
-    const outcome = await runIntents(resp, liveDeps(index));
+    const ran = await runIntents(resp, liveDeps(index));
+    const outcome = blocked ? { ...ran, text: [ran.text, t('scan.billBlocked')].filter(Boolean).join(' '), speak: [ran.speak, t('scan.billBlocked')].filter(Boolean).join(' '), speakEnglish: true } : ran;
     const last = lastActionOf(resp.intents, index);
     // A photo-matched receipt of an item without a barcode, while the camera saw one: offer to save it.
     const offers = resp.intents.flatMap((i) => (i.type === 'receive_stock' ? i.items.filter((x) => x.gtin) : []));
@@ -363,16 +380,25 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
       ...(outcome.priceConfirm ? {} : { priceConfirm: null }),
     });
     show(outcome);
+    // "How many came in?" about one item in the scan sheet: its +1 / +5 / … chips right away.
+    const q = scan ? scanQtyQuestion(resp.intents) : null;
+    const qItem = q ? index.get(q.shop_product_id) : undefined;
+    if (q && qItem) {
+      set({
+        qtyPrompt: { shop_product_id: q.shop_product_id, label: cleanName(qItem.name), ...(q.expiry ? { expiry: q.expiry } : {}), ...(q.gtin ? { gtin: q.gtin } : {}) },
+        clarifications: get().clarifications.filter((c) => !(c.then === 'receive_stock' && c.options.length === 1 && c.options[0]?.shop_product_id === q.shop_product_id)),
+      });
+    }
     return outcome.kind !== 'error';
   };
 
-  const run = async (call: () => Promise<VoiceResponse>, opts: { image?: boolean } = {}) => {
+  const run = async (call: () => Promise<VoiceResponse>, opts: { image?: boolean; scan?: boolean } = {}) => {
     const shopId = useSession.getState().shop?.id;
     if (!shopId || get().busy) return;
     set({ busy: true, readingImage: opts.image === true });
     try {
       const [resp, index] = await Promise.all([call(), withTimeout(useOwnerCatalogue.getState().ready)]);
-      const ok = await handle(resp, index);
+      const ok = await handle(resp, index, opts.scan === true || useOwnerUi.getState().scanOpen);
       finished(ok, get().feedback?.text ?? '');
     } catch (e) {
       const text = voiceErrorText(e);
@@ -404,12 +430,14 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
       if (!get().busy && (await answerPending(text))) return;
       const body = withAttachedImage({ ...ownerVoiceRequest(), text });
       const image = 'image_base64' in body && !!body.image_base64;
-      return run(() => invokeVoice(body, image ? VOICE_IMAGE_TIMEOUT_MS : VOICE_PLAIN_TIMEOUT_MS), { image });
+      const scan = body.context?.mode === 'scan';
+      return run(() => invokeVoice(body, image ? VOICE_IMAGE_TIMEOUT_MS : VOICE_PLAIN_TIMEOUT_MS), { image, scan });
     },
     sendAudio(wav) {
       const rest = withAttachedImage(ownerVoiceRequest());
       const image = 'image_base64' in rest && !!rest.image_base64;
-      return run(() => (image ? invokeVoiceAudio(wav, rest, VOICE_IMAGE_TIMEOUT_MS) : invokeVoiceAudio(wav, rest)), { image });
+      const scan = rest.context?.mode === 'scan';
+      return run(() => (image ? invokeVoiceAudio(wav, rest, VOICE_IMAGE_TIMEOUT_MS) : invokeVoiceAudio(wav, rest)), { image, scan });
     },
 
     async pickChip(i, choiceId) {

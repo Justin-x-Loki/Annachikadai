@@ -9,6 +9,8 @@
 //     the bill being closed is still the active bill, so "2 Parle-G" would land on it. Listening
 //     goes on, so "UPI vandhachu" / "cash" after the countdown still works hands-free. Hold-to-talk
 //     is a deliberate act and is never dropped.
+//   - scan-fix: suspended while the "Scan item" camera sheet is open (scanPausePlan), and resumed
+//     when it closes; an utterance that still arrives then is dropped.
 import { create } from 'zustand';
 
 import type { MsgKey } from '@/lib/i18n.ts';
@@ -70,9 +72,19 @@ export function stopHandsFree(): void {
   useHandsFree.setState({ errorStreak: 0 });
 }
 
-/** While a close counts down or is being written, a hands-free utterance is not sent. */
-export function dropHandsFreeUtterance(phase: ClosePhase | null): boolean {
-  return phase === 'countdown' || phase === 'closing';
+/** While a close counts down or is being written, a hands-free utterance is not sent. Scan-fix:
+ *  nor while the "Scan item" camera sheet is open (only the sheet's own talk control sends audio). */
+export function dropHandsFreeUtterance(phase: ClosePhase | null, scanOpen = false): boolean {
+  return scanOpen || phase === 'countdown' || phase === 'closing';
+}
+
+/**
+ * Scan-fix: hands-free is suspended while the camera sheet is open and comes back when it closes,
+ * unless the owner switched it off meanwhile. `pausedByScan`: it was on when the sheet opened.
+ */
+export function scanPausePlan(a: { scanOpen: boolean; on: boolean; pausedByScan: boolean; userStopped: boolean }): 'pause' | 'resume' | null {
+  if (a.scanOpen) return a.on ? 'pause' : null;
+  return a.pausedByScan && !a.on && !a.userStopped ? 'resume' : null;
 }
 
 /** Counts one finished hands-free utterance. True when hands-free must now switch off. */

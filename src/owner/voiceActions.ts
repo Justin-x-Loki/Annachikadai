@@ -624,3 +624,38 @@ export function yesNo(text: string): 'yes' | 'no' | null {
 
 /** Quantities offered when a stock receipt was heard without a number. */
 export const RECEIVE_QTY_CHOICES = [1, 5, 10, 25, 50] as const;
+
+/**
+ * Scan-fix: intents the app applies while the "Scan item" camera sheet is open. The server's scan
+ * mode never sends a bill intent, but an older deployed function (or a bug) might: as defence in
+ * depth anything that would touch a bill or a payment is dropped here and reported in `blocked`.
+ * A clarification whose chip would add to a bill becomes a stock receipt chip.
+ */
+const SCAN_SAFE = new Set<Intent['type']>(['receive_stock', 'set_price', 'add_product', 'ask_clarification', 'query_stock', 'query_expiring']);
+export function scanSafeIntents(intents: readonly Intent[]): { intents: Intent[]; blocked: Intent['type'][] } {
+  const out: Intent[] = [];
+  const blocked: Intent['type'][] = [];
+  for (const i of intents) {
+    if (!SCAN_SAFE.has(i.type)) {
+      blocked.push(i.type);
+      continue;
+    }
+    if (i.type === 'ask_clarification' && (i.then === 'add_items' || i.then === 'set_qty')) {
+      const { bill_no: _bill, ...rest } = i;
+      out.push({ ...rest, then: 'receive_stock' });
+      continue;
+    }
+    out.push(i);
+  }
+  return { intents: out, blocked };
+}
+
+/** A scan-mode reply that only asks "How many came in?" about one item: the app shows its quantity
+ *  chips (+1 / +5 / …) for that item straight away instead of a one-chip question. */
+export function scanQtyQuestion(intents: readonly Intent[]): { shop_product_id: Uuid; expiry?: string | null; gtin?: string } | null {
+  const asks = intents.filter((x) => x.type === 'ask_clarification');
+  if (asks.length !== 1) return null;
+  const i = asks[0]!;
+  if (i.type !== 'ask_clarification' || i.then !== 'receive_stock' || i.qty !== undefined || i.options.length !== 1) return null;
+  return { shop_product_id: i.options[0]!.shop_product_id, ...(i.expiry ? { expiry: i.expiry } : {}), ...(i.gtin ? { gtin: i.gtin } : {}) };
+}

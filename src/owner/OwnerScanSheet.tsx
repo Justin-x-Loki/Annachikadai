@@ -39,6 +39,7 @@ export function OwnerScanSheet() {
   const feedback = useOwnerVoice((s) => s.feedback);
   const undo = useOwnerVoice((s) => s.undo);
   const qtyPrompt = useOwnerVoice((s) => s.qtyPrompt);
+  const clarifications = useOwnerVoice((s) => s.clarifications);
   const learn = useOwnerVoice((s) => s.learnBarcode);
   const items = useOwnerCatalogue((s) => s.items);
   const camera = useRef<CameraSheetHandle>(null);
@@ -57,6 +58,8 @@ export function OwnerScanSheet() {
       setFrameGrabber(null);
       setOwnerBarcodeSource(null);
       setBarcode(null);
+      // Scan questions ("How many came in?", "scanning stock") mean nothing on the counter.
+      useOwnerVoice.setState({ clarifications: [] });
     };
   }, [open]);
 
@@ -103,6 +106,24 @@ export function OwnerScanSheet() {
             options={RECEIVE_QTY_CHOICES.map((q) => ({ id: String(q), label: `+${q}` }))}
             onSelect={(id) => void useOwnerVoice.getState().pickQty(Number(id))}
           />
+        </View>
+      ) : clarifications.length > 0 ? (
+        // Scan-fix: questions from scan mode ("which Parle-G?", "barcode and words differ") are
+        // answered here; the counter's copy of these chips is hidden behind the sheet.
+        <View style={styles.reading} testID="scan-clarify">
+          {clarifications.slice(0, 2).map((c, i) => (
+            <View key={`${c.question}-${i}`} style={styles.clarify}>
+              <Text style={styles.readingText} numberOfLines={3}>
+                {c.question}
+              </Text>
+              {c.options.length > 0 ? (
+                <ChoiceChips
+                  options={c.options.map((o) => ({ id: o.shop_product_id, label: c.qty ? `${o.label} × ${c.qty}` : o.label }))}
+                  onSelect={(id) => void useOwnerVoice.getState().pickChip(i, id)}
+                />
+              ) : null}
+            </View>
+          ))}
         </View>
       ) : feedback?.text ? (
         <View style={styles.reading} testID="scan-feedback">
@@ -154,6 +175,7 @@ const styles = StyleSheet.create({
   },
   chipKnown: { backgroundColor: colors.ok },
   chipText: { fontFamily: fonts.body, fontSize: fontSize.base, fontWeight: '800', color: '#FFFFFF', flexShrink: 1 },
+  clarify: { gap: space.xs, alignItems: 'center' },
   reading: {
     gap: space.xs,
     alignItems: 'center',
