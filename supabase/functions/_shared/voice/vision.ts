@@ -83,6 +83,22 @@ export interface VisionOutcome {
   shop_product_id?: string;
 }
 
+/**
+ * A printed expiry the model read, kept only when it is a real calendar date from today up to five
+ * years ahead. A matched photo becomes a stock receipt that is written at once (Undo only), so a
+ * misread date ("2027-02-30" would fail the whole receipt in Postgres; a packing date read as the
+ * expiry would mark fresh stock as expired) is dropped rather than written.
+ */
+export function plausibleExpiry(iso: string | null | undefined, today: string): string | null {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
+  const [y, m, d] = iso.split('-').map(Number) as [number, number, number];
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+  if (iso < today) return null;
+  const max = `${Number(today.slice(0, 4)) + 5}${today.slice(4)}`;
+  return iso > max ? null : iso;
+}
+
 /** The segment the photo is for: a receipt / new product named only by "this", or by nothing. */
 export function photoSegment(segments: readonly SegmentInfo[]): ItemSegmentInfo | null {
   for (const s of segments) {
@@ -161,7 +177,7 @@ export async function resolvePhoto(args: {
 
   // Quantity from speech: "pathu" = 10, nothing said = 1.
   const spokenQty = seg.new_product?.qty ?? (seg.quantity.explicit && !seg.qty_suspect ? seg.quantity.value : 1);
-  const expiry = seg.expiry ?? read.expiry ?? undefined;
+  const expiry = seg.expiry ?? plausibleExpiry(read.expiry, args.today) ?? undefined;
   const candidates = matchReading(read, args.shop);
   const best = candidates[0];
   const locked = best && best.locked && best.score >= EXISTING_MATCH_SCORE ? best : null;

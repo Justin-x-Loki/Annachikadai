@@ -93,6 +93,14 @@ describe('camera + voice', () => {
     expect(content[1]?.image_url?.url).toBe(`data:image/jpeg;base64,${JPEG}`);
   });
 
+  it('review r4: a printed date that is not real, already past or absurdly far is not written with the receipt', async () => {
+    for (const expiry of ['2027-02-30', '2026-11-01', '2099-01-01']) {
+      clearCatalogueCache();
+      const { res } = await run(UTTERANCE, { vision: read({ expiry }) });
+      expect(res.intents).toEqual([{ type: 'receive_stock', items: [{ shop_product_id: 'sp-surf500', qty: 10 }] }]);
+    }
+  });
+
   it('no quantity spoken means 1; a spoken expiry wins over the printed one', async () => {
     const { res } = await run('idha add panniko, expiry naalaikku', { vision: read({ expiry: '2027-06-30' }) });
     expect(res.intents).toEqual([{ type: 'receive_stock', items: [{ shop_product_id: 'sp-surf500', qty: 1, expiry: '2026-12-11' }] }]);
