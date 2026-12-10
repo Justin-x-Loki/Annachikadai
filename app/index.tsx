@@ -17,6 +17,7 @@ import {
   shadow,
   space,
   type IconName,
+  fonts,
 } from '@/ui';
 
 function ChoiceCard({
@@ -88,7 +89,10 @@ export default function Login() {
   }
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={[styles.root, { paddingBottom: insets.bottom + space.xl }]}>
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={[styles.root, { paddingBottom: insets.bottom + space.xl }]}
+    >
       <View style={[styles.hero, { paddingTop: insets.top + space.xl }]}>
         <Gradient colors={gradients.saffron} />
         <View style={[styles.blob, styles.blobA]} />
@@ -163,7 +167,13 @@ export default function Login() {
                 />
               </FadeIn>
             ))}
-            <BigButton label="Back" icon="arrowLeft" variant="ghost" onPress={() => setPicking(false)} disabled={busy} />
+            <BigButton
+              label="Back"
+              icon="arrowLeft"
+              variant="ghost"
+              onPress={() => setPicking(false)}
+              disabled={busy}
+            />
           </View>
         )}
 
@@ -198,7 +208,13 @@ const styles = StyleSheet.create({
   heroInner: { alignItems: 'center', gap: space.xs },
   blob: { position: 'absolute', borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.10)' },
   blobA: { width: 260, height: 260, top: -90, right: -80 },
-  blobB: { width: 180, height: 180, bottom: -70, left: -50, backgroundColor: 'rgba(255,212,59,0.18)' },
+  blobB: {
+    width: 180,
+    height: 180,
+    bottom: -70,
+    left: -50,
+    backgroundColor: 'rgba(216,246,255,0.18)',
+  },
   logo: {
     width: 96,
     height: 96,
@@ -209,10 +225,32 @@ const styles = StyleSheet.create({
     marginBottom: space.sm,
     transform: [{ rotate: '-4deg' }],
   },
-  title: { fontSize: 44, fontWeight: '900', color: '#FFFFFF', letterSpacing: -0.5 },
-  tamil: { fontSize: fontSize.base, fontWeight: '700', color: 'rgba(255,255,255,0.92)' },
-  sub: { fontSize: fontSize.small, color: 'rgba(255,255,255,0.9)', marginTop: 2 },
-  features: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: space.sm, marginTop: space.md },
+  title: {
+    fontFamily: fonts.body,
+    fontSize: 44,
+    fontWeight: '900',
+    color: '#FFFFFF',
+    letterSpacing: -0.5,
+  },
+  tamil: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base,
+    fontWeight: '700',
+    color: 'rgba(255,255,255,0.92)',
+  },
+  sub: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    color: 'rgba(255,255,255,0.9)',
+    marginTop: 2,
+  },
+  features: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: space.sm,
+    marginTop: space.md,
+  },
   feature: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -224,7 +262,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.3)',
   },
-  featureText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+  featureText: { fontFamily: fonts.body, color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
   body: {
     alignItems: 'center',
     paddingHorizontal: space.lg,
@@ -233,6 +271,7 @@ const styles = StyleSheet.create({
   },
   stack: { width: '100%', maxWidth: 560, gap: space.md },
   prompt: {
+    fontFamily: fonts.body,
     fontSize: fontSize.base,
     fontWeight: '900',
     color: colors.text,
@@ -256,12 +295,23 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   cardOff: { opacity: 0.5 },
-  cardIcon: { width: 64, height: 64, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  cardIcon: {
+    width: 64,
+    height: 64,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   cardText: { flex: 1, gap: 2 },
-  cardTitle: { fontSize: fontSize.large - 2, fontWeight: '900', color: colors.text },
-  cardDesc: { fontSize: fontSize.small - 1, color: colors.textMuted },
+  cardTitle: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.large - 2,
+    fontWeight: '900',
+    color: colors.text,
+  },
+  cardDesc: { fontFamily: fonts.body, fontSize: fontSize.small - 1, color: colors.textMuted },
   busy: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  info: { fontSize: fontSize.base, color: colors.textMuted },
+  info: { fontFamily: fonts.body, fontSize: fontSize.base, color: colors.textMuted },
   errorBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -271,7 +321,13 @@ const styles = StyleSheet.create({
     backgroundColor: colors.dangerSoft,
     maxWidth: 560,
   },
-  error: { fontSize: fontSize.base - 2, color: colors.danger, fontWeight: '700', flexShrink: 1 },
+  error: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base - 2,
+    color: colors.danger,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
   configBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -284,5 +340,11 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 560,
   },
-  configText: { fontSize: fontSize.base - 2, color: colors.warn, fontWeight: '700', flexShrink: 1 },
+  configText: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base - 2,
+    color: colors.warn,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
 });

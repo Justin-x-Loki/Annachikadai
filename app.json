@@ -26,8 +26,8 @@
       "shortName": "Annachikadai",
       "lang": "en-IN",
       "description": "Voice-first billing and ordering for neighbourhood kirana shops.",
-      "themeColor": "#D9480F",
-      "backgroundColor": "#FFF8EE",
+      "themeColor": "#047B86",
+      "backgroundColor": "#F6FAFB",
       "display": "standalone",
       "startUrl": "/"
     },

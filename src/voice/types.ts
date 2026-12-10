@@ -22,6 +22,8 @@ export interface TalkButtonProps {
   prewarm?: boolean;
   /** Shorter button for docks where vertical space is tight. */
   compact?: boolean;
+  /** Leave out the "or hold Space" line (the desktop dock shows its own key cap). */
+  hideSpaceHint?: boolean;
 }
 
 export interface Recorder {

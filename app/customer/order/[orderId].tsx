@@ -21,6 +21,7 @@ import {
   SectionTitle,
   shadow,
   space,
+  fonts,
 } from '@/ui';
 import { createTts } from '@/voice/tts';
 
@@ -154,7 +155,9 @@ export default function OrderScreen() {
               const current = i === idx;
               return (
                 <View key={s.key} style={styles.step}>
-                  {i > 0 ? <View style={[styles.connector, i <= idx && styles.connectorDone]} /> : null}
+                  {i > 0 ? (
+                    <View style={[styles.connector, i <= idx && styles.connectorDone]} />
+                  ) : null}
                   <View style={[styles.dot, done && styles.dotDone, current && shadow.glow]}>
                     {done ? (
                       <Icon name="check" size={24} color={colors.onPrimary} strokeWidth={3.5} />
@@ -181,7 +184,11 @@ export default function OrderScreen() {
       ) : null}
 
       <Card>
-        <SectionTitle title="Items" icon="receipt" right={<Text style={styles.count}>{items.length}</Text>} />
+        <SectionTitle
+          title="Items"
+          icon="receipt"
+          right={<Text style={styles.count}>{items.length}</Text>}
+        />
         <View style={styles.items}>
           {items.map((it) => (
             <LineItemRow
@@ -209,8 +216,21 @@ export default function OrderScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  root: { padding: space.lg, gap: space.md, flexGrow: 1, width: '100%', maxWidth: 720, alignSelf: 'center' },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.lg, backgroundColor: colors.bg },
+  root: {
+    padding: space.lg,
+    gap: space.md,
+    flexGrow: 1,
+    width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
+  },
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: space.lg,
+    backgroundColor: colors.bg,
+  },
   ticket: {
     borderRadius: radius.lg + 4,
     paddingVertical: space.lg,
@@ -221,8 +241,15 @@ const styles = StyleSheet.create({
   blob: { position: 'absolute', borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.10)' },
   blobA: { width: 220, height: 220, top: -90, right: -60 },
   blobB: { width: 150, height: 150, bottom: -70, left: -40 },
-  ticketLabel: { color: 'rgba(255,255,255,0.9)', fontSize: 15, fontWeight: '900', letterSpacing: 3 },
+  ticketLabel: {
+    fontFamily: fonts.body,
+    color: 'rgba(255,255,255,0.9)',
+    fontSize: 15,
+    fontWeight: '900',
+    letterSpacing: 3,
+  },
   code: {
+    fontFamily: fonts.body,
     fontSize: 112,
     lineHeight: 124,
     fontWeight: '900',
@@ -231,7 +258,12 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   ticketHint: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  ticketHintText: { color: '#FFFFFF', fontSize: fontSize.small - 2, fontWeight: '700' },
+  ticketHintText: {
+    fontFamily: fonts.body,
+    color: '#FFFFFF',
+    fontSize: fontSize.small - 2,
+    fontWeight: '700',
+  },
   notch: {
     position: 'absolute',
     top: '50%',
@@ -243,7 +275,12 @@ const styles = StyleSheet.create({
   },
   notchL: { left: -14 },
   notchR: { right: -14 },
-  error: { fontSize: fontSize.base, color: colors.danger, fontWeight: '800' },
+  error: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base,
+    color: colors.danger,
+    fontWeight: '800',
+  },
   cancelled: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -270,7 +307,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  ready: { fontSize: fontSize.base, fontWeight: '900', color: colors.leaf, flex: 1 },
+  ready: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base,
+    fontWeight: '900',
+    color: colors.leaf,
+    flex: 1,
+  },
   timeline: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: space.sm },
   step: { alignItems: 'center', gap: space.xs, flex: 1 },
   connector: {
@@ -295,10 +338,25 @@ const styles = StyleSheet.create({
     zIndex: 1,
   },
   dotDone: { backgroundColor: colors.primary, borderColor: colors.primary },
-  dotText: { fontSize: fontSize.base, fontWeight: '900', color: colors.textMuted },
-  stepLabel: { fontSize: fontSize.small, color: colors.textMuted, fontWeight: '700' },
+  dotText: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base,
+    fontWeight: '900',
+    color: colors.textMuted,
+  },
+  stepLabel: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    color: colors.textMuted,
+    fontWeight: '700',
+  },
   stepCurrent: { color: colors.text, fontWeight: '900' },
-  count: { fontSize: fontSize.small - 2, fontWeight: '800', color: colors.textMuted },
+  count: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small - 2,
+    fontWeight: '800',
+    color: colors.textMuted,
+  },
   items: { gap: space.sm },
   totalRow: {
     flexDirection: 'row',
@@ -310,7 +368,12 @@ const styles = StyleSheet.create({
     borderTopColor: colors.border,
     borderStyle: 'dashed',
   },
-  totalLabel: { fontSize: fontSize.large, fontWeight: '800', color: colors.text },
+  totalLabel: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.large,
+    fontWeight: '800',
+    color: colors.text,
+  },
   payNote: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -319,5 +382,11 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.leafSoft,
   },
-  payNoteText: { fontSize: fontSize.small, color: colors.leaf, fontWeight: '700', flexShrink: 1 },
+  payNoteText: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    color: colors.leaf,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
 });

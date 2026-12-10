@@ -1,6 +1,14 @@
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 
 import type { CustomerOrder } from '@shared/contracts/types.ts';
 
@@ -26,6 +34,7 @@ import {
   showToast,
   space,
   type IconName,
+  fonts,
 } from '@/ui';
 
 /** Short double beep. Web Audio only; silently does nothing elsewhere or when blocked. */
@@ -33,7 +42,8 @@ function beep() {
   if (Platform.OS !== 'web') return;
   try {
     const Ctx =
-      window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      window.AudioContext ??
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctx) return;
     const ctx = new Ctx();
     [0, 0.22].forEach((at) => {
@@ -151,7 +161,9 @@ export default function Orders() {
           </View>
           <View style={styles.flex}>
             <Text style={styles.pickupTitle}>Customer at the counter?</Text>
-            <Text style={styles.pickupSub}>Enter their 4-digit code to load the order into a bill</Text>
+            <Text style={styles.pickupSub}>
+              Enter their 4-digit code to load the order into a bill
+            </Text>
           </View>
         </View>
         <View style={styles.pickupRow}>
@@ -182,12 +194,18 @@ export default function Orders() {
       <SectionTitle
         title="Orders"
         icon="inbox"
-        right={pending > 0 ? <Pill label={`${pending} NEW`} color="#FFFFFF" bg={colors.primary} /> : null}
+        right={
+          pending > 0 ? <Pill label={`${pending} NEW`} color="#FFFFFF" bg={colors.primary} /> : null
+        }
       />
       {loading ? <ActivityIndicator size="large" color={colors.primary} /> : null}
       {!loading && orders.length === 0 ? (
         <Card>
-          <EmptyState icon="inbox" title="No orders yet" hint="New pre-orders from customers will pop up here." />
+          <EmptyState
+            icon="inbox"
+            title="No orders yet"
+            hint="New pre-orders from customers will pop up here."
+          />
         </Card>
       ) : null}
 
@@ -206,7 +224,12 @@ export default function Orders() {
               <View style={styles.cardTop}>
                 <Text style={styles.code}>{o.order_code}</Text>
                 <View style={styles.flex}>
-                  <Pill label={STATUS_LABEL[o.status] ?? o.status.toUpperCase()} color={st.fg} bg={st.bg} icon={st.icon} />
+                  <Pill
+                    label={STATUS_LABEL[o.status] ?? o.status.toUpperCase()}
+                    color={st.fg}
+                    bg={st.bg}
+                    icon={st.icon}
+                  />
                 </View>
                 <View style={styles.age}>
                   <Icon name="clock" size={16} color={colors.textMuted} />
@@ -270,10 +293,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pickupTitle: { fontSize: fontSize.base, fontWeight: '900', color: '#FFFFFF' },
-  pickupSub: { fontSize: fontSize.small, fontWeight: '600', color: 'rgba(255,255,255,0.9)' },
+  pickupTitle: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base,
+    fontWeight: '900',
+    color: '#FFFFFF',
+  },
+  pickupSub: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '600',
+    color: 'rgba(255,255,255,0.9)',
+  },
   pickupRow: { flexDirection: 'row', gap: space.sm, alignItems: 'center', flexWrap: 'wrap' },
   codeInput: {
+    fontFamily: fonts.body,
     minHeight: 60,
     width: 160,
     borderRadius: radius.md,
@@ -299,11 +333,29 @@ const styles = StyleSheet.create({
   cardNew: { backgroundColor: colors.warnBg, borderColor: colors.turmeric, borderWidth: 2 },
   cardDone: { opacity: 0.6 },
   cardTop: { flexDirection: 'row', alignItems: 'center', gap: space.md, flexWrap: 'wrap' },
-  code: { fontSize: fontSize.title + 4, fontWeight: '900', color: colors.text, letterSpacing: 4 },
+  code: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.title + 4,
+    fontWeight: '900',
+    color: colors.text,
+    letterSpacing: 4,
+  },
   age: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  ageText: { fontSize: fontSize.small, color: colors.textMuted, fontWeight: '700' },
+  ageText: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    color: colors.textMuted,
+    fontWeight: '700',
+  },
   itemsBox: { gap: 6, padding: space.sm + 4, borderRadius: radius.md, backgroundColor: colors.bg },
-  count: { fontSize: fontSize.small, fontWeight: '900', color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 1 },
+  count: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '900',
+    color: colors.textMuted,
+    textTransform: 'uppercase',
+    letterSpacing: 1,
+  },
   itemRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   qty: {
     minWidth: 34,
@@ -314,8 +366,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  qtyText: { fontSize: fontSize.small, fontWeight: '900', color: colors.primaryDark },
-  item: { fontSize: fontSize.base - 2, color: colors.text, fontWeight: '600', flexShrink: 1 },
-  cardBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md },
-  total: { fontSize: fontSize.title },
+  qtyText: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '900',
+    color: colors.primaryDark,
+  },
+  item: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base - 2,
+    color: colors.text,
+    fontWeight: '600',
+    flexShrink: 1,
+  },
+  cardBottom: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.md,
+  },
+  total: { fontFamily: fonts.body, fontSize: fontSize.title },
 });

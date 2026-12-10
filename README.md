@@ -72,19 +72,24 @@ All are public (inlined into the web bundle) and protected by Supabase row-level
 AI keys are never in the app. Speech-to-text (Sarvam AI) and the intent LLM (OpenRouter) are called
 only from the `voice` Edge Function, which reads these secrets: `SARVAM_API_KEY`,
 `OPENROUTER_API_KEY`, `LLM_MODEL`, optional `LLM_FALLBACK_MODELS`, and `ALLOWED_ORIGINS`.
+Spoken replies come from Sarvam text-to-speech (bulbul) through the `tts` Edge Function, which reads
+`SARVAM_API_KEY`, `ALLOWED_ORIGINS` and three optional voice settings: `SARVAM_TTS_SPEAKER` (a
+speaker name for the model, e.g. `kavya`; default is Sarvam's own default speaker),
+`SARVAM_TTS_MODEL` (default `bulbul:v3`) and `SARVAM_TTS_PACE` (0.5 to 2.0). If the function fails
+or takes over 6 s, the app speaks with the browser's built-in voice instead.
 The service-role key (`SUPABASE_SERVICE_ROLE_KEY`) is used only by the seed script and integration
 tests, from a gitignored `.env.local`.
 
 ## Go-live order
 
-Run these in order. Migrations 0009, 0010 and 0011 have only been run against a local PostgreSQL 16,
+Run these in order. Migrations 0009 to 0014 are applied on the hosted demo project (10 Dec 2026); before that they had only been run against a local PostgreSQL 16,
 not against a hosted Supabase project.
 
-1. **Scratch project first.** Apply migrations 0001 to 0011 (`supabase/migrations/`, in file-name
+1. **Scratch project first.** Apply migrations 0001 to 0014 (`supabase/migrations/`, in file-name
    order) to a throwaway project or branch. Try `adjust_stock` and `get_briefing` as an owner, and
    run `npm run seed -- --reset-demo` there (needs `SUPABASE_SERVICE_ROLE_KEY` in `.env.local`).
 2. **Type-check the Edge Function:** `cd supabase/functions && deno check voice/index.ts`.
-3. **Production migrations**, in order: 0009, 0010, 0011 (`supabase db push --linked`, or paste each
+3. **Production migrations**, in order: 0009, 0010, 0011, 0012, 0013, 0014 (`supabase db push --linked`, or paste each
    file into the SQL editor).
 4. **Deploy the voice function after migration 0010** (`supabase functions deploy voice`). It writes
    the `voice_events` columns that 0010 adds; with 0010 missing, those inserts fail.
@@ -94,6 +99,7 @@ not against a hosted Supabase project.
    ```bash
    supabase secrets set ALLOWED_ORIGINS="https://<your-app>.vercel.app,http://localhost:3000"
    supabase functions deploy voice
+   supabase functions deploy tts
    ```
 6. **Reseed on demo day:** `npm run seed -- --reset-demo`. It wipes demo bills, orders and learned
    aliases and restores stock and prices. "Yesterday" and the 400-day history are relative to the
@@ -139,7 +145,7 @@ before anything is applied, and every write is an owner-checked RPC. The pipelin
 ## Tests
 
 ```bash
-npm test             # unit tests: 25 files, 472 tests (currently all passing)
+npm test             # unit tests: 26 files, 479 tests (currently all passing)
 npm run test:int     # integration tests against a hosted Supabase project (service-role key needed)
 ```
 
@@ -152,7 +158,8 @@ npm run test:int     # integration tests against a hosted Supabase project (serv
 - No offline sync: the app needs the network (there is no service worker). Open bills are kept in
   the browser's local storage.
 - No receipt printing.
-- No rate limit on the `voice` function: any session can spend Sarvam and OpenRouter credit.
+- No rate limit on the `voice` and `tts` functions: any session can spend Sarvam and OpenRouter
+  credit.
 - The demo owner password ships in the bundle (`EXPO_PUBLIC_*`), so anyone with the URL can sign in
   as a demo owner. Rotate it after the event.
 - Customers can read stock counts (row-level security on `shop_products`); see the audit, section 6.4.

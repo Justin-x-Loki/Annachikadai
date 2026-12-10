@@ -1,9 +1,29 @@
 // Huge hold-to-talk button (web). Pointer down -> record, up -> send WAV, cancel/leave -> discard.
 // Space-bar hold on desktop. States: idle -> listening (meter) -> thinking (busy) -> done | error.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import {
+  Animated,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 
-import { colors, Gradient, gradients, Icon, PressableScale, radius, shadow, useLoop, type IconName } from '@/ui';
+import {
+  colors,
+  Gradient,
+  gradients,
+  Icon,
+  PressableScale,
+  radius,
+  shadow,
+  useLoop,
+  type IconName,
+  fonts,
+} from '@/ui';
 
 // No extension on purpose: Metro must pick recorder.web.ts on web. `./recorder.ts` would load the native stub.
 import { createRecorder, RecorderException, type WarmRecorder } from './recorder';
@@ -27,10 +47,10 @@ const ERROR_TEXT: Record<RecorderError | 'too_short' | 'failed', string> = {
 
 const FILLS: Record<TalkState, readonly string[]> = {
   idle: gradients.saffron,
-  listening: ['#F03E3E', '#C92A2A'],
-  thinking: ['#E67700', '#B35C00'],
+  listening: ['#ED7B36', '#B6520A'],
+  thinking: ['#006069', '#083A44'],
   done: gradients.leaf,
-  error: ['#A61E1E', '#7F1D1D'],
+  error: ['#BA1A1A', '#93000A'],
 };
 
 const STATE_ICON: Record<TalkState, IconName> = {
@@ -55,6 +75,7 @@ export function TalkButton({
   busy = false,
   disabled = false,
   spaceBarHold = true,
+  hideSpaceHint = false,
   label = 'Hold to talk',
   prewarm = false,
   compact = false,
@@ -124,7 +145,8 @@ export function TalkButton({
   const press = useCallback(async () => {
     // Even when the press is ignored (still thinking), the owner wants silence now.
     if (!disabled && !heldRef.current) onPressStartRef.current?.();
-    if (disabled || busyRef.current || heldRef.current || startingRef.current || activeRef.current) return;
+    if (disabled || busyRef.current || heldRef.current || startingRef.current || activeRef.current)
+      return;
     heldRef.current = true;
     setErrorKey(null);
     setNote(null);
@@ -202,7 +224,10 @@ export function TalkButton({
   // Pre-warm: open the mic on mount and on any tap (the warm stream lasts ~20 s) so the first hold is not clipped.
   useEffect(() => {
     if (!prewarm || Platform.OS !== 'web') return;
-    const warm = () => void getRecorder()?.warm().catch(() => {});
+    const warm = () =>
+      void getRecorder()
+        ?.warm()
+        .catch(() => {});
     warm();
     window.addEventListener('pointerdown', warm);
     return () => window.removeEventListener('pointerdown', warm);
@@ -330,11 +355,23 @@ export function TalkButton({
                 styles.mic,
                 { transform: [{ scale: 1 + level * 0.35 }] },
                 shown === 'thinking' && {
-                  transform: [{ rotate: spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) }],
+                  transform: [
+                    {
+                      rotate: spin.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: ['0deg', '360deg'],
+                      }),
+                    },
+                  ],
                 },
               ]}
             >
-              <Icon name={STATE_ICON[shown]} size={38} color={disabled ? '#8C7B66' : '#FFFFFF'} strokeWidth={2.5} />
+              <Icon
+                name={STATE_ICON[shown]}
+                size={38}
+                color={disabled ? '#6E797B' : '#FFFFFF'}
+                strokeWidth={2.5}
+              />
             </Animated.View>
           </View>
           <Text style={styles.text} selectable={false}>
@@ -346,7 +383,7 @@ export function TalkButton({
         </Pressable>
       </View>
       {note && shown !== 'error' ? <Text style={styles.note}>{note}</Text> : null}
-      {spaceBarHold && Platform.OS === 'web' && width >= 700 ? (
+      {spaceBarHold && !hideSpaceHint && Platform.OS === 'web' && width >= 700 ? (
         <Text style={styles.hint}>
           or hold <Text style={styles.kbd}> Space </Text>
         </Text>
@@ -381,7 +418,12 @@ export function TalkButton({
 }
 
 const noSelect = Platform.select({
-  web: { userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', touchAction: 'none' },
+  web: {
+    userSelect: 'none',
+    WebkitUserSelect: 'none',
+    WebkitTouchCallout: 'none',
+    touchAction: 'none',
+  },
   default: {},
 }) as object;
 
@@ -402,8 +444,8 @@ const styles = StyleSheet.create({
   },
   buttonCompact: { minHeight: 96, paddingVertical: 10 },
   micCompact: { transform: [{ scale: 0.8 }] },
-  buttonOff: { backgroundColor: '#E9DFD0' },
-  buttonLive: { boxShadow: '0px 8px 28px rgba(201, 42, 42, 0.45)' },
+  buttonOff: { backgroundColor: '#DFE3E4' },
+  buttonLive: { boxShadow: '0px 8px 28px rgba(182, 82, 10, 0.40)' },
   blob: { position: 'absolute', borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.10)' },
   blobA: { width: 180, height: 180, top: -70, right: -40 },
   blobB: { width: 120, height: 120, bottom: -60, left: -30 },
@@ -434,10 +476,28 @@ const styles = StyleSheet.create({
     height: 8,
     backgroundColor: 'rgba(0,0,0,0.12)',
   },
-  meter: { height: 8, backgroundColor: '#FFD43B', borderTopRightRadius: 4, borderBottomRightRadius: 4 },
-  text: { color: '#FFFFFF', fontSize: 26, fontWeight: '900', textAlign: 'center', flexShrink: 1 },
-  note: { fontSize: 18, color: colors.warn, textAlign: 'center', fontWeight: '700' },
-  hint: { fontSize: 16, color: colors.textMuted, textAlign: 'center' },
+  meter: {
+    height: 8,
+    backgroundColor: '#D8F6FF',
+    borderTopRightRadius: 4,
+    borderBottomRightRadius: 4,
+  },
+  text: {
+    fontFamily: fonts.body,
+    color: '#FFFFFF',
+    fontSize: 26,
+    fontWeight: '900',
+    textAlign: 'center',
+    flexShrink: 1,
+  },
+  note: {
+    fontFamily: fonts.body,
+    fontSize: 18,
+    color: colors.warn,
+    textAlign: 'center',
+    fontWeight: '700',
+  },
+  hint: { fontFamily: fonts.body, fontSize: 16, color: colors.textMuted, textAlign: 'center' },
   kbd: {
     fontWeight: '800',
     color: colors.text,
@@ -456,6 +516,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   input: {
+    fontFamily: fonts.body,
     flex: 1,
     minWidth: 0,
     minHeight: 52,
@@ -473,6 +534,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  sendOff: { backgroundColor: '#C9BBA6' },
-  sendText: { color: '#FFFFFF', fontSize: 20, fontWeight: '800' },
+  sendOff: { backgroundColor: '#BDC9CA' },
+  sendText: { fontFamily: fonts.body, color: '#FFFFFF', fontSize: 20, fontWeight: '800' },
 });

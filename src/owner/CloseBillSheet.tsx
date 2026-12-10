@@ -25,6 +25,7 @@ import {
   shadow,
   showToast,
   space,
+  fonts,
 } from '@/ui';
 
 import { useCloseFlow } from './closeFlow';
@@ -67,7 +68,12 @@ export function CloseBillSheet({ inline = false }: CloseBillSheetProps) {
     ) : null;
   }
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={() => useCloseFlow.getState().dismiss()}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={() => useCloseFlow.getState().dismiss()}
+    >
       {visible ? <SheetBody key={bill.client_bill_id} /> : null}
     </Modal>
   );
@@ -95,19 +101,25 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
   const secondsLeft = useCountdown(phase === 'countdown' ? endsAt : null);
   const flow = useCloseFlow.getState;
 
-  const previewTotal = useMemo(() => bill.lines.reduce((s, l) => s + l.amount_paise, 0), [bill.lines]);
+  const previewTotal = useMemo(
+    () => bill.lines.reduce((s, l) => s + l.amount_paise, 0),
+    [bill.lines],
+  );
   const total = result?.total_paise ?? previewTotal;
   const billNo = result?.bill_no ?? bill.bill_no;
   const showQr = phase !== 'review';
 
-  const doPay = useCallback(async (mode: PaymentMode) => {
-    try {
-      await flow().pay(mode);
-      showToast(`Bill ${billNo} paid: ${mode.toUpperCase()}`);
-    } catch (e) {
-      showToast(errMsg(e), 'error');
-    }
-  }, [billNo, flow]);
+  const doPay = useCallback(
+    async (mode: PaymentMode) => {
+      try {
+        await flow().pay(mode);
+        showToast(`Bill ${billNo} paid: ${mode.toUpperCase()}`);
+      } catch (e) {
+        showToast(errMsg(e), 'error');
+      }
+    },
+    [billNo, flow],
+  );
 
   const share = useCallback(async () => {
     if (!result) return;
@@ -138,7 +150,12 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
   const upiUri = useMemo(() => {
     if (!showQr || total <= 0) return null;
     try {
-      return buildUpiUri({ vpa: shop.upi_vpa, name: shop.name, amountPaise: total, note: `Bill ${billNo}` });
+      return buildUpiUri({
+        vpa: shop.upi_vpa,
+        name: shop.name,
+        amountPaise: total,
+        note: `Bill ${billNo}`,
+      });
     } catch {
       return null;
     }
@@ -148,9 +165,32 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
     <>
       <Text style={styles.payPrompt}>How did they pay? Say it or tap.</Text>
       <View style={styles.payRow}>
-        <BigButton label="UPI" icon="qr" testID="pay-upi" onPress={() => void doPay('upi')} disabled={!!paying} style={styles.flex} />
-        <BigButton label="Cash" icon="cash" variant="success" testID="pay-cash" onPress={() => void doPay('cash')} disabled={!!paying} style={styles.flex} />
-        <BigButton label="Credit" icon="book" testID="pay-credit" onPress={() => void doPay('credit')} disabled={!!paying} variant="secondary" style={styles.flex} />
+        <BigButton
+          label="UPI"
+          icon="qr"
+          testID="pay-upi"
+          onPress={() => void doPay('upi')}
+          disabled={!!paying}
+          style={styles.flex}
+        />
+        <BigButton
+          label="Cash"
+          icon="cash"
+          variant="success"
+          testID="pay-cash"
+          onPress={() => void doPay('cash')}
+          disabled={!!paying}
+          style={styles.flex}
+        />
+        <BigButton
+          label="Credit"
+          icon="book"
+          testID="pay-credit"
+          onPress={() => void doPay('credit')}
+          disabled={!!paying}
+          variant="secondary"
+          style={styles.flex}
+        />
       </View>
     </>
   );
@@ -170,7 +210,14 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
               </View>
               <View style={styles.lines}>
                 {bill.lines.map((l) => (
-                  <LineItemRow key={l.line_id} name={l.name} qty={l.qty} unit={l.unit} ratePaise={l.rate_paise} amountPaise={l.amount_paise} />
+                  <LineItemRow
+                    key={l.line_id}
+                    name={l.name}
+                    qty={l.qty}
+                    unit={l.unit}
+                    ratePaise={l.rate_paise}
+                    amountPaise={l.amount_paise}
+                  />
                 ))}
               </View>
               <View style={styles.totalRow}>
@@ -192,7 +239,12 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
                 testID="close-bill"
                 onPress={() => void flow().confirm()}
               />
-              <BigButton label="Back" testID="close-bill-back" onPress={() => flow().dismiss()} variant="ghost" />
+              <BigButton
+                label="Back"
+                testID="close-bill-back"
+                onPress={() => flow().dismiss()}
+                variant="ghost"
+              />
             </>
           ) : (
             <>
@@ -211,7 +263,14 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
                     <Text style={styles.countText} testID="close-countdown">
                       Closing Bill {bill.bill_no} in {secondsLeft ?? 0}…
                     </Text>
-                    <BigButton label="Undo" icon="undo" testID="close-undo" variant="secondary" size="compact" onPress={() => flow().undo()} />
+                    <BigButton
+                      label="Undo"
+                      icon="undo"
+                      testID="close-undo"
+                      variant="secondary"
+                      size="compact"
+                      onPress={() => flow().undo()}
+                    />
                   </View>
                 ) : phase === 'closing' ? (
                   <Text style={styles.countText}>Closing Bill {bill.bill_no}…</Text>
@@ -229,7 +288,10 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
                 <MoneyText paise={total} total />
               </View>
               {upiUri && phase !== 'paid' ? (
-                <View style={[styles.qr, shadow.md]} accessibilityLabel={`UPI QR for ${formatINR(total)}`}>
+                <View
+                  style={[styles.qr, shadow.md]}
+                  accessibilityLabel={`UPI QR for ${formatINR(total)}`}
+                >
                   <View style={styles.qrFrame}>
                     <QRCode value={upiUri} size={200} color={colors.text} />
                   </View>
@@ -246,14 +308,34 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
                   <View style={styles.dash} />
                   <View style={styles.lines}>
                     {result.lines.map((l, i) => (
-                      <LineItemRow key={`${l.shop_product_id}-${i}`} name={l.name} qty={l.qty} unit={l.unit} ratePaise={l.rate_paise} amountPaise={l.amount_paise} />
+                      <LineItemRow
+                        key={`${l.shop_product_id}-${i}`}
+                        name={l.name}
+                        qty={l.qty}
+                        unit={l.unit}
+                        ratePaise={l.rate_paise}
+                        amountPaise={l.amount_paise}
+                      />
                     ))}
                   </View>
                 </View>
               ) : null}
-              {result ? <BigButton label="Share receipt" icon="share" testID="share-receipt" onPress={share} variant="secondary" /> : null}
+              {result ? (
+                <BigButton
+                  label="Share receipt"
+                  icon="share"
+                  testID="share-receipt"
+                  onPress={share}
+                  variant="secondary"
+                />
+              ) : null}
               {phase === 'closed' || phase === 'paid' ? (
-                <BigButton label="Done" testID="close-bill-done" onPress={() => flow().dismiss()} variant="ghost" />
+                <BigButton
+                  label="Done"
+                  testID="close-bill-done"
+                  onPress={() => flow().dismiss()}
+                  variant="ghost"
+                />
               ) : null}
             </>
           )}
@@ -266,7 +348,7 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(43,29,14,0.55)',
+    backgroundColor: 'rgba(24,28,29,0.55)',
     justifyContent: 'flex-end',
     alignItems: 'center',
   },
@@ -274,9 +356,27 @@ const styles = StyleSheet.create({
   inlineHost: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 20 },
   headRow: { minHeight: 56, justifyContent: 'center' },
   countRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
-  countText: { flex: 1, minWidth: 180, fontSize: fontSize.base, fontWeight: '900', color: colors.primaryDark },
-  bigTotal: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: space.sm },
-  bigTotalLabel: { fontSize: fontSize.large, fontWeight: '900', color: colors.text },
+  countText: {
+    fontFamily: fonts.body,
+    flex: 1,
+    minWidth: 180,
+    fontSize: fontSize.base,
+    fontWeight: '900',
+    color: colors.primaryDark,
+  },
+  bigTotal: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: space.sm,
+  },
+  bigTotalLabel: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.large,
+    fontWeight: '900',
+    color: colors.text,
+  },
   sheet: {
     width: '100%',
     maxWidth: 640,
@@ -285,7 +385,14 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: radius.lg + 8,
     borderTopRightRadius: radius.lg + 8,
   },
-  grabber: { alignSelf: 'center', width: 56, height: 6, borderRadius: 3, backgroundColor: colors.border, marginTop: space.sm },
+  grabber: {
+    alignSelf: 'center',
+    width: 56,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: colors.border,
+    marginTop: space.sm,
+  },
   content: { padding: space.lg, gap: space.md },
   reviewHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm + 4 },
   reviewIcon: {
@@ -296,8 +403,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  title: { fontSize: fontSize.title, fontWeight: '900', color: colors.text },
-  successRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm + 4 },
+  title: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.title,
+    fontWeight: '900',
+    color: colors.text,
+  },
+  successRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space.sm + 4,
+  },
   successIcon: {
     width: 48,
     height: 48,
@@ -306,7 +423,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  successText: { fontSize: fontSize.large, fontWeight: '900', color: colors.leaf },
+  successText: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.large,
+    fontWeight: '900',
+    color: colors.leaf,
+  },
   receipt: {
     gap: space.sm,
     padding: space.md,
@@ -315,13 +437,39 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
-  shopName: { fontSize: fontSize.large + 2, fontWeight: '900', color: colors.text, textAlign: 'center' },
-  sub: { fontSize: fontSize.small, color: colors.textMuted, fontWeight: '600' },
-  subCenter: { fontSize: fontSize.small, color: colors.textMuted, textAlign: 'center' },
-  dash: { borderTopWidth: 2, borderTopColor: colors.border, borderStyle: 'dashed', marginVertical: space.xs },
+  shopName: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.large + 2,
+    fontWeight: '900',
+    color: colors.text,
+    textAlign: 'center',
+  },
+  sub: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    color: colors.textMuted,
+    fontWeight: '600',
+  },
+  subCenter: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    color: colors.textMuted,
+    textAlign: 'center',
+  },
+  dash: {
+    borderTopWidth: 2,
+    borderTopColor: colors.border,
+    borderStyle: 'dashed',
+    marginVertical: space.xs,
+  },
   lines: { gap: space.sm },
   totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  totalLabel: { fontSize: fontSize.large, fontWeight: '800', color: colors.text },
+  totalLabel: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.large,
+    fontWeight: '800',
+    color: colors.text,
+  },
   qr: {
     alignItems: 'center',
     gap: space.sm,
@@ -332,9 +480,26 @@ const styles = StyleSheet.create({
     borderColor: colors.primarySoft,
   },
   qrHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  qrTitle: { fontSize: fontSize.base, fontWeight: '900', color: colors.text },
-  qrFrame: { padding: space.sm + 4, borderRadius: radius.md, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: colors.border },
-  payPrompt: { fontSize: fontSize.small, fontWeight: '900', color: colors.textMuted, textAlign: 'center' },
+  qrTitle: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base,
+    fontWeight: '900',
+    color: colors.text,
+  },
+  qrFrame: {
+    padding: space.sm + 4,
+    borderRadius: radius.md,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  payPrompt: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '900',
+    color: colors.textMuted,
+    textAlign: 'center',
+  },
   payRow: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
   flex: { flex: 1, minWidth: 140 },
   errorBox: {
@@ -345,5 +510,11 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.dangerSoft,
   },
-  error: { fontSize: fontSize.base - 2, color: colors.danger, fontWeight: '700', flexShrink: 1 },
+  error: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base - 2,
+    color: colors.danger,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
 });

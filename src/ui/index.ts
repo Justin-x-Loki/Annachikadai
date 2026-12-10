@@ -2,7 +2,7 @@ export * from './theme';
 export { BigButton, type BigButtonProps } from './BigButton';
 export { BillBadge, type BillBadgeProps } from './BillBadge';
 export { Card, EmptyState, IconButton, Pill, SectionTitle } from './Card';
-export { LineItemRow, type LineItemRowProps } from './LineItemRow';
+export { LINE_TABLE_COLUMNS, LineItemRow, type LineItemRowProps } from './LineItemRow';
 export { ChoiceChips, type ChoiceChipsProps, type ChoiceOption } from './ChoiceChips';
 export { Gradient } from './Gradient';
 export { HeaderBackground, HeaderTitle } from './HeaderTitle';

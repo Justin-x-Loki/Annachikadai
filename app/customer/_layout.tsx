@@ -2,7 +2,7 @@ import { Stack } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
 import { useSession } from '@/session';
-import { colors, HeaderBackground, HeaderTitle, IconButton, space } from '@/ui';
+import { colors, HeaderBackground, HeaderTitle, IconButton, space, fonts } from '@/ui';
 
 export default function CustomerLayout() {
   const signOut = useSession((s) => s.signOut);
@@ -24,7 +24,12 @@ export default function CustomerLayout() {
     >
       <Stack.Screen
         name="index"
-        options={{ title: 'Choose a shop', headerTitle: () => <HeaderTitle title="Annachikadai" caption="Shops near you" icon="mapPin" /> }}
+        options={{
+          title: 'Choose a shop',
+          headerTitle: () => (
+            <HeaderTitle title="Annachikadai" caption="Shops near you" icon="mapPin" />
+          ),
+        }}
       />
       <Stack.Screen name="shop/[shopId]" options={{ title: 'Shop' }} />
       <Stack.Screen name="order/[orderId]" options={{ title: 'Your order' }} />
@@ -34,5 +39,5 @@ export default function CustomerLayout() {
 
 const styles = StyleSheet.create({
   right: { paddingRight: space.md },
-  title: { fontSize: 24, fontWeight: '900', color: '#FFFFFF' },
+  title: { fontFamily: fonts.body, fontSize: 24, fontWeight: '900', color: '#FFFFFF' },
 });

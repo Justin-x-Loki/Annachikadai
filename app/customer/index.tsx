@@ -15,6 +15,7 @@ import {
   radius,
   shadow,
   space,
+  fonts,
 } from '@/ui';
 
 const TINTS = [
@@ -33,7 +34,10 @@ export default function ShopPicker() {
     let cancelled = false;
     listShops()
       .then((s) => !cancelled && setShops(s))
-      .catch(() => !cancelled && setError('Could not load shops. Please check your internet and try again.'));
+      .catch(
+        () =>
+          !cancelled && setError('Could not load shops. Please check your internet and try again.'),
+      );
     return () => {
       cancelled = true;
     };
@@ -43,10 +47,14 @@ export default function ShopPicker() {
     <ScrollView style={styles.screen} contentContainerStyle={styles.root}>
       <FadeIn>
         <Text style={styles.title}>Which shop?</Text>
-        <Text style={styles.sub}>Ask what&apos;s in stock and order ahead. Pay when you pick up.</Text>
+        <Text style={styles.sub}>
+          Ask what&apos;s in stock and order ahead. Pay when you pick up.
+        </Text>
       </FadeIn>
       {error ? <EmptyState icon="alert" title="Couldn't load shops" hint={error} /> : null}
-      {!shops && !error ? <ActivityIndicator size="large" color={colors.primary} style={styles.spinner} /> : null}
+      {!shops && !error ? (
+        <ActivityIndicator size="large" color={colors.primary} style={styles.spinner} />
+      ) : null}
       {shops?.length === 0 ? <EmptyState icon="store" title="No shops yet" /> : null}
       {shops?.map((s, i) => {
         const tint = TINTS[i % TINTS.length]!;
@@ -56,7 +64,9 @@ export default function ShopPicker() {
               accessibilityRole="button"
               accessibilityLabel={`${s.name}, ${s.area}`}
               testID={`shop-${s.id}`}
-              onPress={() => router.push({ pathname: '/customer/shop/[shopId]', params: { shopId: s.id } })}
+              onPress={() =>
+                router.push({ pathname: '/customer/shop/[shopId]', params: { shopId: s.id } })
+              }
               style={[styles.card, shadow.md]}
             >
               <View style={[styles.icon, { backgroundColor: tint.bg }]}>
@@ -82,9 +92,21 @@ export default function ShopPicker() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  root: { padding: space.lg, gap: space.md, flexGrow: 1, width: '100%', maxWidth: 720, alignSelf: 'center' },
-  title: { fontSize: fontSize.title, fontWeight: '900', color: colors.text },
-  sub: { fontSize: fontSize.small, color: colors.textMuted, marginTop: 2 },
+  root: {
+    padding: space.lg,
+    gap: space.md,
+    flexGrow: 1,
+    width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
+  },
+  title: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.title,
+    fontWeight: '900',
+    color: colors.text,
+  },
+  sub: { fontFamily: fonts.body, fontSize: fontSize.small, color: colors.textMuted, marginTop: 2 },
   spinner: { marginTop: space.xl },
   card: {
     flexDirection: 'row',
@@ -99,9 +121,19 @@ const styles = StyleSheet.create({
   },
   icon: { width: 64, height: 64, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   text: { flex: 1, gap: 4 },
-  name: { fontSize: fontSize.large - 2, fontWeight: '900', color: colors.text },
+  name: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.large - 2,
+    fontWeight: '900',
+    color: colors.text,
+  },
   areaRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  area: { fontSize: fontSize.small - 1, color: colors.textMuted, fontWeight: '600' },
+  area: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small - 1,
+    color: colors.textMuted,
+    fontWeight: '600',
+  },
   go: {
     width: 44,
     height: 44,

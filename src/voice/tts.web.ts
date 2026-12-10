@@ -1,126 +1,110 @@
-// Browser TTS via speechSynthesis. Voice choice: the requested language first, then
-// ta-IN -> hi-IN -> en-IN, then any en-* voice, then the browser default.
+// Web TTS: Sarvam bulbul through the `tts` Edge Function, played with an <audio> element.
+// Same voice on every device, Tamil and Hindi included. If Sarvam is slow (> 6 s), fails, or the
+// browser refuses to play, the same text is spoken by the browser voice (browserTts.ts) instead,
+// so the counter never goes silent.
 import type { Language } from '@shared/contracts/types.ts';
 
-import { NotImplemented } from './recorderShared.ts';
+import { fetchSpeech, SPEECH_TIMEOUT_MS } from '@/lib/voice';
+
+import { createBrowserTts, NotImplemented } from './browserTts.ts';
 import type { Tts, TtsSpeakOptions } from './types.ts';
 
 export { NotImplemented };
 
-const LOCALE: Record<Language, string> = { ta: 'ta-IN', hi: 'hi-IN', en: 'en-IN' };
-const FALLBACK_ORDER = ['ta-IN', 'hi-IN', 'en-IN'];
-
-function norm(tag: string): string {
-  return tag.replace('_', '-').toLowerCase();
-}
-
-/** Pure voice picker (exported for tests). */
-export function pickVoice(voices: readonly SpeechSynthesisVoice[], lang: Language): SpeechSynthesisVoice | null {
-  const order = [LOCALE[lang], ...FALLBACK_ORDER.filter((l) => l !== LOCALE[lang])];
-  for (const tag of order) {
-    const exact = voices.find((v) => norm(v.lang) === norm(tag));
-    if (exact) return exact;
-  }
-  for (const tag of order) {
-    const prefix = norm(tag).split('-')[0];
-    const loose = voices.find((v) => norm(v.lang).startsWith(prefix));
-    if (loose) return loose;
-  }
-  return null;
-}
-
-/**
- * Splits text into sentences (exported for tests). Chrome cuts a single long utterance off after
- * about 15 seconds with some voices, so anything longer than a short echo is queued in pieces.
- */
-export function splitSentences(text: string): string[] {
-  return text
-    .split(/(?<=[.!?।])\s+/u)
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
+/** Short phrases repeat a lot ("Bill 1 closed"); keep their audio instead of paying for it again. */
+const CACHE_LIMIT = 40;
 
 export function createTts(): Tts {
-  const synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined;
-  let voices: SpeechSynthesisVoice[] = synth ? synth.getVoices() : [];
-  let pending: { text: string; lang: Language; opts?: TtsSpeakOptions } | null = null;
+  const browser = createBrowserTts();
+  const cache = new Map<string, Blob>();
+  let seq = 0;
+  let current: {
+    ctrl: AbortController;
+    audio?: HTMLAudioElement;
+    url?: string;
+    end: () => void;
+  } | null = null;
 
-  const speakNow = (text: string, lang: Language, opts?: TtsSpeakOptions) => {
-    if (!synth) {
+  const remember = (key: string, blob: Blob) => {
+    cache.delete(key);
+    cache.set(key, blob);
+    if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value as string);
+  };
+
+  // Stops what is playing or loading and reports it as ended.
+  const stop = () => {
+    const c = current;
+    current = null;
+    if (!c) return;
+    c.ctrl.abort();
+    if (c.audio) {
+      c.audio.onended = null;
+      c.audio.onerror = null;
+      c.audio.pause();
+    }
+    if (c.url) URL.revokeObjectURL(c.url);
+    c.end();
+  };
+
+  const speak = (text: string, lang: Language, opts?: TtsSpeakOptions) => {
+    seq++;
+    stop();
+    browser.cancel();
+    if (!text.trim()) {
       opts?.onEnd?.();
       return;
     }
-    synth.cancel();
-    const voice = pickVoice(voices, lang);
-    const parts = text.length > 140 ? splitSentences(text) : [text];
+    const mine = seq;
     let ended = false;
     const end = () => {
       if (ended) return;
       ended = true;
       opts?.onEnd?.();
     };
-    parts.forEach((part, i) => {
-      const u = new SpeechSynthesisUtterance(part);
-      if (voice) {
-        u.voice = voice;
-        u.lang = voice.lang;
-      } else {
-        u.lang = LOCALE[lang];
-      }
-      if (opts?.onEnd) {
-        // The last sentence ending, or any sentence failing or being cancelled, ends the whole text.
-        if (i === parts.length - 1) u.onend = end;
-        u.onerror = end;
-      }
-      synth.speak(u);
+    const ctrl = new AbortController();
+    const me = { ctrl, end } as NonNullable<typeof current>;
+    current = me;
+    const timer = setTimeout(() => ctrl.abort(), SPEECH_TIMEOUT_MS);
+
+    const fallBack = () => {
+      if (mine !== seq) return; // replaced or cancelled meanwhile: already ended
+      if (me.url) URL.revokeObjectURL(me.url);
+      current = null;
+      browser.speak(text, lang, { onEnd: end });
+    };
+
+    (async () => {
+      const key = `${lang}|${text}`;
+      const blob = cache.get(key) ?? (await fetchSpeech(text, lang, ctrl.signal));
+      remember(key, blob);
+      clearTimeout(timer);
+      if (mine !== seq) return;
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      me.audio = audio;
+      me.url = url;
+      audio.onended = () => {
+        if (mine !== seq) return;
+        current = null;
+        URL.revokeObjectURL(url);
+        end();
+      };
+      audio.onerror = fallBack;
+      await audio.play(); // rejects when autoplay is blocked: the browser voice tries instead
+    })().catch(() => {
+      clearTimeout(timer);
+      fallBack();
     });
   };
 
-  // Chrome loads voices asynchronously: refresh on voiceschanged and flush a waiting request.
-  synth?.addEventListener?.('voiceschanged', () => {
-    voices = synth.getVoices();
-    if (pending) {
-      const p = pending;
-      pending = null;
-      speakNow(p.text, p.lang, p.opts);
-    }
-  });
-
   return {
-    speak(text, lang, opts) {
-      if (!synth || !text.trim()) {
-        opts?.onEnd?.();
-        return;
-      }
-      if (voices.length === 0) voices = synth.getVoices();
-      if (voices.length === 0) {
-        // Not loaded yet: remember the latest request; speak when voiceschanged fires.
-        // Also fall back after 700 ms (some browsers never fire the event or have no voices).
-        synth.cancel();
-        pending?.opts?.onEnd?.(); // the request this one replaces will never be spoken
-        const mine = { text, lang, opts };
-        pending = mine;
-        setTimeout(() => {
-          if (pending === mine) {
-            pending = null;
-            speakNow(text, lang, opts);
-          }
-        }, 700);
-        return;
-      }
-      pending = null;
-      speakNow(text, lang, opts);
-    },
+    speak,
     cancel() {
-      pending?.opts?.onEnd?.();
-      pending = null;
-      synth?.cancel();
+      seq++;
+      stop();
+      browser.cancel();
     },
-    hasVoice(lang) {
-      if (!synth) return false;
-      if (voices.length === 0) voices = synth.getVoices();
-      if (voices.length === 0) return null; // Chrome has not loaded its voice list yet
-      return voices.some((v) => norm(v.lang).startsWith(lang));
-    },
+    // Sarvam speaks Tamil, Hindi and English on every device.
+    hasVoice: () => true,
   };
 }
