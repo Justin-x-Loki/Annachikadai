@@ -71,6 +71,9 @@ export interface NewProductDraft {
   price_paise: number | null;
   mrp_paise: number | null;
   qty: number | null;
+  /** Set when the details were read from a photo (round 4 stage 3). */
+  brand?: string | null;
+  source?: 'voice' | 'image';
 }
 
 /** An utterance split in spoken order. */

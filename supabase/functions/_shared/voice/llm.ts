@@ -41,20 +41,29 @@ export function modelParams(_model: string): Record<string, unknown> {
   return { reasoning: { effort: 'low' } };
 }
 
+/** A user message: plain text, or content parts (text + image_url) for vision models. */
+export type UserContent = string | ({ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } })[];
+
 /** The stable system block carries cache_control for Anthropic models (OpenRouter passes it through). */
-export function buildMessages(model: string, system: string, user: string): unknown[] {
+export function buildMessages(model: string, system: string, user: UserContent): unknown[] {
   const systemMessage = model.startsWith('anthropic/')
     ? { role: 'system', content: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] }
     : { role: 'system', content: system };
   return [systemMessage, { role: 'user', content: user }];
 }
 
-export function buildRequestBody(model: string, system: string, user: string, tools: readonly ToolDef[]): Record<string, unknown> {
+export function buildRequestBody(
+  model: string,
+  system: string,
+  user: UserContent,
+  tools: readonly ToolDef[] | readonly GenericTool[],
+  toolChoice: unknown = 'auto',
+): Record<string, unknown> {
   return {
     model,
     messages: buildMessages(model, system, user),
     tools,
-    tool_choice: 'auto',
+    tool_choice: toolChoice,
     max_tokens: 800,
     provider: { sort: 'latency' },
     ...modelParams(model),
@@ -90,9 +99,15 @@ function isMalformed(calls: readonly ProposedCall[], allowed: ReadonlySet<string
   return calls.some((c) => !c.parsed || !allowed.has(c.name));
 }
 
+/** A function tool that is not an intent (the vision reader's report_product). */
+export interface GenericTool {
+  type: 'function';
+  function: { name: string; description: string; parameters: Record<string, unknown> };
+}
+
 export async function callLlm(
   cfg: LlmConfig,
-  input: { system: string; user: string; tools: readonly ToolDef[] },
+  input: { system: string; user: UserContent; tools: readonly ToolDef[] | readonly GenericTool[]; toolChoice?: unknown },
 ): Promise<LlmResult> {
   const doFetch = cfg.fetchImpl ?? fetch;
   const allowed = new Set(input.tools.map((t) => t.function.name as string));
@@ -110,7 +125,7 @@ export async function callLlm(
           'Content-Type': 'application/json',
           'X-Title': 'Annachikadai',
         },
-        body: JSON.stringify(buildRequestBody(model, input.system, input.user, input.tools)),
+        body: JSON.stringify(buildRequestBody(model, input.system, input.user, input.tools, input.toolChoice)),
         signal: AbortSignal.timeout(cfg.timeoutMs ?? LLM_TIMEOUT_MS),
       });
       const data = await res.json().catch(() => null);

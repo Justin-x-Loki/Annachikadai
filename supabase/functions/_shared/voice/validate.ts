@@ -734,7 +734,7 @@ function newProductIntents(
   const candidate = {
     type: 'add_product' as const,
     name: d.name.slice(0, 120),
-    brand: brandOf(d.name, pool.brands),
+    brand: d.brand !== undefined ? d.brand : brandOf(d.name, pool.brands),
     ...(d.pack_size !== null ? { pack_size: d.pack_size } : {}),
     ...(d.unit ? { unit: d.unit } : {}),
     is_loose: d.is_loose,
@@ -744,7 +744,7 @@ function newProductIntents(
     expiry: l.expiry ?? null,
     needs_confirm: true as const,
     ...(near.length ? { alternatives: near } : {}),
-    source: 'voice' as const,
+    source: d.source ?? ('voice' as const),
   };
   const parsed = AddProductIntent.safeParse(candidate);
   if (!parsed.success) {

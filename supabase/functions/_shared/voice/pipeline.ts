@@ -7,7 +7,10 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Language } from '../contracts/types.ts';
 import type { Intent } from '../contracts/intents.ts';
 import {
+  base64ByteLength,
   ExpiringItemSchema,
+  MAX_IMAGE_BYTES,
+  stripDataUrl,
   type ExpiringItem,
   type ParsedVoiceRequest,
   type StockAnswer,
@@ -30,6 +33,7 @@ import { buildKeyterms, SttError, transcribe, type SttResult } from './stt.ts';
 import { toolsFor } from './tools.ts';
 import type { SegmentInfo } from './types.ts';
 import { validateCalls } from './validate.ts';
+import { parseVisionModels, resolvePhoto, type VisionOutcome } from './vision.ts';
 
 export class VoiceHttpError extends Error {
   constructor(
@@ -56,6 +60,8 @@ export interface PipelineEnv {
   openrouterApiKey: string;
   /** Primary model first, then fallbacks. */
   llmModels: readonly string[];
+  /** Round 4: vision model first (LLM_VISION_MODEL), then fallbacks. Default: parseVisionModels(''). */
+  visionModels?: readonly string[];
   fetchImpl?: typeof fetch;
 }
 
@@ -92,6 +98,8 @@ export interface PipelineResult {
     prenormalise: string[];
     /** True when the catalogue digest was sent to the LLM (some segment was weak). */
     rescue: boolean;
+    /** Round 4: what the photo read did. */
+    vision?: Omit<VisionOutcome, 'ms'>;
   };
 }
 
@@ -216,6 +224,8 @@ export async function runPipeline(args: {
   const { client, userId, env, request: req } = args;
   const t0 = args.startedAt ?? performance.now();
   if (!UUID.test(req.shop_id)) throw new VoiceHttpError('bad_request', 'shop_id must be a UUID', 400);
+  const imageBase64 = req.image_base64 ? stripDataUrl(req.image_base64) : null;
+  if (imageBase64 && base64ByteLength(imageBase64) > MAX_IMAGE_BYTES) throw new VoiceHttpError('bad_request', 'image_too_large: image must be at most 1.5 MB', 400);
 
   // Cold-cache policy: STT does NOT wait for a cold catalogue (that would serialise the two slowest
   // calls). The command and hero keyterms need no catalogue, so they are sent on a cold isolate too;
@@ -270,6 +280,22 @@ export async function runPipeline(args: {
           return [plain];
         });
   timings.match_ms = ms(tMatch);
+
+  // ---- photo (owner only): "idha add panniko" + an image -> read the pack, match the catalogue.
+  let vision: VisionOutcome | null = null;
+  timings.vision_ms = 0;
+  if (req.mode === 'owner' && imageBase64) {
+    vision = await resolvePhoto({
+      segments: usable,
+      imageBase64,
+      shop,
+      apiKey: env.openrouterApiKey,
+      models: env.visionModels ?? parseVisionModels(undefined, undefined),
+      today,
+      fetchImpl: env.fetchImpl,
+    });
+    timings.vision_ms = vision.ms;
+  }
 
   const language: Language =
     languageOf(stt?.value.language) ?? req.language_hint ?? mostCommon(built.chunkLanguages) ?? 'en';
@@ -381,6 +407,7 @@ export async function runPipeline(args: {
       normalised_transcript: normalised,
       prenormalise: built.prenormalised.changes,
       rescue: digest !== undefined,
+      ...(vision && vision.status !== 'skipped' ? { vision: { status: vision.status, read: vision.read, model: vision.model, attempts: vision.attempts, shop_product_id: vision.shop_product_id } } : {}),
     },
   };
 }
