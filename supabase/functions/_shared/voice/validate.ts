@@ -672,7 +672,9 @@ function priceIntents(
     if (!last) return [{ position: l.index, intent: { type: 'set_price', price_paise: price, applies_to: 'last_item' } }];
     if (last.items.length === 1) {
       const id = last.items[0]?.shop_product_id;
-      return [{ position: l.index, intent: { type: 'set_price', ...(id ? { shop_product_id: id } : {}), price_paise: price, applies_to: 'last_item' } }];
+      // After a bill line, "rendu 20 rupees" is far more likely a sale than a new rate: ask first.
+      const confirm = last.type === 'add_items';
+      return [{ position: l.index, intent: { type: 'set_price', ...(id ? { shop_product_id: id } : {}), price_paise: price, applies_to: 'last_item', ...(confirm ? { needs_confirm: true } : {}) } }];
     }
     notes.push(`set_price "${l.raw}": last action had ${last.items.length} items`);
     const options = last.items.flatMap((i) => (i.shop_product_id ? [{ shop_product_id: i.shop_product_id, label: i.name }] : []));

@@ -131,6 +131,13 @@ describe('set_price', () => {
     expect(intents('onnu 50 rs', { last_action: pending })).toEqual([{ type: 'set_price', price_paise: 5000, applies_to: 'last_item' }]);
   });
 
+  it('review r4: "rendu 20 rupees" right after billing one item asks before changing its rate', () => {
+    const billed = { type: 'add_items' as const, items: [{ shop_product_id: 'sp-sugar', name: 'Sugar' }] };
+    expect(intents('rendu 20 rupees', { last_action: billed })).toEqual([
+      { type: 'set_price', shop_product_id: 'sp-sugar', price_paise: 2000, applies_to: 'last_item', needs_confirm: true },
+    ]);
+  });
+
   it('"onnu 50 rs" with no context: last_item without an id (the client knows its last item)', () => {
     expect(intents('onnu 50 rs')).toEqual([{ type: 'set_price', price_paise: 5000, applies_to: 'last_item' }]);
   });
