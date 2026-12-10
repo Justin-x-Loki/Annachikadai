@@ -6,7 +6,7 @@ import type { Language, Uuid } from '@shared/contracts/types.ts';
 import type { VoiceRequest, VoiceResponse } from '@shared/contracts/voice.ts';
 import { create } from 'zustand';
 
-import { createProduct, getExpiring, markOrderReady, setPrice, type NewProductInput } from '@/lib/db.ts';
+import { createProduct, getExpiring, markOrderReady, setExpiry, setPrice, type NewProductInput } from '@/lib/db.ts';
 import { getUiLanguage, t } from '@/lib/i18n.ts';
 import { invokeVoice, invokeVoiceAudio, ttsLanguage, type VoiceCallError } from '@/lib/voice.ts';
 import { useSession } from '@/session/store.ts';
@@ -128,6 +128,8 @@ function getTts(): Tts | null {
 }
 
 let replyLang: Language = 'en';
+/** create_product in flight (confirmProduct). */
+let confirming = false;
 let seq = 0;
 let runSeq = 0;
 
@@ -210,6 +212,8 @@ export function liveDeps(index: CatalogueIndex): OwnerVoiceDeps {
       const items = useOwnerVoice.getState().lastAction?.items ?? [];
       return items.length === 1 ? items[0]! : null;
     },
+    lastActionType: () => useOwnerVoice.getState().lastAction?.type ?? null,
+    restoreExpiry: (id, expiresOn) => withTimeout(setExpiry({ p_shop_product_id: id, p_expires_on: expiresOn })),
     pendingProduct: () => useOwnerVoice.getState().proposal?.draft.name ?? null,
     getExpiring: () => withTimeout(getExpiring(7)),
   };
@@ -300,6 +304,12 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
   const handle = async (resp: VoiceResponse, index: CatalogueIndex) => {
     replyLang = resp.reply_language ?? ttsLanguage(resp.language);
     if (await answerPending(resp.transcript)) {
+      set({ heard: { summary: null, raw: resp.transcript } });
+      return true;
+    }
+    // "seri" / "ok" / "haan" with nothing waiting (a bystander, the TV, a late answer): never turn
+    // it into chips or items. The server reads such words as an unknown product and asks "which one?".
+    if (yesNo(resp.transcript) === 'yes') {
       set({ heard: { summary: null, raw: resp.transcript } });
       return true;
     }
@@ -411,6 +421,10 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
         liveDeps(index),
         null,
       );
+      // "onnu 50 rs" next refers to this receipt, not to whatever the previous command touched.
+      if (outcome.kind !== 'error') {
+        set({ lastAction: { type: 'receive_stock', items: [{ shop_product_id: p.shop_product_id, name: p.label }] } });
+      }
       show(outcome, { keepClarifications: true });
     },
 
@@ -421,7 +435,9 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
 
     async confirmProduct(input) {
       const p = get().proposal;
-      if (!p) return;
+      // One create per card: a double tap, or a tap racing a spoken "seri", must not call
+      // create_product twice (two calls can create the item twice with double the stock).
+      if (!p || confirming) return;
       let args = input;
       if (!args) {
         const check = draftToInput(p.draft);
@@ -433,6 +449,9 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
         }
         args = check.input;
       }
+      confirming = true;
+      // Called from inside a voice round trip ("seri") busy is already set: leave it to run().
+      const wasBusy = get().busy;
       set({ busy: true });
       try {
         const res = await withTimeout(createProduct(args));
@@ -466,7 +485,8 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
         say(text, true);
         finished(false, text);
       } finally {
-        set({ busy: false });
+        confirming = false;
+        if (!wasBusy) set({ busy: false });
       }
     },
 

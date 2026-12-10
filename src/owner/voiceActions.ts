@@ -110,6 +110,10 @@ export interface OwnerVoiceDeps {
   setPrice(shopProductId: Uuid, pricePaise: number): Promise<PriceChange>;
   /** The one item the previous voice command touched (context.last_action), for "onnu 50 rs". */
   lastItem(): { shop_product_id?: Uuid; name: string } | null;
+  /** Type of the previous voice command's last_action ("onnu 50 rs" after a bill line asks first). */
+  lastActionType?(): 'add_items' | 'receive_stock' | 'add_product' | null;
+  /** rpc set_expiry: Undo of a dated receipt puts the shelf's previous expiry back. */
+  restoreExpiry?(shopProductId: Uuid, expiresOn: string | null): Promise<unknown>;
   /** Name of the new item waiting on the confirm card, or null. */
   pendingProduct(): string | null;
   /** rpc get_expiring (client copy; used when the reply carries no list). */
@@ -337,10 +341,15 @@ export async function runSteps(
       }
       case 'receive': {
         const done: ReceiveItem[] = [];
+        /** Dated receipts that moved the shelf's expiry: Undo puts the previous date back. */
+        const dates = new Map<Uuid, string | null>();
         for (const it of step.items) {
           try {
             const res = it.expiry ? await deps.receive(it.shop_product_id, it.qty, it.expiry) : await deps.receive(it.shop_product_id, it.qty);
             done.push(it);
+            if (it.expiry && res.previous_expires_on !== undefined && res.previous_expires_on !== (res.expires_on ?? null) && !dates.has(it.shop_product_id)) {
+              dates.set(it.shop_product_id, res.previous_expires_on);
+            }
             const item = deps.catalogue.get(it.shop_product_id);
             const unit = item ? stockUnit(item) : '';
             stock.push({
@@ -357,6 +366,14 @@ export async function runSteps(
             label: t('voice.undoStock'),
             run: async () => {
               for (const it of [...done].reverse()) await deps.unreceive(it.shop_product_id, it.qty);
+              // adjust_stock keeps the receipt's (earlier) date after the stock goes back down.
+              for (const [id, prev] of dates) {
+                try {
+                  await deps.restoreExpiry?.(id, prev);
+                } catch {
+                  // the shelf emptied meanwhile (the date is cleared anyway) or the rpc is missing
+                }
+              }
             },
           };
         }
@@ -378,11 +395,18 @@ export async function runSteps(
           }
           id = deps.lastItem()?.shop_product_id;
         }
-        if (!id || !deps.catalogue.get(id)) {
+        const target = id ? deps.catalogue.get(id) : undefined;
+        if (!id || !target) {
           asks.push(t('voice.whichItemRate'));
           break;
         }
-        if (intent.needs_confirm) {
+        // Ask before writing when the rate moves more than 3x, or when "onnu 50 rs" would land on a
+        // bill line (the last command billed an item): "rendu 20 rupees" at the counter is a sale,
+        // not a new catalogue rate.
+        const ratio = target.price_paise > 0 ? intent.price_paise / target.price_paise : 1;
+        const jump = ratio > PRICE_JUMP_FACTOR || ratio < 1 / PRICE_JUMP_FACTOR;
+        const afterBillLine = intent.applies_to === 'last_item' && deps.lastActionType?.() === 'add_items';
+        if (intent.needs_confirm || jump || afterBillLine) {
           priceConfirm = { shop_product_id: id, name: nameOf(id), price_paise: intent.price_paise };
           asks.push(t('voice.confirmRate', { name: nameOf(id), price: formatINR(intent.price_paise) }));
           break;
@@ -499,6 +523,9 @@ export function runIntents(
 ): Promise<VoiceOutcome> {
   return runSteps(splitIntents(resp.intents), deps, resp);
 }
+
+/** set_price that moves the rate more than this factor is confirmed first (same as the server). */
+export const PRICE_JUMP_FACTOR = 3;
 
 export type ChipResult = { steps: Step[] } | { needQty: Uuid } | { askAgain: true };
 

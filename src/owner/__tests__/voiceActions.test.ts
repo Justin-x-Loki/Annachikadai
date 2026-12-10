@@ -514,6 +514,53 @@ describe('receive_stock with expiry', () => {
   });
 });
 
+describe('review r4: price writes that need a confirm', () => {
+  it('a rate that moves more than 3x is confirmed first even without needs_confirm', async () => {
+    const h = harness();
+    const out = await runIntents(reply([{ type: 'set_price', shop_product_id: 'surf-s', price_paise: 25000 }], 'Surf: rate ₹250'), h.deps);
+    expect(h.deps.setPrice).not.toHaveBeenCalled();
+    expect(out.priceConfirm).toEqual({ shop_product_id: 'surf-s', name: 'Surf Excel Easy Wash 500 g', price_paise: 25000 });
+  });
+
+  it('"rendu 20 rupees" right after billing an item does not change its rate silently', async () => {
+    const h = harness();
+    const deps = { ...h.deps, lastActionType: () => 'add_items' as const };
+    const out = await runIntents(reply([{ type: 'set_price', shop_product_id: 'sugar', price_paise: 2000, applies_to: 'last_item' }], 'Sugar: rate ₹20'), deps);
+    expect(h.deps.setPrice).not.toHaveBeenCalled();
+    expect(out.kind).toBe('ask');
+    expect(out.priceConfirm?.shop_product_id).toBe('sugar');
+  });
+
+  it('after a stock receipt "onnu 50 rs" still writes at once (with Undo)', async () => {
+    const h = harness();
+    const deps = { ...h.deps, lastActionType: () => 'receive_stock' as const };
+    await runIntents(reply([{ type: 'set_price', shop_product_id: 'surf-s', price_paise: 5000, applies_to: 'last_item' }], 'Surf: rate ₹50'), deps);
+    expect(h.deps.setPrice).toHaveBeenCalledWith('surf-s', 5000);
+  });
+});
+
+describe('review r4: Undo of a dated receipt', () => {
+  it('puts the shelf\'s previous expiry back (adjust_stock keeps the earlier date)', async () => {
+    const h = harness();
+    const restoreExpiry = vi.fn(async () => ({}));
+    const receive = vi.fn(async (id: string, qty: number) => ({ shop_product_id: id, name: 'Surf', stock: 23, delta: qty, type: 'receipt' as const, movement_id: 'm', expires_on: '2026-12-11', previous_expires_on: '2027-06-30' }));
+    const deps = { ...h.deps, receive, restoreExpiry };
+    const out = await runIntents(reply([{ type: 'receive_stock', items: [{ shop_product_id: 'surf-s', qty: 10, expiry: '2026-12-11' }] }]), deps);
+    await out.undo!.run();
+    expect(h.deps.unreceive).toHaveBeenCalledWith('surf-s', 10);
+    expect(restoreExpiry).toHaveBeenCalledWith('surf-s', '2027-06-30');
+  });
+
+  it('no date change (or no date heard): nothing to restore', async () => {
+    const h = harness();
+    const restoreExpiry = vi.fn(async () => ({}));
+    const receive = vi.fn(async (id: string, qty: number) => ({ shop_product_id: id, name: 'Surf', stock: 23, delta: qty, type: 'receipt' as const, movement_id: 'm', expires_on: '2026-12-11', previous_expires_on: '2026-12-11' }));
+    const out = await runIntents(reply([{ type: 'receive_stock', items: [{ shop_product_id: 'surf-s', qty: 10, expiry: '2026-12-20' }, { shop_product_id: 'sugar', qty: 2 }] }]), { ...h.deps, receive, restoreExpiry });
+    await out.undo!.run();
+    expect(restoreExpiry).not.toHaveBeenCalled();
+  });
+});
+
 describe('add_product', () => {
   it('opens the confirm card prefilled; nothing is written', async () => {
     const h = harness();

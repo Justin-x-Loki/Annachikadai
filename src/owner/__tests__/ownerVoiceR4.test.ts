@@ -172,3 +172,43 @@ describe('rate confirm and chips', () => {
     expect(useBillStore.getState().bills).toEqual({});
   });
 });
+
+describe('review r4 regressions', () => {
+  const draft = { name: 'Tiger', brand: '', pack: '100 g', is_loose: false, unit: 'g' as const, rate: '5', mrp: '', qty: '20', expiry: '' };
+
+  it('a double-tapped Confirm (or a tap racing "seri") calls create_product once', async () => {
+    useOwnerVoice.setState({ proposal: { draft, alternatives: [], source: 'voice', key: 1 } });
+    let resolve!: (v: unknown) => void;
+    createProduct.mockImplementation(() => new Promise((r) => (resolve = r)));
+    const a = useOwnerVoice.getState().confirmProduct();
+    const b = useOwnerVoice.getState().confirmProduct();
+    resolve({ shop_product_id: 'n', product_id: 'p', name: 'Tiger', stock: 20, created: true });
+    await Promise.all([a, b]);
+    expect(createProduct).toHaveBeenCalledTimes(1);
+    expect(useOwnerVoice.getState().undo).not.toBeNull();
+  });
+
+  it('confirming from the card while a voice request is in flight leaves that request busy', async () => {
+    useOwnerVoice.setState({ busy: true, proposal: { draft, alternatives: [], source: 'voice', key: 1 } });
+    createProduct.mockResolvedValue({ shop_product_id: 'n', product_id: 'p', name: 'Tiger', stock: 20, created: true });
+    await useOwnerVoice.getState().confirmProduct();
+    expect(useOwnerVoice.getState().busy).toBe(true);
+  });
+
+  it('a bare "seri" / "ok" with nothing waiting changes nothing and shows no chips', async () => {
+    invokeVoiceAudio.mockResolvedValue({
+      ...reply([{ type: 'ask_clarification', question: 'Which one did you mean?', options: [{ shop_product_id: 'surf-s', label: 'Surf' }], spoken_phrase: 'seri', then: 'add_items' }], 'Which one did you mean?'),
+      transcript: 'seri',
+    });
+    await useOwnerVoice.getState().sendAudio(new Blob(['x']));
+    expect(useOwnerVoice.getState().clarifications).toEqual([]);
+    expect(speak).not.toHaveBeenCalled();
+  });
+
+  it('after a "how many came?" receipt, "onnu 50 rs" refers to that item (last_action updated)', async () => {
+    useOwnerVoice.setState({ lastAction: { type: 'add_items', items: [{ shop_product_id: 'other', name: 'Other' }] }, qtyPrompt: { shop_product_id: 'surf-s', label: 'Surf Excel Easy Wash 500 g' } });
+    receiveStock.mockResolvedValue({ shop_product_id: 'surf-s', name: surf.name, stock: 23, delta: 10, type: 'receipt', movement_id: 'm' });
+    await useOwnerVoice.getState().pickQty(10);
+    expect(useOwnerVoice.getState().lastAction).toEqual({ type: 'receive_stock', items: [{ shop_product_id: 'surf-s', name: 'Surf Excel Easy Wash 500 g' }] });
+  });
+});
