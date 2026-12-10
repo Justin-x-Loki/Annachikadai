@@ -15,3 +15,5 @@ export type { SeedBill, SeedSale } from './history.ts';
 export { HERO_LOW_STOCK, HERO_ZERO_STOCK, buildShopProducts, shopPricePaise } from './stock.ts';
 export type { SeedAlias, SeedProduct, SeedShop, SeedShopProduct } from './types.ts';
 export { hash32, normalisePhrase } from './util.ts';
+export { EXPIRY_CANDIDATES, EXPIRY_OFFSETS, addDaysIso, buildExpiries } from './expiry.ts';
+export type { SeedExpiry } from './expiry.ts';

@@ -167,6 +167,7 @@ const GROUPS: [string, Group][] = [
   ['aavin-ghee-200ml', { ta: ['nei', 'aavin nei', 'chinna nei'], hi: ['ghee', 'aavin ghee', 'chhota ghee'], en: ['ghee', 'aavin ghee 200 ml'] }],
   ['aavin-ghee-500ml', { ta: ['aavin nei 500', 'arai litre nei'], hi: ['aavin ghee 500'], en: ['aavin ghee 500 ml'] }],
   ['amul-ghee-1l', { en: ['amul ghee', 'amul ghee 1 litre'], hi: ['amul ghee', 'desi ghee'], ta: ['amul nei'] }],
+  ['modern-bread-400g', { en: ['bread', 'bread packet', 'sandwich bread', 'modern bread'], ta: ['bredu', 'bread pocket'], hi: ['double roti', 'pav', 'bread wala'] }],
   ['amul-paneer-200g', { en: ['paneer', 'amul paneer'], hi: ['paneer', 'amul paneer'], ta: ['paneer packet'] }],
 
   // --- detergents ---

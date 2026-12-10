@@ -340,6 +340,7 @@ export type Database = {
       }
       shop_products: {
         Row: {
+          expires_on: string | null
           id: string
           price_paise: number
           product_id: string
@@ -349,6 +350,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          expires_on?: string | null
           id?: string
           price_paise: number
           product_id: string
@@ -358,6 +360,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          expires_on?: string | null
           id?: string
           price_paise?: number
           product_id?: string
@@ -391,6 +394,8 @@ export type Database = {
           is_test: boolean
           languages: string[]
           name: string
+          onboarded_at: string | null
+          ui_language: string | null
           upi_vpa: string
         }
         Insert: {
@@ -400,6 +405,8 @@ export type Database = {
           is_test?: boolean
           languages?: string[]
           name: string
+          onboarded_at?: string | null
+          ui_language?: string | null
           upi_vpa: string
         }
         Update: {
@@ -409,6 +416,8 @@ export type Database = {
           is_test?: boolean
           languages?: string[]
           name?: string
+          onboarded_at?: string | null
+          ui_language?: string | null
           upi_vpa?: string
         }
         Relationships: []

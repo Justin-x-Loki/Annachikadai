@@ -103,9 +103,23 @@ function positive(qty: number): number {
   return Math.round(qty * 1000) / 1000;
 }
 
-/** Receive stock (ledger type 'receipt'). `qty` in packs, or kg / l for loose goods. */
-export function receiveStock(shopProductId: Uuid, qty: number, reason: string | null = 'Stock received'): Promise<StockAdjustment> {
-  return adjustStock({ p_shop_product_id: shopProductId, p_delta: positive(qty), p_reason: reason });
+/**
+ * Receive stock (ledger type 'receipt'). `qty` in packs, or kg / l for loose goods.
+ * `expiresOn` (YYYY-MM-DD, needs migration 0016): the new stock's expiry. The item keeps the
+ * nearer of the two dates when it still had stock.
+ */
+export function receiveStock(
+  shopProductId: Uuid,
+  qty: number,
+  reason: string | null = 'Stock received',
+  expiresOn?: string | null,
+): Promise<StockAdjustment> {
+  return adjustStock({
+    p_shop_product_id: shopProductId,
+    p_delta: positive(qty),
+    p_reason: reason,
+    ...(expiresOn ? { p_expires_on: expiresOn } : {}),
+  });
 }
 
 /** Take stock off the shelf count (ledger type 'adjustment'): damage, expiry, a recount. */

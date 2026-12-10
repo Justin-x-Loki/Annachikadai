@@ -11,13 +11,31 @@ import type {
 } from '@shared/contracts/types.ts';
 
 import type { Database } from './database.types.ts';
-import type { ClientRpcArgs, ClientRpcName, ClientRpcReturns } from './rpcTypes.ts';
+import type {
+  ClientRpcArgs,
+  ClientRpcName,
+  ClientRpcReturns,
+  CreatedProduct,
+  ExpiringItem,
+  ExpiryChange,
+  PriceChange,
+  StockAdjustment,
+} from './rpcTypes.ts';
 import { supabase } from './supabase.ts';
 
 type ProductRow = Database['public']['Tables']['products']['Row'];
 type ShopProductRow = Database['public']['Tables']['shop_products']['Row'];
 type ShopRow = Database['public']['Tables']['shops']['Row'];
 type ProfileRow = Database['public']['Tables']['profiles']['Row'];
+
+/** The owner's shop: the shared Shop plus the round-4 settings (0015). Null on an older database. */
+export interface OwnerShop extends Shop {
+  ui_language: Language | null;
+  onboarded_at: string | null;
+}
+
+/** A catalogue item with its nearest expiry (0016); null when not tracked. */
+export type StockCatalogueItem = CatalogueItem & { expires_on: string | null };
 
 /** shop_products row with its embedded product (select `*, products(*)`). */
 export type ShopProductWithProduct = ShopProductRow & { products: ProductRow | null };
@@ -74,6 +92,25 @@ export function toShop(row: ShopRow): Shop {
   };
 }
 
+const UI_LANGS: readonly Language[] = ['ta', 'hi', 'en'];
+
+/** Shop row to OwnerShop. Missing columns (database without 0015) read as null. */
+export function toOwnerShop(row: Partial<ShopRow> & ShopRowBase): OwnerShop {
+  const lang = row.ui_language ?? null;
+  return {
+    ...toShop(row as ShopRow),
+    ui_language: lang && (UI_LANGS as string[]).includes(lang) ? (lang as Language) : null,
+    onboarded_at: row.onboarded_at ?? null,
+  };
+}
+type ShopRowBase = Pick<ShopRow, 'id' | 'name' | 'area' | 'upi_vpa' | 'languages' | 'is_test'>;
+
+/** CatalogueItem plus expires_on (missing column = null). */
+export function toStockCatalogueItem(row: ShopProductWithProduct): StockCatalogueItem | null {
+  const item = toCatalogueItem(row);
+  return item ? { ...item, expires_on: row.expires_on ?? null } : null;
+}
+
 export function toProfile(row: ProfileRow): Profile {
   return {
     user_id: row.user_id,
@@ -94,10 +131,10 @@ export async function listShops(): Promise<Shop[]> {
   return data.map(toShop);
 }
 
-export async function getShop(id: Uuid): Promise<Shop | null> {
+export async function getShop(id: Uuid): Promise<OwnerShop | null> {
   const { data, error } = await supabase.from('shops').select('*').eq('id', id).maybeSingle();
   if (error) throw toDbError(error);
-  return data ? toShop(data) : null;
+  return data ? toOwnerShop(data) : null;
 }
 
 export interface TodayBill {
@@ -140,8 +177,8 @@ export async function getTodayBills(shopId: Uuid): Promise<TodayBill[]> {
 
 const PAGE = 1000;
 
-export async function getCatalogue(shopId: Uuid): Promise<CatalogueItem[]> {
-  const items: CatalogueItem[] = [];
+export async function getCatalogue(shopId: Uuid): Promise<StockCatalogueItem[]> {
+  const items: StockCatalogueItem[] = [];
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await supabase
       .from('shop_products')
@@ -151,7 +188,7 @@ export async function getCatalogue(shopId: Uuid): Promise<CatalogueItem[]> {
       .range(from, from + PAGE - 1);
     if (error) throw toDbError(error);
     for (const row of data as ShopProductWithProduct[]) {
-      const item = toCatalogueItem(row);
+      const item = toStockCatalogueItem(row);
       if (item) items.push(item);
     }
     if (data.length < PAGE) break;
@@ -198,10 +235,71 @@ export const pickupOrder = (args: RpcArgs<'pickup_order'>) => callRpc('pickup_or
 export const upsertAlias = (args: RpcArgs<'upsert_alias'>) => callRpc('upsert_alias', args);
 export const getSubstitutes = (args: RpcArgs<'get_substitutes'>) =>
   callRpc('get_substitutes', args);
-/** Owner: receive (delta > 0) or correct (delta < 0) stock of one item. Returns the new stock. */
-export const adjustStock = (args: ClientRpcArgs<'adjust_stock'>) => callRpc('adjust_stock', args);
-/** Owner: everything the morning briefing card needs, in one call. */
-export const setPrice = (args: ClientRpcArgs<'set_price'>) => callRpc('set_price', args);
+/**
+ * Owner: receive (delta > 0) or correct (delta < 0) stock of one item. Returns the new stock.
+ * `p_expires_on` (YYYY-MM-DD, receipts only) needs migration 0016; when it is left out (or
+ * undefined) the 0010 three-argument form is called, which every database has.
+ */
+export const adjustStock = (args: ClientRpcArgs<'adjust_stock'>): Promise<StockAdjustment> => {
+  const { p_expires_on, ...rest } = args;
+  return p_expires_on === undefined
+    ? callRpc('adjust_stock', rest)
+    : callRpc('adjust_stock', { ...rest, p_expires_on });
+};
+/** Owner: new selling price. `above_mrp` (0018) is true when a pack now costs more than its MRP. */
+export const setPrice = (args: ClientRpcArgs<'set_price'>): Promise<PriceChange> =>
+  callRpc('set_price', args);
+/** Owner: set (YYYY-MM-DD) or clear (null) an item's nearest expiry (0016). */
+export const setExpiry = (args: ClientRpcArgs<'set_expiry'>): Promise<ExpiryChange> =>
+  callRpc('set_expiry', args);
+/** Owner: items with stock that expire within `days` (default 7), past ones included (0016). */
+export const getExpiring = (days = 7): Promise<ExpiringItem[]> =>
+  callRpc('get_expiring', { p_days: days });
+/** Owner: change language / UPI ID / shop name; omitted fields stay as they are (0015). */
+export async function updateShopSettings(input: {
+  ui_language?: Language;
+  upi_vpa?: string;
+  name?: string;
+}): Promise<OwnerShop> {
+  const row = await callRpc('update_shop_settings', {
+    p_ui_language: input.ui_language ?? null,
+    p_upi_vpa: input.upi_vpa ?? null,
+    p_name: input.name ?? null,
+  });
+  return toOwnerShop(row as unknown as ShopRow);
+}
+
+export interface NewProductInput {
+  name: string;
+  brand?: string | null;
+  category?: string | null;
+  /** Pack goods: the pack size in `unit` (e.g. 500 with 'g'). Ignored for loose goods. */
+  pack_size?: number | null;
+  unit: Unit;
+  is_loose: boolean;
+  /** Printed MRP in paise; null = same as the price. */
+  mrp_paise?: number | null;
+  price_paise: number;
+  /** Opening stock: packs, or kg / l for loose goods. */
+  qty: number;
+  /** YYYY-MM-DD nearest expiry of the opening stock. */
+  expiry?: string | null;
+}
+
+/** Owner: add a new item to the shop (0017). `created: false` = it was already there, unchanged. */
+export const createProduct = (p: NewProductInput): Promise<CreatedProduct> =>
+  callRpc('create_product', {
+    p_name: p.name,
+    p_brand: p.brand ?? null,
+    p_category: p.category ?? null,
+    p_pack_size: p.is_loose ? null : (p.pack_size ?? null),
+    p_unit: p.unit,
+    p_is_loose: p.is_loose,
+    p_mrp_paise: p.mrp_paise ?? null,
+    p_price_paise: p.price_paise,
+    p_qty: p.qty,
+    p_expiry: p.expiry ?? null,
+  });
 
 export interface StockLogEntry {
   id: Uuid;

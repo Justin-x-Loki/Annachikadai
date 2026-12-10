@@ -1,9 +1,9 @@
 import type { Session, User } from '@supabase/supabase-js';
 import { create } from 'zustand';
 
-import type { Profile, Shop } from '@shared/contracts/types.ts';
+import type { Profile } from '@shared/contracts/types.ts';
 
-import { getMyProfile, getShop } from '../lib/db.ts';
+import { getMyProfile, getShop, type OwnerShop } from '../lib/db.ts';
 import { clearBillScope, setBillScope } from '../owner/billStore.ts';
 import {
   isSupabaseConfigured,
@@ -19,12 +19,14 @@ export interface SessionState {
   user: User | null;
   profile: Profile | null;
   /** Owners only. */
-  shop: Shop | null;
+  shop: OwnerShop | null;
   error: string | null;
   init: () => void;
   signInAsOwner: (shopIndex: number) => Promise<void>;
   signInAsCustomer: () => Promise<void>;
   signOut: () => Promise<void>;
+  /** Replaces the owner's shop after a settings change (same shop id only). */
+  setShop: (shop: OwnerShop) => void;
 }
 
 const OWNER_PREFIX = process.env.EXPO_PUBLIC_DEMO_OWNER_EMAIL_PREFIX;
@@ -50,7 +52,7 @@ export const useSession = create<SessionState>((set, get) => {
       const profile = await getMyProfile();
       if (seq !== loadSeq) return;
       if (!profile) throw new Error('No profile found for this account');
-      let shop: Shop | null = null;
+      let shop: OwnerShop | null = null;
       if (profile.role === 'owner') {
         if (!profile.shop_id) throw new Error('Owner account has no shop');
         shop = await getShop(profile.shop_id);
@@ -119,6 +121,10 @@ export const useSession = create<SessionState>((set, get) => {
       }
       const { error } = await supabase.auth.signInAnonymously();
       if (error) throw new Error('Could not start as customer. Please try again.');
+    },
+
+    setShop(shop) {
+      if (get().shop?.id === shop.id) set({ shop });
     },
 
     async signOut() {

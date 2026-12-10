@@ -90,7 +90,10 @@ not against a hosted Supabase project.
    run `npm run seed -- --reset-demo` there (needs `SUPABASE_SERVICE_ROLE_KEY` in `.env.local`).
 2. **Type-check the Edge Function:** `cd supabase/functions && deno check voice/index.ts`.
 3. **Production migrations**, in order: 0009, 0010, 0011, 0012, 0013, 0014 (`supabase db push --linked`, or paste each
-   file into the SQL editor).
+   file into the SQL editor). Round 4 adds **0015 to 0018** (shop settings, expiry, create_product,
+   set_price `above_mrp`); apply them in order, then reseed (`--reset-demo`) so the perishables get
+   expiry dates. The app keeps working on a database without them (settings, expiry and "Add item"
+   then fail with a clear message).
 4. **Deploy the voice function after migration 0010** (`supabase functions deploy voice`). It writes
    the `voice_events` columns that 0010 adds; with 0010 missing, those inserts fail.
 5. **Set `ALLOWED_ORIGINS`** and redeploy the function so it picks the secret up. The function
