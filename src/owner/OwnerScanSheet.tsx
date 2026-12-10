@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { shortGtin } from '@shared/barcode.ts';
+import type { Unit } from '@shared/contracts/types.ts';
 
 import { useT } from '@/lib/i18n';
 import { ChoiceChips, colors, fonts, fontSize, Icon, PressableScale, radius, space } from '@/ui';
@@ -18,9 +19,18 @@ import { useOwnerCatalogue } from './catalogueStore';
 import { sendOwnerAudio, setFrameGrabber } from './ownerAudio';
 import { useOwnerUi } from './ownerUi';
 import { setOwnerBarcodeSource, useOwnerVoice } from './ownerVoice';
+import { packText } from './productDraft';
 import { cleanName } from './transcript';
 import { RECEIVE_QTY_CHOICES } from './voiceActions';
 import { VoiceConfirm } from './VoiceConfirm';
+
+/** "Parle-G Biscuits 130 g": the name, plus the pack when the name does not already end with it. */
+function itemLabel(item: { name: string; pack_size: number | null; unit: Unit; is_loose: boolean }): string {
+  const name = cleanName(item.name);
+  if (item.is_loose || /\d\s*(g|kg|ml|l|pcs)$/i.test(name)) return name;
+  const pack = packText(item.pack_size, item.unit);
+  return pack ? `${name} ${pack}` : name;
+}
 
 export function OwnerScanSheet() {
   const t = useT();
@@ -54,14 +64,13 @@ export function OwnerScanSheet() {
     known ? (
       <PressableScale
         accessibilityRole="button"
-        accessibilityLabel={t('scan.barcodeTap', { name: cleanName(known.name) })}
+        accessibilityLabel={t('scan.barcodeTap', { name: itemLabel(known) })}
         onPress={() => useOwnerVoice.getState().askQty(known.shop_product_id)}
         style={[styles.chip, styles.chipKnown]}
         testID="scan-barcode"
       >
-        <Icon name="check" size={18} color="#FFFFFF" strokeWidth={3} />
         <Text style={styles.chipText} numberOfLines={2}>
-          {t('scan.barcodeKnown', { code: shortGtin(barcode), name: cleanName(known.name) })}
+          {t('scan.barcodeKnown', { code: shortGtin(barcode), name: itemLabel(known) })}
         </Text>
       </PressableScale>
     ) : (

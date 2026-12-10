@@ -74,7 +74,9 @@ AI keys are never in the app. Speech-to-text (Sarvam AI) and the intent LLM (Ope
 only from the `voice` Edge Function, which reads these secrets: `SARVAM_API_KEY`,
 `OPENROUTER_API_KEY`, `LLM_MODEL`, optional `LLM_FALLBACK_MODELS`, `ALLOWED_ORIGINS`, and optional
 `LLM_VISION_MODEL` (the OpenRouter model that reads a photo for "Scan an item"; default
-`anthropic/claude-haiku-5.5`, falling back to the first `LLM_FALLBACK_MODELS` entry).
+`anthropic/claude-haiku-5.5`, falling back to the first `LLM_FALLBACK_MODELS` entry), and optional
+`BARCODE_LOOKUP` (unset = off; `openfoodfacts` looks unknown barcodes up in Open Food Facts to
+prefill a new item's name and pack, see "Barcodes").
 Spoken replies come from Sarvam text-to-speech (bulbul) through the `tts` Edge Function, which reads
 `SARVAM_API_KEY`, `ALLOWED_ORIGINS` and three optional voice settings: `SARVAM_TTS_SPEAKER` (a
 speaker name for the model, e.g. `kavya`; default is Sarvam's own default speaker),
@@ -86,22 +88,26 @@ tests, from a gitignored `.env.local`.
 ## Go-live order
 
 Run these in order. Migrations 0009 to 0014 are applied on the hosted demo project (10 Dec 2026).
-Migrations 0015 to 0018 have only been run against a local PostgreSQL 16, not against hosted Supabase.
+Migrations 0015 to 0019 have only been run against a local PostgreSQL 16, not against hosted Supabase.
 
-1. **Scratch project first.** Apply migrations 0001 to 0018 (`supabase/migrations/`, in file-name
-   order) to a throwaway project or branch. Try `adjust_stock`, `get_expiring`, `create_product` and
-   `get_briefing` as an owner, and run `npm run seed -- --reset-demo` there (needs
+1. **Scratch project first.** Apply migrations 0001 to 0019 (`supabase/migrations/`, in file-name
+   order) to a throwaway project or branch. Try `adjust_stock`, `get_expiring`, `create_product`
+   (with and without `p_gtin`), `set_product_gtin` and `get_briefing` as an owner, and run `npm run seed -- --reset-demo` there (needs
    `SUPABASE_SERVICE_ROLE_KEY` in `.env.local`).
 2. **Type-check the Edge Functions:** `cd supabase/functions && deno check voice/index.ts tts/index.ts`.
-3. **Production migrations 0015, 0016, 0017, 0018**, in that order (`supabase db push --linked`, or
-   paste each file into the SQL editor): shop settings + UI language, expiry (`get_expiring`, the
-   4-argument `adjust_stock`, `set_expiry`), `create_product`, and `set_price` `above_mrp`. The app
-   keeps working on a database without them (settings, expiry and "Add item" then fail with a clear
-   message).
-4. **Deploy the voice function after the migrations**: `supabase secrets set LLM_VISION_MODEL=...`
-   (optional; the default is used when unset), then `supabase functions deploy voice`. The new voice
-   function reads `get_expiring` (0016) for "enna expire aagudhu" and degrades to a list-less answer
-   without it. Redeploy `tts` too if it changed (`supabase functions deploy tts`).
+3. **Production migrations 0015, 0016, 0017, 0018, 0019**, in that order (`supabase db push --linked`,
+   or paste each file into the SQL editor): shop settings + UI language, expiry (`get_expiring`, the
+   4-argument `adjust_stock`, `set_expiry`), `create_product`, `set_price` `above_mrp`, and barcodes
+   (`products.gtin`, `create_product` with `p_gtin`, `set_product_gtin`). The app keeps working on a
+   database without them (settings, expiry and "Add item" then fail with a clear message; barcode
+   chips always say "new item" and saving a barcode fails).
+4. **Deploy the voice function after the migrations, 0019 included**: `supabase secrets set
+   LLM_VISION_MODEL=...` (optional; the default is used when unset), then `supabase functions deploy
+   voice`. The new voice function selects `products.gtin` (0019; if the column is missing it falls
+   back to the old select, without barcodes, rather than failing) and reads `get_expiring` (0016) for
+   "enna expire aagudhu", degrading to a list-less answer without it. Leave `BARCODE_LOOKUP` unset
+   unless you want the Open Food Facts prefill (`supabase secrets set BARCODE_LOOKUP=openfoodfacts`).
+   Redeploy `tts` too if it changed (`supabase functions deploy tts`).
 5. **`ALLOWED_ORIGINS`** must list the app origin (comma-separated, no trailing slash); redeploy both
    functions after changing it:
    ```bash
@@ -149,6 +155,18 @@ Undo; a new one opens a prefilled confirm card (name, pack, rate, MRP, quantity,
 you mean" chips) and nothing is written until you confirm (tap, or say `seri` / `haan` / `ok`).
 The camera needs HTTPS or `localhost`.
 
+**Barcodes.** While the camera is open it also reads EAN-13, EAN-8, UPC-A and UPC-E barcodes (QR
+codes are ignored), with the browser's built-in detector where there is one and a bundled decoder
+otherwise (loaded only when the camera opens). A chip shows what it saw: "Barcode 8901063… ✓ Parle-G
+Biscuits 130 g" when the shop sells that item, "Barcode 8901063… · new item" when not. Tap the chip of
+a known item for "How many came in?" and a quantity: scan and tap, no speech needed. When you speak
+while a barcode is in view, the code goes with the request: a known item is received straight away
+(the photo is not read, so it is faster), and for an unknown code the photo is read as before and
+the code rides along, so confirming the new item, picking a "did you mean" chip, or tapping "Save
+barcode" after a photo match teaches it. From then on that pack is recognised instantly. An item's
+barcode is never overwritten. Barcodes are shared by all shops (products are global). The seed
+carries no barcodes; every shop learns them on first confirm.
+
 ## Settings and UPI ID
 
 Owner Settings (gear on the counter, or say `open settings`) sets the app language (Tamil, Hindi,
@@ -188,7 +206,7 @@ before anything is applied, and every write is an owner-checked RPC. The pipelin
 ## Tests
 
 ```bash
-npm test             # unit tests: 42 files, 716 tests (currently all passing)
+npm test             # unit tests: 46 files, 783 tests (currently all passing)
 npm run test:int     # integration tests against a hosted Supabase project (service-role key needed)
 ```
 
