@@ -16,7 +16,9 @@ import {
   shadow,
   space,
   fonts,
+  LanguageButtons,
 } from '@/ui';
+import { saveCustomerLanguage, t as tr, useT, useUiLanguage } from '@/lib/i18n';
 
 const TINTS = [
   { fg: '#D9480F', bg: '#FFE8D6' },
@@ -29,6 +31,8 @@ const TINTS = [
 export default function ShopPicker() {
   const [shops, setShops] = useState<Shop[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const t = useT();
+  const lang = useUiLanguage();
 
   useEffect(() => {
     let cancelled = false;
@@ -36,7 +40,7 @@ export default function ShopPicker() {
       .then((s) => !cancelled && setShops(s))
       .catch(
         () =>
-          !cancelled && setError('Could not load shops. Please check your internet and try again.'),
+          !cancelled && setError(tr('cust.shopsFailed')),
       );
     return () => {
       cancelled = true;
@@ -46,16 +50,17 @@ export default function ShopPicker() {
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.root}>
       <FadeIn>
-        <Text style={styles.title}>Which shop?</Text>
-        <Text style={styles.sub}>
-          Ask what&apos;s in stock and order ahead. Pay when you pick up.
-        </Text>
+        <Text style={styles.title}>{t('cust.whichShop')}</Text>
+        <Text style={styles.sub}>{t('cust.intro')}</Text>
+        <View style={styles.langRow} testID="customer-language">
+          <LanguageButtons value={lang} onChange={saveCustomerLanguage} compact speak={false} />
+        </View>
       </FadeIn>
-      {error ? <EmptyState icon="alert" title="Couldn't load shops" hint={error} /> : null}
+      {error ? <EmptyState icon="alert" title={t('cust.shopsFailedTitle')} hint={error} /> : null}
       {!shops && !error ? (
         <ActivityIndicator size="large" color={colors.primary} style={styles.spinner} />
       ) : null}
-      {shops?.length === 0 ? <EmptyState icon="store" title="No shops yet" /> : null}
+      {shops?.length === 0 ? <EmptyState icon="store" title={t('cust.noShops')} /> : null}
       {shops?.map((s, i) => {
         const tint = TINTS[i % TINTS.length]!;
         return (
@@ -91,6 +96,7 @@ export default function ShopPicker() {
 }
 
 const styles = StyleSheet.create({
+  langRow: { marginTop: space.sm },
   screen: { flex: 1, backgroundColor: colors.bg },
   root: {
     padding: space.lg,

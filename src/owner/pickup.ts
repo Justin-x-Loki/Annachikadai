@@ -6,6 +6,7 @@ import { pickupOrder as pickupOrderRpc } from '@/lib/db.ts';
 
 import { billForOrder, lowestFreeBillNo, noFreeBillMessage, type BillsState } from './applyIntents.ts';
 import { useBillStore } from './billStore.ts';
+import { t } from '@/lib/i18n.ts';
 
 export interface PickupResult {
   billNo: BillNo;
@@ -19,7 +20,7 @@ export interface PickupResult {
 export function pickupBlocker(state: BillsState, orderCode: string, knownOrderId?: string | null): string | null {
   if (knownOrderId) {
     const on = billForOrder(state, knownOrderId);
-    if (on !== null) return `Order ${orderCode} is already on Bill ${on}`;
+    if (on !== null) return t('orders.alreadyOnBill', { code: orderCode, n: on });
   }
   if (lowestFreeBillNo(state) === null) return noFreeBillMessage(state);
   return null;
@@ -31,7 +32,7 @@ export function pickupBlocker(state: BillsState, orderCode: string, knownOrderId
  */
 export async function pickupOrderToBill(orderCode: string, knownOrderId?: string | null): Promise<PickupResult> {
   const code = orderCode.replace(/\D/g, '');
-  if (code.length !== 4) throw new Error('Order code must be 4 digits');
+  if (code.length !== 4) throw new Error(t('orders.codeDigits'));
   const store = useBillStore.getState();
   const blocker = pickupBlocker(store, code, knownOrderId);
   if (blocker) throw new Error(blocker);

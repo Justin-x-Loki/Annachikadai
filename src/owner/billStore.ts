@@ -29,6 +29,7 @@ import {
   type CatalogueIndex,
 } from './applyIntents.ts';
 import { useCloseFlow } from './closeFlow.ts';
+import { t } from '../lib/i18n.ts';
 
 export interface BillStore extends BillsState {
   /** Undo stack: one entry per applied intent batch. */
@@ -126,7 +127,7 @@ export const useBillStore = create<BillStore>()(
       loadOrderIntoNewBill(order) {
         const prev = snapshot(get());
         const already = billForOrder(prev, order.id);
-        if (already !== null) throw new Error(`Order ${order.order_code} is already on Bill ${already}`);
+        if (already !== null) throw new Error(t('orders.alreadyOnBill', { code: order.order_code, n: already }));
         const n = lowestFreeBillNo(prev);
         if (n === null) throw new Error(noFreeBillMessage(prev));
         const lines: BillLine[] = order.items.map((it) => ({
@@ -151,7 +152,7 @@ export const useBillStore = create<BillStore>()(
 
       async closeBill(billNo) {
         const bill = get().bills[billNo];
-        if (!bill) throw new Error(`Bill ${billNo} is not open`);
+        if (!bill) throw new Error(t('bills.notOpen', { n: billNo }));
         const result = await closeBillRpc({
           p_client_bill_id: bill.client_bill_id,
           p_bill_no: bill.bill_no,

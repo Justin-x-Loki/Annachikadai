@@ -5,9 +5,9 @@ import { router, usePathname } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import type { Language } from '@shared/contracts/types.ts';
 import { formatINR } from '@shared/money.ts';
 
+import { type MsgKey, useT } from '@/lib/i18n';
 import { useSession } from '@/session';
 import {
   colors,
@@ -27,29 +27,35 @@ import { useStockView } from './stockView';
 import { useOwnerVoice } from './ownerVoice';
 import { todaySummary, useToday } from './todayStore';
 
-export type OwnerSection = 'counter' | 'orders' | 'stock';
+export type OwnerSection = 'counter' | 'orders' | 'stock' | 'settings';
 
-export const SECTION_WORDS: Record<OwnerSection, Record<Language, string>> = {
-  counter: { en: 'Bill', ta: 'பில்', hi: 'बिल' },
-  orders: { en: 'Orders', ta: 'ஆர்டர்', hi: 'ऑर्डर' },
-  stock: { en: 'Stock', ta: 'ஸ்டாக்', hi: 'स्टॉक' },
+/** Tab / sidebar word for each section (one language, no double labels). */
+export const SECTION_WORD: Record<OwnerSection, MsgKey> = {
+  counter: 'nav.counter',
+  orders: 'nav.orders',
+  stock: 'nav.stock',
+  settings: 'nav.settings',
 };
 
 const SECTION_ICON: Record<OwnerSection, IconName> = {
   counter: 'receipt',
   orders: 'bag',
   stock: 'box',
+  settings: 'settings',
 };
-const SECTION_TITLE: Record<OwnerSection, string> = {
-  counter: 'Billing Counter',
-  orders: 'Orders',
-  stock: 'Stock Inventory',
+const SECTION_TITLE: Record<OwnerSection, MsgKey> = {
+  counter: 'title.counter',
+  orders: 'title.orders',
+  stock: 'title.stock',
+  settings: 'title.settings',
 };
+/** Main sections in the sidebar; Settings sits in the sidebar footer. */
 const SECTIONS: OwnerSection[] = ['counter', 'orders', 'stock'];
+const ALL_SECTIONS: OwnerSection[] = [...SECTIONS, 'settings'];
 
 export function useOwnerSection(): OwnerSection {
   const path = usePathname();
-  return SECTIONS.find((s) => path.startsWith(`/owner/${s}`)) ?? 'counter';
+  return ALL_SECTIONS.find((s) => path.startsWith(`/owner/${s}`)) ?? 'counter';
 }
 
 function useOnline(): boolean {
@@ -73,10 +79,10 @@ function useOnline(): boolean {
 export function OwnerSidebar() {
   const shopName = useSession((s) => s.shop?.name ?? 'My shop');
   const area = useSession((s) => s.shop?.area);
-  const lang: Language = useSession((s) => s.shop?.languages[0]) ?? 'en';
   const signOut = useSession((s) => s.signOut);
   const section = useOwnerSection();
   const online = useOnline();
+  const t = useT();
 
   return (
     <View style={styles.sidebar} testID="owner-sidebar">
@@ -86,23 +92,23 @@ export function OwnerSidebar() {
             <Icon name="store" size={24} color={colors.onPrimary} strokeWidth={2.25} />
           </View>
           <View style={styles.flex}>
-            <Text style={styles.brandName} numberOfLines={2}>
+            <Text style={styles.brandName} numberOfLines={3}>
               {shopName}
             </Text>
             <Text style={styles.brandCaption} numberOfLines={1}>
-              {area ? `Owner · ${area}` : 'Owner'}
+              {area ? t('common.ownerArea', { area }) : t('common.owner')}
             </Text>
           </View>
         </View>
         <View style={styles.nav} accessibilityRole="tablist">
           {SECTIONS.map((s) => {
             const on = s === section;
-            const words = SECTION_WORDS[s];
+            const word = t(SECTION_WORD[s]);
             return (
               <PressableScale
                 key={s}
                 accessibilityRole="tab"
-                accessibilityLabel={words.en}
+                accessibilityLabel={word}
                 accessibilityState={{ selected: on }}
                 onPress={() => router.navigate(`/owner/${s}`)}
                 to={0.98}
@@ -116,7 +122,7 @@ export function OwnerSidebar() {
                   strokeWidth={on ? 2.75 : 2.25}
                 />
                 <Text style={[styles.navText, on && styles.navTextOn]} numberOfLines={1}>
-                  {lang !== 'en' ? `${words[lang]} · ${words.en}` : words.en}
+                  {word}
                 </Text>
               </PressableScale>
             );
@@ -127,18 +133,37 @@ export function OwnerSidebar() {
         <View style={[styles.status, !online && styles.statusOff]}>
           <View style={[styles.statusDot, !online && styles.statusDotOff]} />
           <Text style={[styles.statusText, !online && styles.statusTextOff]}>
-            {online ? 'Counter · Online' : 'Counter · Offline'}
+            {online ? t('shell.online') : t('shell.offline')}
           </Text>
         </View>
         <PressableScale
+          accessibilityRole="tab"
+          accessibilityLabel={t('nav.settings')}
+          accessibilityState={{ selected: section === 'settings' }}
+          onPress={() => router.navigate('/owner/settings')}
+          to={0.98}
+          style={[styles.navItem, section === 'settings' && styles.navItemOn]}
+          testID="nav-settings"
+        >
+          <Icon
+            name="settings"
+            size={22}
+            color={section === 'settings' ? colors.primaryDark : colors.textMuted}
+            strokeWidth={section === 'settings' ? 2.75 : 2.25}
+          />
+          <Text style={[styles.navText, section === 'settings' && styles.navTextOn]}>
+            {t('nav.settings')}
+          </Text>
+        </PressableScale>
+        <PressableScale
           accessibilityRole="button"
-          accessibilityLabel="Sign out"
+          accessibilityLabel={t('common.signOut')}
           onPress={() => void signOut()}
           to={0.98}
           style={styles.navItem}
         >
           <Icon name="logout" size={22} color={colors.textMuted} />
-          <Text style={styles.navText}>Sign out</Text>
+          <Text style={styles.navText}>{t('common.signOut')}</Text>
         </PressableScale>
       </View>
     </View>
@@ -154,23 +179,27 @@ export function OwnerTopBar() {
   const stockQuery = useStockView((s) => s.query);
   const stockSummary = useStockView((s) => s.summary);
   const lowCount = stockSummary ? stockSummary.low + stockSummary.out : 0;
+  const t = useT();
 
   return (
     <View style={styles.topBar} testID="owner-topbar">
       <View style={styles.topLeft}>
-        <Text style={styles.topTitle}>{SECTION_TITLE[section]}</Text>
+        <Text style={styles.topTitle}>{t(SECTION_TITLE[section])}</Text>
         {section === 'stock' ? (
           stockSummary ? (
             <View style={styles.chip}>
               <Text style={styles.chipText} testID="stock-topbar-summary">
-                {stockSummary.total} items · {lowCount} low stock
+                {t('shell.stockSummary', { n: stockSummary.total, low: lowCount })}
               </Text>
             </View>
           ) : null
-        ) : loaded ? (
+        ) : section === 'settings' ? null : loaded ? (
           <View style={styles.chip}>
             <Text style={styles.chipText} testID="today-summary">
-              {count} {count === 1 ? 'bill' : 'bills'} · {formatINR(totalPaise)} today
+              {t('common.todaySummary', {
+                bills: t.n('common.bill1', 'common.billN', count),
+                total: formatINR(totalPaise),
+              })}
             </Text>
           </View>
         ) : null}
@@ -180,12 +209,12 @@ export function OwnerTopBar() {
           <ItemSearch variant="bar" inputRef={searchRef} />
           <PressableScale
             accessibilityRole="button"
-            accessibilityLabel="Add item"
+            accessibilityLabel={t('shell.addItem')}
             onPress={() => searchRef.current?.focus()}
             style={styles.addBtn}
           >
             <Icon name="plus" size={20} color={colors.primaryDark} strokeWidth={2.75} />
-            <Text style={styles.addText}>Add item</Text>
+            <Text style={styles.addText}>{t('shell.addItem')}</Text>
           </PressableScale>
         </View>
       ) : section === 'stock' ? (
@@ -194,17 +223,17 @@ export function OwnerTopBar() {
           <TextInput
             value={stockQuery}
             onChangeText={(q) => useStockView.getState().setQuery(q)}
-            placeholder="Search item…"
+            placeholder={t('shell.searchItem')}
             placeholderTextColor={colors.textMuted}
             style={styles.stockSearchInput}
-            accessibilityLabel="Search stock"
+            accessibilityLabel={t('stock.searchA11y')}
             autoCorrect={false}
             testID="stock-search"
           />
           {stockQuery ? (
             <PressableScale
               accessibilityRole="button"
-              accessibilityLabel="Clear search"
+              accessibilityLabel={t('common.clearSearch')}
               onPress={() => useStockView.getState().setQuery('')}
               to={0.9}
             >
@@ -220,15 +249,9 @@ export function OwnerTopBar() {
 /** Voice dock along the bottom of the main column; one button for every section. */
 export function OwnerDesktopDock() {
   const shopId = useSession((s) => s.shop?.id ?? null);
-  const lang: Language = useSession((s) => s.shop?.languages[0]) ?? 'en';
   const busy = useOwnerVoice((s) => s.busy);
   const section = useOwnerSection();
-  const spoken =
-    lang === 'ta'
-      ? 'Tamil or English'
-      : lang === 'hi'
-        ? 'Hindi or English'
-        : 'English, Tamil or Hindi';
+  const t = useT();
   return (
     <View style={styles.dockOuter}>
       <View style={[styles.dock, shadow.md]} testID="owner-dock">
@@ -238,6 +261,7 @@ export function OwnerDesktopDock() {
             onPressStart={() => useOwnerVoice.getState().silence()}
             busy={busy}
             disabled={!shopId}
+            label={t('common.holdToTalk')}
             prewarm
             compact
             hideSpaceHint
@@ -246,21 +270,21 @@ export function OwnerDesktopDock() {
         <View style={styles.dockTexts}>
           <Text style={styles.dockLead}>
             {section === 'stock'
-              ? `Update stock by voice in ${spoken}`
+              ? t('shell.dockStock')
               : section === 'orders'
-                ? `Handle orders by voice in ${spoken}`
-                : `Speak in ${spoken} to add items`}
+                ? t('shell.dockOrders')
+                : t('shell.dockCounter')}
           </Text>
           <Text style={styles.dockHint}>
             {section === 'stock'
-              ? 'Example: “Maal aaya, 20 Toor Dal” or “Surf evlo irukku?”'
+              ? t('shell.exStock')
               : section === 'orders'
-                ? 'Example: “4521 ready” or “4521 pickup”'
-                : 'Example: “2 Colgate 100 g” or “Bill 1 close”'}
+                ? t('shell.exOrders')
+                : t('shell.exCounter')}
           </Text>
         </View>
         <View style={styles.shortcut}>
-          <Text style={styles.dockHint}>Shortcut</Text>
+          <Text style={styles.dockHint}>{t('shell.shortcut')}</Text>
           <View style={styles.kbd}>
             <Text style={styles.kbdText}>Space</Text>
           </View>

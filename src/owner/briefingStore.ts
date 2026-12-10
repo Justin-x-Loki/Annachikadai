@@ -10,6 +10,7 @@ import type { Tts } from '@/voice/types.ts';
 
 import { buildBriefingScript, type BriefingScript } from './briefing.ts';
 import { SLOW_NETWORK_MESSAGE, withTimeout } from './rpcTimeout.ts';
+import { t } from '@/lib/i18n.ts';
 
 export type BriefingStatus = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -91,7 +92,7 @@ export const useBriefingStore = create<BriefingState>((set, get) => ({
       const briefing = await withTimeout(getBriefing({ p_shop_id: shopId }));
       if (mine === loadSeq) set({ briefing, status: 'ready' });
     } catch (e) {
-      if (mine === loadSeq) set({ status: 'error', error: e instanceof Error ? e.message : 'Could not load the briefing' });
+      if (mine === loadSeq) set({ status: 'error', error: e instanceof Error ? e.message : t('brief.loadFailed') });
     }
   },
 
@@ -112,7 +113,7 @@ export const useBriefingStore = create<BriefingState>((set, get) => ({
     let { lang } = get();
     if (lang !== 'en' && voice.hasVoice?.(lang) === false) {
       lang = 'en';
-      set({ lang, notice: 'No voice for that language on this device. Playing in English.' });
+      set({ lang, notice: t('brief.noVoice') });
     }
     const mine = ++playSeq;
     const day = istDay();

@@ -8,6 +8,7 @@ import type { BillNo, PaymentMode, Uuid } from '@shared/contracts/types.ts';
 import type { StockCount, VoiceResponse } from '@shared/contracts/voice.ts';
 import { formatINR } from '@shared/money.ts';
 
+import { t } from '@/lib/i18n.ts';
 import { unitLabel } from '@/lib/lineQty.ts';
 import type { StockAdjustment } from '@/lib/rpcTypes.ts';
 
@@ -102,7 +103,8 @@ export interface VoiceOutcome {
   kind: 'ok' | 'error' | 'ask';
   /** What to say aloud, or null for silence (briefing plays, nothing to say). */
   speak: string | null;
-  /** True when `speak` was built on the client in English (prompts, errors), not the server echo. */
+  /** True when `speak` was built on the client (prompts, errors) in the owner's UI language, not the
+   *  server echo. (The name is historical: these used to be English only.) */
   speakEnglish: boolean;
   clarifications: Clarification[];
   /** Exact counts and stock read-backs, one line per item. */
@@ -112,18 +114,26 @@ export interface VoiceOutcome {
   goTo: 'counter' | null;
 }
 
-const errText = (e: unknown): string => (e instanceof Error && e.message ? e.message : 'Something went wrong');
+const errText = (e: unknown): string => (e instanceof Error && e.message ? e.message : t('common.error'));
 
 function countLine(c: StockCount): StockLine {
   const n = formatStock(c.stock);
   return {
     shop_product_id: c.shop_product_id,
-    text: c.stock <= 0 ? `${cleanName(c.name)}: out of stock` : `${cleanName(c.name)}: ${n} ${unitLabel(c.unit, c.name)} left`,
+    text:
+      c.stock <= 0
+        ? t('voice.outOfStock', { name: cleanName(c.name) })
+        : t('voice.left', { name: cleanName(c.name), n, unit: unitLabel(c.unit, c.name) }),
   };
 }
 
+/** UPI / Cash / Credit in the UI language. */
+export function payModeLabel(mode: PaymentMode): string {
+  return t(mode === 'upi' ? 'pay.upi' : mode === 'cash' ? 'pay.cash' : 'pay.credit');
+}
+
 export function closePromptText(billNo: BillNo, totalPaise: number): string {
-  return `Bill ${billNo}, ${formatINR(totalPaise)}. UPI or cash?`;
+  return t('voice.closePrompt', { n: billNo, total: formatINR(totalPaise) });
 }
 
 /**
@@ -146,7 +156,7 @@ export async function runSteps(
   let briefingPlay = false;
   const nameOf = (id: Uuid) => {
     const item = deps.catalogue.get(id);
-    return item ? cleanName(item.name) : 'Item';
+    return item ? cleanName(item.name) : t('voice.item');
   };
 
   for (const step of steps) {
@@ -154,12 +164,12 @@ export async function runSteps(
       case 'bills': {
         const r = deps.applyBills(step.intents);
         clarifications.push(...r.clarifications);
-        if (r.changed) undo = { label: 'Undo', run: deps.undoBills };
+        if (r.changed) undo = { label: t('common.undo'), run: deps.undoBills };
         for (const code of r.ordersReady) {
           try {
             await deps.markOrderReady(code);
           } catch (e) {
-            errors.push(`Order ${code}: ${errText(e)}`);
+            errors.push(t('voice.orderError', { code, error: errText(e) }));
           }
         }
         const closeIntent = step.intents.find((i): i is IntentOf<'close_bill'> => i.type === 'close_bill');
@@ -169,24 +179,24 @@ export async function runSteps(
             closePrompt = closePromptText(c.billNo, c.totalPaise);
             const closingNo = c.billNo;
             undo = {
-              label: `Undo close`,
+              label: t('voice.undoClose'),
               run: () => {
                 // After the countdown the bill is written: never report "Undone" for it.
-                if (!deps.undoClose()) throw new Error(`Bill ${closingNo} is already closed`);
+                if (!deps.undoClose()) throw new Error(t('voice.alreadyClosed', { n: closingNo }));
               },
             };
           }
         } else if (closeIntent) {
           const n = closeIntent.bill_no ?? r.state.active;
-          errors.push(n ? `Bill ${n} has no items to close.` : 'No bill is open to close.');
+          errors.push(n ? t('voice.nothingToClose', { n }) : t('voice.noBillToClose'));
         }
         break;
       }
       case 'pickup': {
         try {
           const { billNo } = await deps.pickup(step.code);
-          notes.push(`Order ${step.code} → Bill ${billNo}`);
-          undo = { label: 'Undo', run: deps.undoBills };
+          notes.push(t('voice.orderToBill', { code: step.code, n: billNo }));
+          undo = { label: t('common.undo'), run: deps.undoBills };
           goTo = 'counter';
         } catch (e) {
           errors.push(errText(e));
@@ -196,16 +206,16 @@ export async function runSteps(
       case 'paid': {
         const waiting = deps.awaitingPayment();
         if (!waiting) {
-          errors.push('No bill is waiting for payment. Say “Bill 1 close” first.');
+          errors.push(t('voice.noBillWaiting'));
         } else if (step.inferred) {
           // The speaker named no mode ("paid", "panam vandhachu"): ask, never assume.
-          asks.push(`Bill ${waiting.billNo}: UPI or cash?`);
+          asks.push(t('voice.upiOrCash', { n: waiting.billNo }));
         } else {
           try {
             await deps.pay(step.mode);
             closePrompt = null;
             undo = null; // a payment is final
-            notes.push(`Bill ${waiting.billNo} paid: ${step.mode.toUpperCase()}`);
+            notes.push(t('voice.paid', { n: waiting.billNo, mode: payModeLabel(step.mode) }));
           } catch (e) {
             errors.push(errText(e));
           }
@@ -224,10 +234,13 @@ export async function runSteps(
             if (!item || n === null) continue;
             stock.push({
               shop_product_id: id,
-              text: n <= 0 ? `${cleanName(item.name)}: out of stock` : `${cleanName(item.name)}: ${formatStock(n)} ${stockUnit(item)} left`,
+              text:
+                n <= 0
+                  ? t('voice.outOfStock', { name: cleanName(item.name) })
+                  : t('voice.left', { name: cleanName(item.name), n: formatStock(n), unit: stockUnit(item) }),
             });
           }
-          if (stock.length === 0) errors.push('Could not read the stock for that item.');
+          if (stock.length === 0) errors.push(t('voice.cantReadStock'));
         }
         break;
       }
@@ -250,7 +263,7 @@ export async function runSteps(
         }
         if (done.length > 0) {
           undo = {
-            label: 'Undo stock',
+            label: t('voice.undoStock'),
             run: async () => {
               for (const it of [...done].reverse()) await deps.unreceive(it.shop_product_id, it.qty);
             },

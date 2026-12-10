@@ -3,6 +3,7 @@
 // overlay above the dock instead of a Modal: the button stays reachable while the QR is showing.
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
+import { useT } from '@/lib/i18n';
 import { useSession } from '@/session';
 import { colors, radius, shadow, space } from '@/ui';
 import { TalkButton } from '@/voice/TalkButton';
@@ -17,6 +18,7 @@ export interface OwnerDockProps {
 export function OwnerDock({ typed = false }: OwnerDockProps) {
   const shopId = useSession((s) => s.shop?.id ?? null);
   const busy = useOwnerVoice((s) => s.busy);
+  const t = useT();
   // Full height (140) when there is room; on a short phone the 96 px version keeps the bill in view.
   const short = useWindowDimensions().height < 820;
   return (
@@ -28,6 +30,7 @@ export function OwnerDock({ typed = false }: OwnerDockProps) {
           onPressStart={() => useOwnerVoice.getState().silence()}
           busy={busy}
           disabled={!shopId}
+          label={t('common.holdToTalk')}
           prewarm
           compact={short}
         />

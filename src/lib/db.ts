@@ -32,6 +32,8 @@ type ProfileRow = Database['public']['Tables']['profiles']['Row'];
 export interface OwnerShop extends Shop {
   ui_language: Language | null;
   onboarded_at: string | null;
+  /** False on a database without migration 0015: no first-run screen, settings cannot be saved. */
+  settings_available: boolean;
 }
 
 /** A catalogue item with its nearest expiry (0016); null when not tracked. */
@@ -101,6 +103,7 @@ export function toOwnerShop(row: Partial<ShopRow> & ShopRowBase): OwnerShop {
     ...toShop(row as ShopRow),
     ui_language: lang && (UI_LANGS as string[]).includes(lang) ? (lang as Language) : null,
     onboarded_at: row.onboarded_at ?? null,
+    settings_available: 'ui_language' in row,
   };
 }
 type ShopRowBase = Pick<ShopRow, 'id' | 'name' | 'area' | 'upi_vpa' | 'languages' | 'is_test'>;

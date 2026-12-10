@@ -18,7 +18,14 @@ import {
   type IconName,
   fonts,
 } from '@/ui';
+import { type MsgKey, t as tr, useT } from '@/lib/i18n';
 
+const BAND_KEY: Record<StockBand, MsgKey> = {
+  in_stock: 'cust.inStock',
+  few_left: 'cust.fewLeft',
+  out_of_stock: 'cust.outOfStock',
+};
+/** Band text in English (kept for callers and tests); the screen shows the translated one. */
 export const BAND_TEXT: Record<StockBand, string> = {
   in_stock: 'In stock',
   few_left: 'Few left',
@@ -39,17 +46,18 @@ const BAND_STYLE: Record<StockBand, { fg: string; bg: string }> = {
 /** Stock band as an icon + text pill (never colour alone). */
 export function BandLabel({ band }: { band: StockBand }) {
   const st = BAND_STYLE[band];
+  const t = useT();
   return (
     <View style={[styles.band, { backgroundColor: st.bg }]}>
       <Icon name={BAND_ICON[band]} size={16} color={st.fg} strokeWidth={3} />
-      <Text style={[styles.bandText, { color: st.fg }]}>{BAND_TEXT[band]}</Text>
+      <Text style={[styles.bandText, { color: st.fg }]}>{t(BAND_KEY[band])}</Text>
     </View>
   );
 }
 
 /** "+₹5" / "-₹3" / "Same price". */
 export function priceDiffText(diffPaise: number): string {
-  if (diffPaise === 0) return 'Same price';
+  if (diffPaise === 0) return tr('cust.samePrice');
   const rupees = Math.abs(diffPaise) / 100;
   const s = Number.isInteger(rupees) ? String(rupees) : rupees.toFixed(2);
   return `${diffPaise > 0 ? '+' : '-'}₹${s}`;
@@ -63,6 +71,7 @@ export interface AnswerCardProps {
 }
 
 export function AnswerCard({ answer, liveBands, onAdd }: AnswerCardProps) {
+  const t = useT();
   const band = liveBands?.[answer.shop_product_id] ?? answer.stock_band;
   return (
     <FadeIn>
@@ -78,7 +87,7 @@ export function AnswerCard({ answer, liveBands, onAdd }: AnswerCardProps) {
           <BandLabel band={band} />
         </View>
         <BigButton
-          label="Add to cart"
+          label={t('cust.addToCart')}
           icon="plus"
           disabled={band === 'out_of_stock'}
           onPress={() => onAdd(answer.shop_product_id)}
@@ -86,7 +95,7 @@ export function AnswerCard({ answer, liveBands, onAdd }: AnswerCardProps) {
         />
         {answer.substitutes.length > 0 ? (
           <View style={styles.subs}>
-            <Text style={styles.subTitle}>You could also take</Text>
+            <Text style={styles.subTitle}>{t('cust.alsoTake')}</Text>
             {answer.substitutes.map((s) => {
               const sb = liveBands?.[s.shop_product_id] ?? s.stock_band;
               const cheaper = s.price_diff_paise < 0;
@@ -103,7 +112,7 @@ export function AnswerCard({ answer, liveBands, onAdd }: AnswerCardProps) {
                     </View>
                   </View>
                   <BigButton
-                    label="Add"
+                    label={t('cust.add')}
                     icon="plus"
                     size="compact"
                     variant="secondary"

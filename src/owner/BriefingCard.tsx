@@ -19,11 +19,13 @@ import {
   fonts,
 } from '@/ui';
 
-import { BRIEFING_FOOTNOTE, buildBriefingScript } from './briefing';
+import { LANGUAGE_NAMES, useT } from '@/lib/i18n';
+
+import { buildBriefingScript } from './briefing';
 import { useBriefingStore } from './briefingStore';
 import { todaySummary, useToday } from './todayStore';
 
-const LANG_LABEL: Record<Language, string> = { en: 'English', ta: 'தமிழ்', hi: 'हिंदी' };
+const LANG_LABEL: Record<Language, string> = LANGUAGE_NAMES;
 const LANG_ORDER: Language[] = ['en', 'ta', 'hi'];
 
 export interface BriefingCardProps {
@@ -35,12 +37,6 @@ export interface BriefingCardProps {
   row?: boolean;
 }
 
-const ROW_LABEL: Record<Language, string> = {
-  en: "Today's briefing",
-  ta: 'இன்றைய நிலவரம் · Today',
-  hi: 'आज का हिसाब · Today',
-};
-
 export function BriefingCard({ shopId, open, onToggle, row = false }: BriefingCardProps) {
   const status = useBriefingStore((s) => s.status);
   const briefing = useBriefingStore((s) => s.briefing);
@@ -48,6 +44,7 @@ export function BriefingCard({ shopId, open, onToggle, row = false }: BriefingCa
   const lang = useBriefingStore((s) => s.lang);
   const playing = useBriefingStore((s) => s.playing);
   const notice = useBriefingStore((s) => s.notice);
+  const t = useT();
   // Two plain selectors: a selector that builds a new object each time would re-render forever.
   const todayBills = useToday((s) => s.bills);
   const todayLoaded = useToday((s) => s.loaded);
@@ -75,7 +72,7 @@ export function BriefingCard({ shopId, open, onToggle, row = false }: BriefingCa
     return (
       <PressableScale
         accessibilityRole="button"
-        accessibilityLabel={playing ? 'Stop the briefing' : "Play today's briefing"}
+        accessibilityLabel={playing ? t('brief.stopA11y') : t('brief.playA11y')}
         onPress={toggle}
         disabled={!script && status !== 'error' && status !== 'idle'}
         to={0.98}
@@ -87,12 +84,14 @@ export function BriefingCard({ shopId, open, onToggle, row = false }: BriefingCa
         </View>
         <View style={styles.rowTexts}>
           <Text style={styles.rowText} numberOfLines={1}>
-            {ROW_LABEL[lang]}
+            {t('brief.row')}
           </Text>
           {today ? (
             <Text style={styles.rowSub} numberOfLines={1}>
-              {today.count} {today.count === 1 ? 'bill' : 'bills'} · {formatINR(today.totalPaise)}{' '}
-              today
+              {t('common.todaySummary', {
+                bills: t.n('common.bill1', 'common.billN', today.count),
+                total: formatINR(today.totalPaise),
+              })}
             </Text>
           ) : null}
         </View>
@@ -106,7 +105,7 @@ export function BriefingCard({ shopId, open, onToggle, row = false }: BriefingCa
       <View style={styles.head}>
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel={open ? 'Hide briefing' : 'Show briefing'}
+          accessibilityLabel={open ? t('brief.hide') : t('brief.show')}
           accessibilityState={{ expanded: open }}
           onPress={onToggle}
           to={0.98}
@@ -116,7 +115,7 @@ export function BriefingCard({ shopId, open, onToggle, row = false }: BriefingCa
             <Icon name="sparkle" size={20} color={colors.primaryDark} strokeWidth={2.5} />
           </View>
           <Text style={styles.title} numberOfLines={1}>
-            Briefing
+            {t('brief.title')}
           </Text>
           <View style={open ? styles.chevronOpen : undefined}>
             <Icon name="chevronRight" size={20} color={colors.textMuted} />
@@ -124,7 +123,7 @@ export function BriefingCard({ shopId, open, onToggle, row = false }: BriefingCa
         </PressableScale>
         <BigButton
           testID="briefing-play"
-          label={playing ? 'Stop' : 'Play'}
+          label={playing ? t('brief.stop') : t('brief.play')}
           icon={playing ? 'stop' : 'play'}
           variant={playing ? 'danger' : 'primary'}
           size="compact"
@@ -142,7 +141,7 @@ export function BriefingCard({ shopId, open, onToggle, row = false }: BriefingCa
                   <PressableScale
                     key={l}
                     accessibilityRole="button"
-                    accessibilityLabel={`Briefing in ${LANG_LABEL[l]}`}
+                    accessibilityLabel={t('brief.inLang', { lang: LANG_LABEL[l] })}
                     accessibilityState={{ selected: l === lang }}
                     onPress={() => useBriefingStore.getState().setLang(l)}
                     style={[styles.lang, l === lang && styles.langOn]}
@@ -157,11 +156,12 @@ export function BriefingCard({ shopId, open, onToggle, row = false }: BriefingCa
                 {script.text}
               </Text>
               {notice ? <Text style={styles.notice}>{notice}</Text> : null}
-              <Text style={styles.footnote}>{BRIEFING_FOOTNOTE}</Text>
+              <Text style={styles.footnote}>{t('brief.footnote')}</Text>
             </>
           ) : status === 'error' ? (
             <Text style={styles.footnote} testID="briefing-error">
-              Briefing is not available right now{error ? ` (${error})` : ''}.
+              {t('brief.unavailable')}
+              {error ? ` (${error})` : ''}.
             </Text>
           ) : (
             <ActivityIndicator color={colors.primary} />

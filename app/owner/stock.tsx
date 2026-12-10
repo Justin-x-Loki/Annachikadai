@@ -22,6 +22,7 @@ import type { CatalogueItem } from '@shared/contracts/types.ts';
 import { formatINR } from '@shared/money.ts';
 
 import { getCatalogue, getStockLog, setPrice, type StockLogEntry } from '@/lib/db';
+import { type MsgKey, t as tr, useT } from '@/lib/i18n';
 import { useShopStock } from '@/lib/realtime';
 import { useOwnerCatalogue } from '@/owner/catalogueStore';
 import { withTimeout } from '@/owner/rpcTimeout';
@@ -56,22 +57,22 @@ import {
 } from '@/ui';
 
 const QUICK = [1, 5, 10, 25] as const;
-/** A save that gets no answer gives up (supabase-js has no timeout), so no box stays locked. */
-const SAVE_TIMEOUT_MESSAGE = 'No reply from the server. Check the network and try again.';
 type Filter = 'all' | 'low' | 'out';
 
 /** Table columns (desktop), shared by the header and the rows. */
 const COL_W = { rate: 165, stock: 226, status: 124 } as const;
 
-const STATUS: Record<StockLevel, { label: string; fg: string; bg: string }> = {
-  ok: { label: 'In stock', fg: colors.onMint, bg: colors.mint },
-  low: { label: 'Low stock', fg: colors.onSecondary, bg: colors.crimson },
-  out: { label: 'Out', fg: '#93000A', bg: colors.dangerSoft },
+const STATUS: Record<StockLevel, { label: MsgKey; fg: string; bg: string }> = {
+  ok: { label: 'stock.inStock', fg: colors.onMint, bg: colors.mint },
+  low: { label: 'stock.low', fg: colors.onSecondary, bg: colors.crimson },
+  out: { label: 'stock.out', fg: '#93000A', bg: colors.dangerSoft },
 };
 
 function errorMessage(e: unknown): string {
-  return e instanceof Error && e.message ? e.message : 'Something went wrong';
+  return e instanceof Error && e.message ? e.message : tr('common.error');
 }
+/** A save that gets no answer gives up (supabase-js has no timeout), so no box stays locked. */
+const saveTimeout = () => tr('common.noReply');
 
 /** − / + step: one pack, or half a kilo / litre of a loose good. */
 const stepFor = (item: Pick<CatalogueItem, 'is_loose'>) => (item.is_loose ? 0.5 : 1);
@@ -80,6 +81,7 @@ const rupees = (paise: number) => String(Math.round(paise) / 100);
 export default function Stock() {
   const shopId = useSession((s) => s.shop?.id ?? null);
   const shopName = useSession((s) => s.shop?.name ?? 'Shop');
+  const t = useT();
   const { width } = useWindowDimensions();
   const desktop = width >= DESKTOP_MIN_WIDTH;
   /** Wide enough for the table and a right-hand column side by side. */
@@ -101,7 +103,9 @@ export default function Stock() {
       .then((rows) => {
         if (!cancelled) setCatalogue(rows);
       })
-      .catch((e: unknown) => showToast(`Could not load items: ${errorMessage(e)}`, 'error'));
+      .catch((e: unknown) =>
+        showToast(tr('common.loadItemsFailed', { error: errorMessage(e) }), 'error'),
+      );
     return () => {
       cancelled = true;
     };
@@ -168,7 +172,7 @@ export default function Stock() {
     try {
       const res = await withTimeout(
         direction === 1 ? receiveStock(id, amount) : removeStock(id, amount),
-        SAVE_TIMEOUT_MESSAGE,
+        saveTimeout(),
       );
       setLevel(id, Number(res.stock));
       if (closePanel) {
@@ -193,15 +197,15 @@ export default function Stock() {
   const setCount = async (item: CatalogueItem, text: string): Promise<boolean> => {
     const value = Number(text.replace(',', '.'));
     if (!text.trim() || !Number.isFinite(value) || value < 0) {
-      showToast('Enter the count you have, 0 or more', 'error');
+      showToast(t('stock.enterCount'), 'error');
       return false;
     }
     if (!item.is_loose && !Number.isInteger(value)) {
-      showToast('Packs are counted in whole numbers', 'error');
+      showToast(t('stock.wholePacks'), 'error');
       return false;
     }
     if (value > 100000) {
-      showToast('That count is too large', 'error');
+      showToast(t('stock.tooLarge'), 'error');
       return false;
     }
     const delta = Math.round((value - item.stock) * 1000) / 1000;
@@ -220,14 +224,14 @@ export default function Stock() {
     const value = Number(text.replace(',', '.'));
     const paise = Math.round(value * 100);
     if (!Number.isFinite(value) || paise < 100) {
-      showToast('Enter a price of at least ₹1', 'error');
+      showToast(t('stock.minPrice'), 'error');
       return false;
     }
     if (paise === item.price_paise) return true;
     try {
       const res = await withTimeout(
         setPrice({ p_shop_product_id: item.shop_product_id, p_price_paise: paise }),
-        SAVE_TIMEOUT_MESSAGE,
+        saveTimeout(),
       );
       setCatalogue(
         (rows) =>
@@ -251,18 +255,22 @@ export default function Stock() {
     if (restock.length === 0) return;
     const day = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
     const text = [
-      `Reorder list · ${shopName} · ${day}`,
-      ...restock.map(
-        (it) =>
-          `- ${cleanName(it.name)}: ${formatStock(it.stock)} ${stockUnit(it)} left (reorder at ${formatStock(it.reorder_level)})`,
+      t('stock.reorderTitle', { shop: shopName, day }),
+      ...restock.map((it) =>
+        t('stock.reorderLine', {
+          name: cleanName(it.name),
+          n: formatStock(it.stock),
+          unit: stockUnit(it),
+          r: formatStock(it.reorder_level),
+        }),
       ),
     ].join('\n');
     try {
       const nav = Platform.OS === 'web' && typeof navigator !== 'undefined' ? navigator : null;
-      if (nav?.share) await nav.share({ title: 'Reorder list', text });
+      if (nav?.share) await nav.share({ title: t('stock.reorderShareTitle'), text });
       else if (nav?.clipboard) {
         await nav.clipboard.writeText(text);
-        showToast('Reorder list copied. Paste it into WhatsApp or SMS.');
+        showToast(t('stock.reorderCopied'));
       } else showToast(text);
     } catch (e) {
       if ((e as Error)?.name !== 'AbortError') showToast(errorMessage(e), 'error');
@@ -282,9 +290,21 @@ export default function Stock() {
     >
       {(
         [
-          ['all', desktop ? `All items · ${counts.total}` : `All · ${counts.total}`, null],
-          ['low', desktop ? `Low stock · ${counts.low}` : `Low · ${counts.low}`, colors.crimson],
-          ['out', desktop ? `Out of stock · ${counts.out}` : `Out · ${counts.out}`, colors.danger],
+          [
+            'all',
+            t(desktop ? 'stock.filterAllWide' : 'stock.filterAll', { n: counts.total }),
+            null,
+          ],
+          [
+            'low',
+            t(desktop ? 'stock.filterLowWide' : 'stock.filterLow', { n: counts.low }),
+            colors.crimson,
+          ],
+          [
+            'out',
+            t(desktop ? 'stock.filterOutWide' : 'stock.filterOut', { n: counts.out }),
+            colors.danger,
+          ],
         ] as const
       ).map(([key, label, dot]) => {
         const on = filter === key;
@@ -332,7 +352,7 @@ export default function Stock() {
             onChangeText={(t) => setQtyText(t.replace(/[^0-9.,]/g, '').slice(0, 7))}
             keyboardType="decimal-pad"
             inputMode="decimal"
-            accessibilityLabel={`Quantity in ${unit}`}
+            accessibilityLabel={t('stock.qtyA11y', { unit })}
             selectTextOnFocus
             style={styles.qtyInput}
           />
@@ -341,7 +361,7 @@ export default function Stock() {
         <View style={styles.actions}>
           <BigButton
             testID="stock-remove"
-            label="Remove"
+            label={t('stock.remove')}
             icon="minus"
             variant="secondary"
             size="compact"
@@ -351,7 +371,7 @@ export default function Stock() {
           />
           <BigButton
             testID="stock-add"
-            label="Add stock"
+            label={t('stock.addStock')}
             icon="plus"
             variant="success"
             size="compact"
@@ -366,7 +386,7 @@ export default function Stock() {
 
   const renderItem = ({ item, index }: { item: CatalogueItem; index: number }) => {
     const level = stockLevel(item.stock, item.reorder_level);
-    const status = STATUS[level];
+    const status = { ...STATUS[level], label: t(STATUS[level].label) };
     const open = openId === item.shop_product_id;
     const unit = stockUnit(item);
     const step = stepFor(item);
@@ -377,7 +397,7 @@ export default function Stock() {
       <PressableScale
         testID={`stock-${id}`}
         accessibilityRole="button"
-        accessibilityLabel={`${cleanName(item.name)}, ${formatStock(item.stock)} ${unit}, ${status.label}. Tap for more amounts.`}
+        accessibilityLabel={`${cleanName(item.name)}, ${formatStock(item.stock)} ${unit}, ${status.label}`}
         accessibilityState={{ expanded: open }}
         onPress={() => toggle(id)}
         to={0.99}
@@ -387,13 +407,13 @@ export default function Stock() {
           <Text style={styles.name}>{cleanName(item.name)}</Text>
           {item.is_loose ? (
             <View style={styles.looseTag}>
-              <Text style={styles.looseText}>Loose</Text>
+              <Text style={styles.looseText}>{t('stock.loose')}</Text>
             </View>
           ) : null}
         </View>
         <Text style={styles.sub}>
           {item.category}
-          {item.is_loose ? ' · Sold by weight' : item.brand ? ` · ${item.brand}` : ''}
+          {item.is_loose ? ` · ${t('stock.byWeight')}` : item.brand ? ` · ${item.brand}` : ''}
         </Text>
       </PressableScale>
     );
@@ -402,7 +422,7 @@ export default function Stock() {
       <View style={styles.stepper}>
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel={`Remove ${formatStock(step)} ${unit} of ${cleanName(item.name)}`}
+          accessibilityLabel={t('stock.removeStep', { n: formatStock(step), unit, name: cleanName(item.name) })}
           onPress={() => void change(item, -1, step, false)}
           disabled={item.stock < step || !!busy[id]}
           to={0.9}
@@ -421,7 +441,7 @@ export default function Stock() {
         />
         <PressableScale
           accessibilityRole="button"
-          accessibilityLabel={`Add ${formatStock(step)} ${unit} of ${cleanName(item.name)}`}
+          accessibilityLabel={t('stock.addStep', { n: formatStock(step), unit, name: cleanName(item.name) })}
           onPress={() => void change(item, 1, step, false)}
           disabled={!!busy[id]}
           to={0.9}
@@ -461,11 +481,11 @@ export default function Stock() {
         </View>
         <View style={styles.cardBottom}>
           <View style={styles.cardLine}>
-            <Text style={styles.cardLabel}>Rate</Text>
+            <Text style={styles.cardLabel}>{t('stock.rate')}</Text>
             {rate}
           </View>
           <View style={styles.cardLine}>
-            <Text style={styles.cardLabel}>In stock</Text>
+            <Text style={styles.cardLabel}>{t('stock.inStockHead')}</Text>
             {stepper}
           </View>
         </View>
@@ -478,9 +498,9 @@ export default function Stock() {
     <Card>
       <EmptyState
         icon="box"
-        title={query || filter !== 'all' ? 'No item matches' : 'No items yet'}
+        title={query || filter !== 'all' ? t('stock.noMatch') : t('stock.noItems')}
         hint={
-          query ? 'Try a shorter word.' : filter !== 'all' ? 'Nothing here right now.' : undefined
+          query ? t('stock.tryShorter') : filter !== 'all' ? t('stock.nothingHere') : undefined
         }
       />
     </Card>
@@ -495,14 +515,14 @@ export default function Stock() {
       <View style={[styles.restock, shadow.sm]} testID="restock-card">
         <View style={styles.restockHead}>
           <Icon name="alert" size={22} color={colors.onSecondary} strokeWidth={2.5} />
-          <Text style={styles.restockTitle}>Restock needed</Text>
+          <Text style={styles.restockTitle}>{t('stock.restock')}</Text>
           <Text style={styles.restockCount}>
-            {restock.length} {restock.length === 1 ? 'item' : 'items'}
+            {t.n('common.item1', 'common.itemN', restock.length)}
           </Text>
         </View>
         <View style={styles.restockBody}>
           {restock.length === 0 ? (
-            <Text style={styles.muted}>Everything is above its reorder level.</Text>
+            <Text style={styles.muted}>{t('stock.allAbove')}</Text>
           ) : (
             restock.slice(0, 8).map((it) => {
               const out = it.stock <= 0;
@@ -514,20 +534,20 @@ export default function Stock() {
                   <Text
                     style={[styles.restockLeft, { color: out ? colors.danger : colors.accent }]}
                   >
-                    {formatStock(it.stock)} left
+                    {t('stock.left', { n: formatStock(it.stock) })}
                   </Text>
                 </View>
               );
             })
           )}
           {restock.length > 8 ? (
-            <Text style={styles.muted}>and {restock.length - 8} more</Text>
+            <Text style={styles.muted}>{t('stock.andMore', { n: restock.length - 8 })}</Text>
           ) : null}
         </View>
         {restock.length > 0 ? (
           <View style={styles.restockFoot}>
             <BigButton
-              label="Share reorder list"
+              label={t('stock.shareReorder')}
               icon="share"
               variant="success"
               size="compact"
@@ -540,13 +560,13 @@ export default function Stock() {
 
       <View style={[styles.logCard, shadow.sm]} testID="stock-log">
         <View style={styles.logHead}>
-          <Text style={styles.logTitle}>Recent stock log</Text>
-          <Text style={styles.muted}>Today</Text>
+          <Text style={styles.logTitle}>{t('stock.log')}</Text>
+          <Text style={styles.muted}>{t('stock.today')}</Text>
         </View>
         {log === null ? (
           <ActivityIndicator color={colors.primary} />
         ) : log.length === 0 ? (
-          <Text style={styles.muted}>No stock changes yet today.</Text>
+          <Text style={styles.muted}>{t('stock.noChanges')}</Text>
         ) : (
           log.slice(0, 8).map((m, i) => (
             <View key={m.id} style={[styles.logRow, i > 0 && styles.logRowRule]}>
@@ -556,10 +576,12 @@ export default function Stock() {
                 </Text>
                 <Text style={styles.muted} numberOfLines={1}>
                   {m.type === 'sale'
-                    ? `Sold${m.bill_no ? ` on Bill ${m.bill_no}` : ''}`
+                    ? m.bill_no
+                      ? t('stock.soldOnBill', { n: m.bill_no })
+                      : t('stock.sold')
                     : m.type === 'receipt'
-                      ? (m.note ?? 'Stock received')
-                      : (m.note ?? 'Correction')}{' '}
+                      ? (m.note ?? t('stock.received'))
+                      : (m.note ?? t('stock.correction'))}{' '}
                   ·{' '}
                   {new Date(m.created_at).toLocaleTimeString('en-IN', {
                     hour: 'numeric',
@@ -595,10 +617,16 @@ export default function Stock() {
               {loading ? <ActivityIndicator size="large" color={colors.primary} /> : null}
               {shown.length > 0 ? (
                 <View style={styles.tableHead}>
-                  <Text style={[styles.th, styles.flex]}>Item</Text>
-                  <Text style={[styles.th, styles.thEnd, { width: COL_W.rate }]}>Rate (₹)</Text>
-                  <Text style={[styles.th, styles.thCenter, { width: COL_W.stock }]}>In stock</Text>
-                  <Text style={[styles.th, styles.thEnd, { width: COL_W.status }]}>Status</Text>
+                  <Text style={[styles.th, styles.flex]}>{t('stock.colItem')}</Text>
+                  <Text style={[styles.th, styles.thEnd, { width: COL_W.rate }]}>
+                    {t('stock.rateHead')}
+                  </Text>
+                  <Text style={[styles.th, styles.thCenter, { width: COL_W.stock }]}>
+                    {t('stock.inStockHead')}
+                  </Text>
+                  <Text style={[styles.th, styles.thEnd, { width: COL_W.status }]}>
+                    {t('stock.colStatus')}
+                  </Text>
                 </View>
               ) : null}
             </View>
@@ -638,16 +666,16 @@ export default function Stock() {
                 testID="stock-search"
                 value={query}
                 onChangeText={(q) => useStockView.getState().setQuery(q)}
-                placeholder="Search stock…"
+                placeholder={t('stock.search')}
                 placeholderTextColor={colors.textMuted}
                 style={styles.searchInput}
-                accessibilityLabel="Search stock"
+                accessibilityLabel={t('stock.searchA11y')}
                 autoCorrect={false}
               />
               {query ? (
                 <PressableScale
                   accessibilityRole="button"
-                  accessibilityLabel="Clear search"
+                  accessibilityLabel={t('common.clearSearch')}
                   onPress={() => useStockView.getState().setQuery('')}
                 >
                   <Icon name="x" size={22} color={colors.textMuted} />
@@ -685,6 +713,7 @@ function StockCountInput({
 }) {
   // null = show the live count; a string = what the owner is typing.
   const [draft, setDraft] = useState<string | null>(null);
+  const t = useT();
   const shown = formatStock(item.stock);
   const commit = async () => {
     if (busy || draft === null) return;
@@ -708,7 +737,7 @@ function StockCountInput({
           inputMode={item.is_loose ? 'decimal' : 'numeric'}
           selectTextOnFocus
           returnKeyType="done"
-          accessibilityLabel={`Stock of ${cleanName(item.name)} in ${unit}`}
+          accessibilityLabel={t('stock.countA11y', { name: cleanName(item.name), unit })}
           style={[styles.stepQty, { color }]}
           testID={`count-${item.shop_product_id}`}
         />
@@ -732,6 +761,7 @@ function RateInput({
   // null = show the saved price; a string = what the owner is typing (until it is saved or refused).
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const t = useT();
   const text = draft ?? rupees(item.price_paise);
   const commit = async () => {
     if (saving || draft === null) return;
@@ -759,7 +789,7 @@ function RateInput({
         inputMode="decimal"
         selectTextOnFocus
         returnKeyType="done"
-        accessibilityLabel={`Price of ${cleanName(item.name)} per ${unit}`}
+        accessibilityLabel={t('stock.priceA11y', { name: cleanName(item.name), unit })}
         style={[styles.rateInput, saving && styles.saving]}
         testID={`price-${item.shop_product_id}`}
       />

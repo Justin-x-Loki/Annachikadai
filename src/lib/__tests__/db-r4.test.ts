@@ -43,7 +43,7 @@ describe('round 4 RPC wrappers', () => {
     });
     expect(shop).toEqual({
       id: 's', name: 'S', area: 'A', upi_vpa: 'me@okaxis', languages: ['ta', 'en'], is_test: false,
-      ui_language: 'hi', onboarded_at: '2026-12-10T00:00:00Z',
+      ui_language: 'hi', onboarded_at: '2026-12-10T00:00:00Z', settings_available: true,
     });
   });
 
@@ -51,6 +51,7 @@ describe('round 4 RPC wrappers', () => {
     const s = db.toOwnerShop({ id: 's', name: 'S', area: 'A', upi_vpa: 'v@ok', languages: ['ta'], is_test: false });
     expect(s.ui_language).toBeNull();
     expect(s.onboarded_at).toBeNull();
+    expect(s.settings_available).toBe(false);
   });
 
   it('createProduct drops the pack size of a loose good and fills nulls', async () => {

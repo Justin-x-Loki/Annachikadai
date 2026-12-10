@@ -19,6 +19,7 @@ import {
 
 import { useOwnerCatalogue } from './catalogueStore';
 import { applyTapIntents } from './ownerVoice';
+import { useT } from '@/lib/i18n';
 
 export interface ItemSearchProps {
   /** `bar`: compact field, results float below it. `panel`: full width, results in the flow. */
@@ -33,6 +34,7 @@ export function ItemSearch({ variant = 'panel', inputRef, autoFocus, onAdded }: 
   const catalogue = useOwnerCatalogue((s) => s.items);
   const [query, setQuery] = useState('');
   const bar = variant === 'bar';
+  const t = useT();
 
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -70,18 +72,18 @@ export function ItemSearch({ variant = 'panel', inputRef, autoFocus, onAdded }: 
           value={query}
           onChangeText={setQuery}
           onSubmitEditing={() => matches[0] && add(matches[0])}
-          placeholder="Search item or SKU…"
+          placeholder={t('search.itemOrSku')}
           placeholderTextColor={colors.textMuted}
           style={styles.input}
           autoFocus={autoFocus}
           returnKeyType="done"
-          accessibilityLabel="Search item or SKU"
+          accessibilityLabel={t('search.itemOrSku')}
           testID="item-search"
         />
         {query ? (
           <PressableScale
             accessibilityRole="button"
-            accessibilityLabel="Clear search"
+            accessibilityLabel={t('common.clearSearch')}
             onPress={() => setQuery('')}
             to={0.9}
             style={styles.clear}
@@ -99,7 +101,7 @@ export function ItemSearch({ variant = 'panel', inputRef, autoFocus, onAdded }: 
             <PressableScale
               key={m.shop_product_id}
               accessibilityRole="button"
-              accessibilityLabel={`Add ${m.name}`}
+              accessibilityLabel={t('search.add', { name: m.name })}
               onPress={() => add(m)}
               to={0.98}
               style={styles.match}

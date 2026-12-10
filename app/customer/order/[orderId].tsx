@@ -24,11 +24,12 @@ import {
   fonts,
 } from '@/ui';
 import { createTts } from '@/voice/tts';
+import { getUiLanguage, type MsgKey, t as tr, useT } from '@/lib/i18n';
 
-const STEPS: { key: OrderStatus; label: string }[] = [
-  { key: 'placed', label: 'Placed' },
-  { key: 'ready', label: 'Ready' },
-  { key: 'completed', label: 'Completed' },
+const STEPS: { key: OrderStatus; label: MsgKey }[] = [
+  { key: 'placed', label: 'cust.placed' },
+  { key: 'ready', label: 'cust.ready' },
+  { key: 'completed', label: 'cust.completed' },
 ];
 
 function stepIndex(status: OrderStatus): number {
@@ -39,6 +40,7 @@ function stepIndex(status: OrderStatus): number {
 }
 
 export default function OrderScreen() {
+  const t = useT();
   const { orderId } = useLocalSearchParams<{ orderId: string }>();
   const { order: live } = useOrderChannel(orderId ?? null);
   const [loaded, setLoaded] = useState<CustomerOrder | null>(null);
@@ -58,8 +60,8 @@ export default function OrderScreen() {
         supabase.from('customer_order_items').select('*').eq('order_id', orderId).order('id'),
       ]);
       if (cancelled) return;
-      if (o.error || i.error) setError('Could not load your order. Please check your internet.');
-      else if (!o.data) setError('Order not found.');
+      if (o.error || i.error) setError(tr('cust.orderFailed'));
+      else if (!o.data) setError(tr('cust.orderNotFound'));
       else {
         setLoaded(o.data as unknown as CustomerOrder);
         setItems((i.data ?? []) as unknown as CustomerOrderItem[]);
@@ -67,7 +69,7 @@ export default function OrderScreen() {
       setLoading(false);
     })().catch(() => {
       if (!cancelled) {
-        setError('Could not load your order. Please check your internet.');
+        setError(tr('cust.orderFailed'));
         setLoading(false);
       }
     });
@@ -89,12 +91,12 @@ export default function OrderScreen() {
     if (prev !== null && prev !== 'ready' && status === 'ready' && code) {
       try {
         if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-          new Notification('Your order is ready', { body: `Order ${code} is ready for pickup.` });
+          new Notification(tr('cust.readyTitle'), { body: tr('cust.readyBody', { code }) });
         }
       } catch {
         /* notifications unsupported in this context */
       }
-      tts.speak(`Your order ${code} is ready`, 'en');
+      tts.speak(tr('cust.readySpeak', { code }), getUiLanguage());
     }
   }, [status, code, tts]);
 
@@ -108,7 +110,7 @@ export default function OrderScreen() {
   if (!order) {
     return (
       <View style={styles.center}>
-        <EmptyState icon="alert" title={error ?? 'Order not found.'} />
+        <EmptyState icon="alert" title={error ?? t('cust.orderNotFound')} />
       </View>
     );
   }
@@ -124,7 +126,7 @@ export default function OrderScreen() {
           <Gradient colors={ready ? gradients.leaf : gradients.saffron} />
           <View style={[styles.blob, styles.blobA]} />
           <View style={[styles.blob, styles.blobB]} />
-          <Text style={styles.ticketLabel}>YOUR ORDER CODE</Text>
+          <Text style={styles.ticketLabel}>{t('cust.codeLabel')}</Text>
           <Text
             style={styles.code}
             testID="order-code"
@@ -134,7 +136,7 @@ export default function OrderScreen() {
           </Text>
           <View style={styles.ticketHint}>
             <Icon name="store" size={18} color="#FFFFFF" />
-            <Text style={styles.ticketHintText}>Show this code at the shop counter</Text>
+            <Text style={styles.ticketHintText}>{t('cust.showCode')}</Text>
           </View>
           {/* Ticket notches */}
           <View style={[styles.notch, styles.notchL]} />
@@ -145,7 +147,7 @@ export default function OrderScreen() {
       {cancelled ? (
         <View style={styles.cancelled} testID="order-cancelled">
           <Icon name="x" size={24} color={colors.danger} strokeWidth={3} />
-          <Text style={styles.error}>This order was cancelled.</Text>
+          <Text style={styles.error}>{t('cust.cancelled')}</Text>
         </View>
       ) : (
         <Card>
@@ -165,7 +167,7 @@ export default function OrderScreen() {
                       <Text style={styles.dotText}>{String(i + 1)}</Text>
                     )}
                   </View>
-                  <Text style={[styles.stepLabel, current && styles.stepCurrent]}>{s.label}</Text>
+                  <Text style={[styles.stepLabel, current && styles.stepCurrent]}>{t(s.label)}</Text>
                 </View>
               );
             })}
@@ -178,14 +180,14 @@ export default function OrderScreen() {
             <View style={styles.readyIcon}>
               <Icon name="bag" size={28} color="#FFFFFF" />
             </View>
-            <Text style={styles.ready}>Your order is ready. Please collect it.</Text>
+            <Text style={styles.ready}>{t('cust.readyLine')}</Text>
           </View>
         </FadeIn>
       ) : null}
 
       <Card>
         <SectionTitle
-          title="Items"
+          title={t('cust.items')}
           icon="receipt"
           right={<Text style={styles.count}>{items.length}</Text>}
         />
@@ -202,13 +204,13 @@ export default function OrderScreen() {
           ))}
         </View>
         <View style={styles.totalRow}>
-          <Text style={styles.totalLabel}>Total</Text>
+          <Text style={styles.totalLabel}>{t('common.total')}</Text>
           <MoneyText paise={order.total_paise} total />
         </View>
       </Card>
       <View style={styles.payNote}>
         <Icon name="cash" size={22} color={colors.leaf} />
-        <Text style={styles.payNoteText}>Pay at the shop when you pick up.</Text>
+        <Text style={styles.payNoteText}>{t('cust.payAtShop')}</Text>
       </View>
     </ScrollView>
   );
