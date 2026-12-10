@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { setUiLanguage } from '@/lib/i18n.ts';
+
 import {
   formatStock,
   isLowStock,
@@ -72,6 +74,14 @@ describe('stock list logic', () => {
     expect(stockTag({ stock: 6, reorder_level: 6 })).toBe('6 left');
     expect(stockTag({ stock: 7, reorder_level: 6 })).toBeNull();
     expect(stockTag(undefined)).toBeNull();
+  });
+
+  it('review r4: the counter tag follows the UI language (was always English)', () => {
+    setUiLanguage('ta');
+    expect(stockTag({ stock: 4, reorder_level: 10 })).toBe('4 மீதி');
+    setUiLanguage('hi');
+    expect(stockTag({ stock: 0, reorder_level: 6 })).toBe('0 बचे');
+    setUiLanguage('en');
   });
 
   it('counts low and out separately', () => {

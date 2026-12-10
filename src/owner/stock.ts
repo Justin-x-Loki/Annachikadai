@@ -4,6 +4,7 @@
 import type { CatalogueItem, Uuid } from '@shared/contracts/types.ts';
 
 import { adjustStock } from '@/lib/db.ts';
+import { t } from '@/lib/i18n.ts';
 import { lineUnit, unitLabel } from '@/lib/lineQty.ts';
 import type { StockAdjustment } from '@/lib/rpcTypes.ts';
 
@@ -41,12 +42,12 @@ export function stockText(item: StockItem): string {
 }
 
 /**
- * Tag for a counter bill line: "0 left" / "4 left" when stock is at or below the reorder level,
- * otherwise null (no tag).
+ * Tag for a counter bill line: "0 left" / "4 left" (in the UI language) when stock is at or below
+ * the reorder level, otherwise null (no tag).
  */
 export function stockTag(level: Pick<StockItem, 'stock' | 'reorder_level'> | null | undefined): string | null {
   if (!level || !isLowStock(level)) return null;
-  return `${formatStock(level.stock)} left`;
+  return t('stock.left', { n: formatStock(level.stock) });
 }
 
 /** Low stock first (emptiest first), then everything else; A to Z inside each group. */
