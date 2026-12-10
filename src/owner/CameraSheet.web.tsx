@@ -6,6 +6,8 @@ import { Modal, StyleSheet, Text, View } from 'react-native';
 
 import { useT, type MsgKey } from '@/lib/i18n';
 import { colors, fonts, fontSize, Icon, PressableScale, radius, space, useTalkTexts } from '@/ui';
+import { BARCODE_SCAN_INTERVAL_MS, BarcodeDebouncer } from '@/voice/barcodeDebounce';
+import { createBarcodeDetector } from '@/voice/barcodeDetector';
 import { TalkButton } from '@/voice/TalkButton';
 
 import {
@@ -44,13 +46,19 @@ function initialProblem(): CameraProblem | null {
   });
 }
 
-function Live({ onClose, onAudio, busy, children, hint, onTalkStart, ref }: CameraSheetProps) {
+function Live({ onClose, onAudio, busy, children, hint, onTalkStart, onBarcode, ref }: CameraSheetProps) {
   const t = useT();
   const talkTexts = useTalkTexts();
   const voiceBusy = useOwnerVoice((s) => s.busy);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [problem, setProblem] = useState<CameraProblem | null>(initialProblem);
   const [live, setLive] = useState(false);
+  const debouncer = useRef(new BarcodeDebouncer());
+  const onBarcodeRef = useRef(onBarcode);
+  useEffect(() => {
+    onBarcodeRef.current = onBarcode;
+  }, [onBarcode]);
+  const scanning = typeof onBarcode === 'function';
 
   useEffect(() => {
     if (problem) return;
@@ -87,10 +95,51 @@ function Live({ onClose, onAudio, busy, children, hint, onTalkStart, ref }: Came
     };
   }, [problem]);
 
+  // Barcodes while the preview is live: one detection at a time, about 5 a second, each result
+  // validated; a code counts after two reads in a row and is dropped once out of view for 8 s.
+  useEffect(() => {
+    if (!live || !scanning) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let shown: string | null = null;
+    const deb = debouncer.current;
+    deb.reset();
+    const emit = (code: string | null) => {
+      if (code === shown) return;
+      shown = code;
+      onBarcodeRef.current?.(code);
+    };
+    void createBarcodeDetector().then((det) => {
+      if (stopped || !det) return;
+      const tick = async () => {
+        if (stopped) return;
+        const t0 = Date.now();
+        const v = videoRef.current;
+        let code: string | null = null;
+        if (v && v.videoWidth && document.visibilityState !== 'hidden') {
+          code = (await det.detect(v).catch(() => null))?.gtin ?? null;
+        }
+        if (stopped) return;
+        const now = Date.now();
+        const accepted = deb.push(code, now);
+        emit(accepted ?? deb.current(now));
+        timer = setTimeout(() => void tick(), Math.max(0, BARCODE_SCAN_INTERVAL_MS - (Date.now() - t0)));
+      };
+      void tick();
+    });
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+      deb.reset();
+      if (shown) onBarcodeRef.current?.(null);
+    };
+  }, [live, scanning]);
+
   useImperativeHandle(
     ref,
     () => ({
       isLive: () => live,
+      getBarcode: () => (scanning ? debouncer.current.current(Date.now()) : null),
       async getFrame() {
         const v = videoRef.current;
         if (!live || !v || !v.videoWidth) throw new Error(t('scan.failed'));
@@ -104,7 +153,7 @@ function Live({ onClose, onAudio, busy, children, hint, onTalkStart, ref }: Came
         return canvas.toDataURL('image/jpeg', 0.8).replace(/^data:image\/jpeg;base64,/, '');
       },
     }),
-    [live, t],
+    [live, scanning, t],
   );
 
   return (

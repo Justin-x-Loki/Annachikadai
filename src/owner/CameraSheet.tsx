@@ -15,6 +15,7 @@ export function CameraSheet({ visible, onClose, ref }: CameraSheetProps) {
   useImperativeHandle(ref, () => ({
     getFrame: () => Promise.reject(new Error(t('scan.unsupported'))),
     isLive: () => false,
+    getBarcode: () => null,
   }));
   return (
     <Modal visible={visible} animationType="fade" onRequestClose={onClose}>

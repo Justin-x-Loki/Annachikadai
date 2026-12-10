@@ -9,6 +9,9 @@ export interface CameraSheetHandle {
   getFrame(): Promise<string>;
   /** True while the preview is running. */
   isLive(): boolean;
+  /** The barcode currently in view (accepted and seen within the last few seconds), canonical
+   *  digits; null when none, or when the sheet does not scan (no onBarcode). */
+  getBarcode(): string | null;
 }
 
 export type CameraProblem = 'insecure' | 'unsupported' | 'denied' | 'no_camera' | 'failed';
@@ -27,6 +30,9 @@ export interface CameraSheetProps {
   hint?: string;
   /** Talk control went down (default: silence the owner voice loop). */
   onTalkStart?(): void;
+  /** Given: barcodes are detected while the preview is live (~5 fps; EAN / UPC only) and this is
+   *  called with each newly accepted code, and with null once it has gone out of view. */
+  onBarcode?(gtin: string | null): void;
   ref?: Ref<CameraSheetHandle>;
 }
 

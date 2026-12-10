@@ -6,7 +6,7 @@ import type { Language, Uuid } from '@shared/contracts/types.ts';
 import type { VoiceRequest, VoiceResponse } from '@shared/contracts/voice.ts';
 import { create } from 'zustand';
 
-import { createProduct, getExpiring, markOrderReady, setExpiry, setPrice, type NewProductInput } from '@/lib/db.ts';
+import { createProduct, getExpiring, markOrderReady, setExpiry, setPrice, setProductGtin, type NewProductInput } from '@/lib/db.ts';
 import { getUiLanguage, t } from '@/lib/i18n.ts';
 import { invokeVoice, invokeVoiceAudio, ttsLanguage, type VoiceCallError } from '@/lib/voice.ts';
 import { useSession } from '@/session/store.ts';
@@ -66,8 +66,11 @@ export interface OwnerVoiceState {
   stock: StockLine[];
   clarifications: Clarification[];
   undo: UndoAction | null;
-  /** A stock receipt was picked without a number: ask how many (with the heard expiry, if any). */
-  qtyPrompt: { shop_product_id: Uuid; label: string; expiry?: string | null } | null;
+  /** A stock receipt was picked without a number: ask how many (with the heard expiry, if any).
+   *  `gtin`: a barcode the camera saw, saved on the item once the receipt is written. */
+  qtyPrompt: { shop_product_id: Uuid; label: string; expiry?: string | null; gtin?: string } | null;
+  /** The photo picked an item that has no barcode while the camera saw one: one tap saves it. */
+  learnBarcode: { shop_product_id: Uuid; name: string; gtin: string } | null;
   /** add_product waiting on the confirm card. `key` changes when the draft is refilled by voice. */
   proposal: (ProductProposal & { key: number }) | null;
   /** A rate picked by price, waiting for one tap / "seri". */
@@ -89,6 +92,10 @@ export interface OwnerVoiceState {
   answerPrice(yes: boolean): Promise<void>;
   pickChip(index: number, choiceId: Uuid): Promise<void>;
   pickQty(qty: number): Promise<void>;
+  /** Barcode chip of a known item tapped: ask "How many came in?" (no speech needed). */
+  askQty(shopProductId: Uuid): void;
+  /** Save the barcode offered in learnBarcode (set_product_gtin). */
+  saveBarcode(): Promise<void>;
   runUndo(): Promise<void>;
   /** Talk button went down: stop every voice that is speaking. */
   silence(): void;
@@ -125,6 +132,14 @@ function getTts(): Tts | null {
     }
   }
   return tts;
+}
+
+let barcodeSource: (() => string | null) | null = null;
+/** The camera sheet sets this while it is open: the barcode it currently sees rides along with
+ *  every voice request (typed, held or hands-free); null when none / the camera is closed. */
+export function setOwnerBarcodeSource(fn: (() => string | null) | null): void {
+  barcodeSource = fn;
+  if (!fn) useOwnerVoice.setState({ learnBarcode: null });
 }
 
 let replyLang: Language = 'en';
@@ -223,7 +238,9 @@ export function ownerVoiceRequest(): Omit<VoiceRequest, 'audio_base64' | 'audio_
   const s = useBillStore.getState();
   const open = openBillNos(s);
   const last = useOwnerVoice.getState().lastAction;
+  const barcode = barcodeSource?.() ?? null;
   return {
+    ...(barcode ? { barcode } : {}),
     mode: 'owner',
     shop_id: useSession.getState().shop?.id ?? '',
     // Echo text and spoken replies follow the owner's chosen language, not the detected one.
@@ -290,6 +307,23 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
 
   const finished = (ok: boolean, text: string) => set({ lastRun: { n: ++runSeq, ok, text } });
 
+  /** set_product_gtin after the owner confirmed which item a barcode belongs to. A failure never
+   *  undoes the receipt: it is only shown. */
+  const teachBarcode = async (shopProductId: Uuid, gtin: string): Promise<boolean> => {
+    const item = useOwnerCatalogue.getState().index.get(shopProductId);
+    if (item?.gtin === gtin) return true;
+    if (item?.gtin) return false; // it already has another barcode: never overwrite
+    try {
+      const r = await withTimeout(setProductGtin(shopProductId, gtin));
+      void useOwnerCatalogue.getState().reload();
+      showToast(t('scan.barcodeSaved', { name: cleanName(r.name) }), 'info');
+      return true;
+    } catch (e) {
+      showToast(t('scan.barcodeNotSaved', { error: localizeError((e as Error).message) }), 'error');
+      return false;
+    }
+  };
+
   /** A pending confirm (new item / rate) answered with "seri" / "venda". True when handled. */
   const answerPending = async (said: string): Promise<boolean> => {
     if (!get().proposal && !get().priceConfirm) return false;
@@ -316,7 +350,11 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
     const before = snap();
     const outcome = await runIntents(resp, liveDeps(index));
     const last = lastActionOf(resp.intents, index);
+    // A photo-matched receipt of an item without a barcode, while the camera saw one: offer to save it.
+    const offers = resp.intents.flatMap((i) => (i.type === 'receive_stock' ? i.items.filter((x) => x.gtin) : []));
+    const offer = offers.length === 1 && outcome.kind !== 'error' ? offers[0]! : null;
     set({
+      learnBarcode: offer?.gtin ? { shop_product_id: offer.shop_product_id, name: cleanName(index.get(offer.shop_product_id)?.name ?? ''), gtin: offer.gtin } : null,
       heard: { summary: summariseIntents(resp.intents, index, before, snap()), raw: resp.transcript },
       qtyPrompt: null,
       ...(last ? { lastAction: last } : {}),
@@ -354,6 +392,7 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
     clarifications: [],
     undo: null,
     qtyPrompt: null,
+    learnBarcode: null,
     proposal: null,
     priceConfirm: null,
     readingImage: false,
@@ -391,7 +430,7 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
         const item = index.get(choice.needQty);
         set({
           clarifications: rest,
-          qtyPrompt: { shop_product_id: choice.needQty, label: item ? cleanName(item.name) : t('voice.item'), ...(c.expiry ? { expiry: c.expiry } : {}) },
+          qtyPrompt: { shop_product_id: choice.needQty, label: item ? cleanName(item.name) : t('voice.item'), ...(c.expiry ? { expiry: c.expiry } : {}), ...(c.gtin ? { gtin: c.gtin } : {}) },
         });
         const text = t('voice.howManyCame', { name: item ? cleanName(item.name) : '' }).replace(/\s+/g, ' ').trim();
         set({ feedback: { text, kind: 'ask', key: ++seq } });
@@ -405,6 +444,8 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
       );
       if (touched.length === 1 && choice.steps[0]?.kind === 'receive') {
         set({ lastAction: { type: 'receive_stock', items: [{ shop_product_id: touched[0]!, name: cleanName(index.get(touched[0]!)?.name ?? '') }] } });
+        // "Which item is it?" for a pack whose barcode the shop did not know: the pick teaches it.
+        if (c.gtin && outcome.kind !== 'error') void teachBarcode(touched[0]!, c.gtin);
       }
       // Bill edits from a chip are quiet (the line appears); stock answers and receipts are read out.
       const quiet = choice.steps.every((s) => s.kind === 'bills') && outcome.kind === 'ok';
@@ -424,8 +465,23 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
       // "onnu 50 rs" next refers to this receipt, not to whatever the previous command touched.
       if (outcome.kind !== 'error') {
         set({ lastAction: { type: 'receive_stock', items: [{ shop_product_id: p.shop_product_id, name: p.label }] } });
+        if (p.gtin) void teachBarcode(p.shop_product_id, p.gtin);
       }
       show(outcome, { keepClarifications: true });
+    },
+
+    askQty(shopProductId) {
+      const item = useOwnerCatalogue.getState().index.get(shopProductId);
+      if (!item) return;
+      const label = cleanName(item.name);
+      set({ qtyPrompt: { shop_product_id: shopProductId, label }, clarifications: [] });
+    },
+
+    async saveBarcode() {
+      const l = get().learnBarcode;
+      if (!l) return;
+      set({ learnBarcode: null });
+      await teachBarcode(l.shop_product_id, l.gtin);
     },
 
     editProposal(draft) {
@@ -454,7 +510,17 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
       const wasBusy = get().busy;
       set({ busy: true });
       try {
-        const res = await withTimeout(createProduct(args));
+        const withGtin = p.gtin ? { ...args, gtin: p.gtin } : args;
+        let res;
+        try {
+          res = await withTimeout(createProduct(withGtin));
+        } catch (e) {
+          // The same-named product already has another barcode (or the code belongs elsewhere):
+          // still add the item, just without learning this barcode.
+          if (!p.gtin || !/barcode/i.test((e as Error).message ?? '')) throw e;
+          showToast(t('scan.barcodeNotSaved', { error: localizeError((e as Error).message) }), 'error');
+          res = await withTimeout(createProduct(args));
+        }
         const name = cleanName(res.name);
         const qty = Number(res.stock);
         set({
@@ -511,6 +577,8 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
       );
       set({ lastAction: { type: 'receive_stock', items: [{ shop_product_id: id, name: cleanName(index.get(id)?.name ?? '') }] } });
       show(outcome, { keepClarifications: true });
+      // "Did you mean X?" picked for a pack with an unknown barcode: X learns it.
+      if (p.gtin && outcome.kind !== 'error') await teachBarcode(id, p.gtin);
     },
 
     async answerPrice(yes) {
@@ -556,7 +624,7 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
     },
 
     clear() {
-      set({ heard: null, feedback: null, stock: [], clarifications: [], undo: null, qtyPrompt: null, proposal: null, priceConfirm: null, lastAction: null });
+      set({ heard: null, feedback: null, stock: [], clarifications: [], undo: null, qtyPrompt: null, learnBarcode: null, proposal: null, priceConfirm: null, lastAction: null });
     },
   };
 });

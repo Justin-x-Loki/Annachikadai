@@ -2,16 +2,24 @@
 // panel or by voice. While live, the talk control (and hands-free) send the frame taken the moment
 // the speech is sent; results land in the confirm card shown over the preview, or as a normal
 // stock read-back with Undo on the feedback line.
-import { useEffect, useRef } from 'react';
+// Finale: barcodes. While live the sheet reads EAN / UPC codes; the chip says whether the shop sells
+// that item ("Barcode 8901063… ✓ Parle-G 130 g", tap for "How many came in?") or not ("new item");
+// the code rides along with the next voice request, and confirming teaches it to the catalogue.
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { shortGtin } from '@shared/barcode.ts';
+
 import { useT } from '@/lib/i18n';
-import { colors, fonts, fontSize, Icon, PressableScale, radius, space } from '@/ui';
+import { ChoiceChips, colors, fonts, fontSize, Icon, PressableScale, radius, space } from '@/ui';
 
 import { CameraSheet, type CameraSheetHandle } from './CameraSheet';
+import { useOwnerCatalogue } from './catalogueStore';
 import { sendOwnerAudio, setFrameGrabber } from './ownerAudio';
 import { useOwnerUi } from './ownerUi';
-import { useOwnerVoice } from './ownerVoice';
+import { setOwnerBarcodeSource, useOwnerVoice } from './ownerVoice';
+import { cleanName } from './transcript';
+import { RECEIVE_QTY_CHOICES } from './voiceActions';
 import { VoiceConfirm } from './VoiceConfirm';
 
 export function OwnerScanSheet() {
@@ -20,7 +28,12 @@ export function OwnerScanSheet() {
   const reading = useOwnerVoice((s) => s.readingImage && s.busy);
   const feedback = useOwnerVoice((s) => s.feedback);
   const undo = useOwnerVoice((s) => s.undo);
+  const qtyPrompt = useOwnerVoice((s) => s.qtyPrompt);
+  const learn = useOwnerVoice((s) => s.learnBarcode);
+  const items = useOwnerCatalogue((s) => s.items);
   const camera = useRef<CameraSheetHandle>(null);
+  const [barcode, setBarcode] = useState<string | null>(null);
+  const known = useMemo(() => (barcode ? (items.find((i) => i.gtin === barcode) ?? null) : null), [barcode, items]);
 
   useEffect(() => {
     if (!open) return;
@@ -29,8 +42,36 @@ export function OwnerScanSheet() {
       if (!c || !c.isLive()) return Promise.reject(new Error('camera not live'));
       return c.getFrame();
     });
-    return () => setFrameGrabber(null);
+    setOwnerBarcodeSource(() => camera.current?.getBarcode() ?? null);
+    return () => {
+      setFrameGrabber(null);
+      setOwnerBarcodeSource(null);
+      setBarcode(null);
+    };
   }, [open]);
+
+  const chip = barcode ? (
+    known ? (
+      <PressableScale
+        accessibilityRole="button"
+        accessibilityLabel={t('scan.barcodeTap', { name: cleanName(known.name) })}
+        onPress={() => useOwnerVoice.getState().askQty(known.shop_product_id)}
+        style={[styles.chip, styles.chipKnown]}
+        testID="scan-barcode"
+      >
+        <Icon name="check" size={18} color="#FFFFFF" strokeWidth={3} />
+        <Text style={styles.chipText} numberOfLines={2}>
+          {t('scan.barcodeKnown', { code: shortGtin(barcode), name: cleanName(known.name) })}
+        </Text>
+      </PressableScale>
+    ) : (
+      <View style={styles.chip} testID="scan-barcode">
+        <Text style={styles.chipText} numberOfLines={2}>
+          {t('scan.barcodeNew', { code: shortGtin(barcode) })}
+        </Text>
+      </View>
+    )
+  ) : null;
 
   return (
     <CameraSheet
@@ -39,10 +80,20 @@ export function OwnerScanSheet() {
       onClose={() => useOwnerUi.getState().closeScan()}
       onAudio={sendOwnerAudio}
       hint={reading ? t('scan.reading') : undefined}
+      onBarcode={setBarcode}
     >
+      {chip}
       {reading ? (
         <View style={styles.reading} testID="scan-reading">
           <Text style={styles.readingText}>{t('scan.reading')}</Text>
+        </View>
+      ) : qtyPrompt ? (
+        <View style={styles.reading} testID="scan-qty">
+          <Text style={styles.readingText}>{t('voice.howManyCame', { name: qtyPrompt.label }).replace(/\s+/g, ' ').trim()}</Text>
+          <ChoiceChips
+            options={RECEIVE_QTY_CHOICES.map((q) => ({ id: String(q), label: `+${q}` }))}
+            onSelect={(id) => void useOwnerVoice.getState().pickQty(Number(id))}
+          />
         </View>
       ) : feedback?.text ? (
         <View style={styles.reading} testID="scan-feedback">
@@ -61,6 +112,17 @@ export function OwnerScanSheet() {
               <Text style={styles.undoText}>{undo.label}</Text>
             </PressableScale>
           ) : null}
+          {learn ? (
+            <PressableScale
+              accessibilityRole="button"
+              onPress={() => void useOwnerVoice.getState().saveBarcode()}
+              style={styles.undo}
+              testID="scan-save-barcode"
+            >
+              <Icon name="check" size={18} color={colors.text} strokeWidth={2.5} />
+              <Text style={styles.undoText}>{t('scan.saveBarcode', { name: learn.name })}</Text>
+            </PressableScale>
+          ) : null}
         </View>
       ) : null}
       <VoiceConfirm maxHeightRatio={0.5} />
@@ -69,6 +131,20 @@ export function OwnerScanSheet() {
 }
 
 const styles = StyleSheet.create({
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'center',
+    gap: 6,
+    maxWidth: '100%',
+    paddingHorizontal: space.md,
+    paddingVertical: 10,
+    minHeight: 44,
+    borderRadius: radius.lg,
+    backgroundColor: 'rgba(8,58,68,0.92)',
+  },
+  chipKnown: { backgroundColor: colors.ok },
+  chipText: { fontFamily: fonts.body, fontSize: fontSize.base, fontWeight: '800', color: '#FFFFFF', flexShrink: 1 },
   reading: {
     gap: space.xs,
     alignItems: 'center',

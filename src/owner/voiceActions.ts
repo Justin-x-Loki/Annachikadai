@@ -125,6 +125,8 @@ export interface ProductProposal {
   draft: ProductDraft;
   alternatives: { id: Uuid; label: string }[];
   source: 'voice' | 'image';
+  /** Barcode seen with the photo: Confirm saves it on the new item; an alternative chip attaches it. */
+  gtin?: string;
 }
 
 /** A price picked by price (needs_confirm): one tap (or "seri" / "haan") applies it. */
@@ -428,6 +430,7 @@ export async function runSteps(
           draft: draftFromIntent(step.intent),
           alternatives: (step.intent.alternatives ?? []).map((a) => ({ id: a.shop_product_id, label: a.label })),
           source: step.intent.source ?? 'voice',
+          ...(step.intent.gtin ? { gtin: step.intent.gtin } : {}),
         };
         break;
       case 'navigate':
