@@ -1,5 +1,5 @@
 // Types shared by the voice pipeline modules (prompt, validate, echo-text, pipeline).
-import type { Candidate, Command, ItemRole, ParsedQuantity, SizeHint } from '../contracts/lang.ts';
+import type { Candidate, Command, ItemRole, NewProductDraft, ParsedQuantity, SizeHint } from '../contracts/lang.ts';
 import type { Unit } from '../contracts/types.ts';
 
 /** A matcher candidate plus what the LLM needs to pick it: the line quantity and the shop's rate. */
@@ -25,6 +25,14 @@ export interface ItemSegmentInfo {
   weak?: boolean;
   /** Owner mode: a stock question or a stock receipt, resolved without the LLM (see validate.ts). */
   role?: ItemRole;
+  /** Round 4, role 'set_price': the rate heard (paise). Empty product_phrase = the last item. */
+  price_paise?: number;
+  /** Round 4: expiry heard for a receipt / new product ('YYYY-MM-DD'). */
+  expiry?: string;
+  /** Round 4, role 'add_product': the details heard. Candidates are matches of its name. */
+  new_product?: NewProductDraft;
+  /** Round 4: named only by "idha" / "this": the camera (request image) names the product. */
+  deictic?: boolean;
 }
 
 export interface CommandSegmentInfo {

@@ -15,11 +15,13 @@
 //    with a role (stock question, stock receipt; owner mode) are resolved here without the LLM:
 //    query_stock for a usable match, receive_stock only for a locked match with a spoken quantity,
 //    anything less certain becomes a clarification whose `then` says what the chip should do.
-import type { ItemRole, ParsedQuantity } from '../contracts/lang.ts';
+import type { ItemRole, NewProductDraft, ParsedQuantity } from '../contracts/lang.ts';
 import type { Language, Unit } from '../contracts/types.ts';
 import {
+  AddProductIntent,
   IntentItemSchema,
   IntentSchema,
+  PriceSchema,
   LOW_CONFIDENCE,
   ReceiveStockItemSchema,
   type Choice,
@@ -33,8 +35,17 @@ import { intentTypesFor } from './tools.ts';
 import type { CandidateLine, ProposedCall, SegmentInfo } from './types.ts';
 
 const COMMAND_TYPES: readonly IntentType[] = [
-  'switch_bill', 'close_bill', 'cancel_bill', 'mark_order_ready', 'pickup_order', 'mark_paid', 'briefing',
+  'switch_bill', 'close_bill', 'cancel_bill', 'mark_order_ready', 'pickup_order', 'mark_paid', 'briefing', 'navigate', 'query_expiring',
 ];
+/** add_product: a name match this strong is the existing item, not a new one. */
+export const EXISTING_MATCH_SCORE = 0.85;
+/** set_price picked by price: the new rate must be within this factor of the current one. */
+const PRICE_PICK_FACTOR = 2;
+/** set_price on a certain item still asks when the rate moves more than this factor. */
+const PRICE_JUMP_FACTOR = 3;
+const MAX_NEAR_MATCHES = 3;
+/** add_product alternatives ("Is this Surf Excel 500 g?"): matches at least this good. */
+export const NEAR_MATCH_SCORE = 0.4;
 const MAX_OPTIONS = 5;
 const MAX_ALTERNATIVES = 4;
 const MIN_OPTIONS = 2;
@@ -77,6 +88,8 @@ export interface ValidateInput {
   fallbackOptions?: readonly Choice[];
   /** Catalogue digest (id -> label) sent to the LLM for weak segments. Absent = no rescue this request. */
   digest?: ReadonlyMap<string, string>;
+  /** Round 4: the shop's brand names, to fill add_product.brand from the spoken name. */
+  brands?: readonly string[];
 }
 
 export interface ValidateResult {
@@ -101,6 +114,8 @@ export interface Pool {
   weakFree: SegList[];
   /** Segments already taken by an earlier add_items call (see claimPosition). */
   claimed: Set<number>;
+  context: VoiceContext;
+  brands: readonly string[];
 }
 
 interface SegList {
@@ -112,6 +127,13 @@ interface SegList {
   role: ItemRole | null;
   /** True when a number was actually spoken in the chunk. */
   explicitQty: boolean;
+  price: number | null;
+  expiry: string | null;
+  newProduct: NewProductDraft | null;
+  deictic: boolean;
+  productPhrase: string;
+  /** The number heard (quantity.value). */
+  spokenQty: number;
 }
 
 function buildPool(input: ValidateInput): Pool {
@@ -129,6 +151,12 @@ function buildPool(input: ValidateInput): Pool {
       weak: s.weak === true,
       role: s.role ?? null,
       explicitQty: s.quantity.explicit,
+      price: s.price_paise ?? null,
+      expiry: s.expiry ?? null,
+      newProduct: s.new_product ?? null,
+      deictic: s.deictic === true,
+      productPhrase: s.product_phrase ?? '',
+      spokenQty: s.quantity.value,
     });
     for (const c of s.candidates) {
       labels.set(c.shop_product_id, c.label);
@@ -148,6 +176,8 @@ function buildPool(input: ValidateInput): Pool {
     digest: input.digest ?? null,
     weakFree: lists.filter((l) => l.weak && !l.suspect && !l.role),
     claimed: new Set(),
+    context: ctx,
+    brands: input.brands ?? [],
   };
 }
 
@@ -184,9 +214,17 @@ interface ClarifyArgs {
   first?: Choice;
   kind?: ClarifyKind;
   /** What the chip does when tapped (default add_items). */
-  then?: 'add_items' | 'set_qty' | 'query_stock' | 'receive_stock';
+  then?: 'add_items' | 'set_qty' | 'query_stock' | 'receive_stock' | 'set_price';
   /** Quantity heard, applied to the chosen option. */
   qty?: number;
+  /** Rate heard (then 'set_price'). */
+  price?: number;
+  /** Expiry heard (then 'receive_stock'). */
+  expiry?: string | null;
+  /** Options to use instead of the segment's candidates. */
+  options?: Choice[];
+  /** Do not pad with common items. */
+  noPad?: boolean;
 }
 
 /** Clarification with a fixed localised question; options = best candidates of the segment, padded. */
@@ -197,8 +235,8 @@ function clarification(pool: Pool, a: ClarifyArgs = {}): PositionedIntent {
   list ??= a.phrase ? pool.lists.find((l) => l.raw === a.phrase) : undefined;
   list ??= pool.lists.find((l) => l.candidates.length > 0) ?? pool.lists[0];
   const own: Choice[] = a.first ? [a.first] : [];
-  for (const o of list ? optionsFrom(list.candidates) : []) if (!own.some((x) => x.shop_product_id === o.shop_product_id)) own.push(o);
-  const options = padOptions(own, pool.fallback);
+  for (const o of a.options ?? (list ? optionsFrom(list.candidates) : [])) if (!own.some((x) => x.shop_product_id === o.shop_product_id)) own.push(o);
+  const options = a.noPad ? own.slice(0, MAX_OPTIONS) : padOptions(own, pool.fallback);
   const spoken = a.phrase ?? list?.raw ?? '';
   return {
     position: list?.index ?? Number.MAX_SAFE_INTEGER,
@@ -209,6 +247,8 @@ function clarification(pool: Pool, a: ClarifyArgs = {}): PositionedIntent {
       spoken_phrase: spoken,
       then: a.then ?? 'add_items',
       ...(a.qty !== undefined && a.qty > 0 ? { qty: a.qty } : {}),
+      ...(a.price !== undefined && PriceSchema.safeParse(a.price).success ? { price_paise: a.price } : {}),
+      ...(a.expiry ? { expiry: a.expiry } : {}),
     },
   };
 }
@@ -391,6 +431,26 @@ function validateCall(call: ProposedCall, input: ValidateInput, pool: Pool, note
     return out;
   }
 
+  if (type === 'set_price') {
+    // Only a product the matcher offered, a sane rate, and never a digest guess.
+    const id = typeof args.shop_product_id === 'string' ? args.shop_product_id : '';
+    const price = PriceSchema.safeParse(args.price_paise);
+    if (!id || !pool.labels.has(id) || !price.success) {
+      notes.push(`set_price: rejected (${!price.success ? 'price' : 'id'})`);
+      return null;
+    }
+    return [{ intent: { type, shop_product_id: id, price_paise: price.data }, position: positionOf(pool, [id]) }];
+  }
+
+  if (type === 'add_product') {
+    const parsed = AddProductIntent.safeParse({ ...args, type, needs_confirm: true, source: 'voice', alternatives: undefined });
+    if (!parsed.success) {
+      notes.push(`add_product: ${parsed.error.issues[0]?.message ?? 'invalid'}`);
+      return null;
+    }
+    return [{ intent: parsed.data, position: Number.MAX_SAFE_INTEGER }];
+  }
+
   if (type === 'ask_clarification') {
     let options: Choice[] = (Array.isArray(args.options) ? args.options : [])
       .filter((o): o is Record<string, unknown> => isRecord(o) && typeof o.shop_product_id === 'string' && pool.labels.has(o.shop_product_id))
@@ -485,6 +545,12 @@ export function commandIntents(segments: readonly SegmentInfo[], ctx: VoiceConte
       case 'briefing':
         out.push({ position: s.index, intent: { type: 'briefing', action: c.action } });
         break;
+      case 'navigate':
+        out.push({ position: s.index, intent: { type: 'navigate', screen: c.screen } });
+        break;
+      case 'query_expiring':
+        out.push({ position: s.index, intent: { type: 'query_expiring' } });
+        break;
     }
   }
   return out;
@@ -494,7 +560,7 @@ export function commandIntents(segments: readonly SegmentInfo[], ctx: VoiceConte
 function mergeReceived(items: readonly ReceiveStockItem[]): ReceiveStockItem[] {
   const out: ReceiveStockItem[] = [];
   for (const it of items) {
-    const cur = out.find((o) => o.shop_product_id === it.shop_product_id);
+    const cur = out.find((o) => o.shop_product_id === it.shop_product_id && (o.expiry ?? null) === (it.expiry ?? null));
     if (cur) cur.qty += it.qty;
     else out.push({ ...it });
   }
@@ -507,11 +573,19 @@ function mergeReceived(items: readonly ReceiveStockItem[]): ReceiveStockItem[] {
  *                   with it when nothing locked one ("Surf" = 500 g and 1 kg, each with its count).
  *  - receive_stock: a locked match >= 0.75 with a spoken, plausible quantity -> one receive_stock for the
  *                   whole run. Stock is only written for a certain product AND a certain number.
+ *                   Round 4: each item carries the expiry heard with it.
+ *  - set_price:     a locked match -> set_price; several packs tie ("Surf") -> the one pack whose current
+ *                   rate is within 2x of the new one, with needs_confirm; no product words ("onnu 50 rs")
+ *                   -> the single item received / added earlier in this utterance, else context.last_action.
+ *  - add_product:   the name matches an existing item (locked >= 0.85) -> receive_stock / set_price for it;
+ *                   otherwise add_product (needs_confirm) with up to 3 near matches as alternatives.
  * Anything less becomes a clarification whose `then` is the role, so the chip finishes the same action.
  */
 export function roleIntents(pool: Pool, notes: string[]): PositionedIntent[] {
   const out: PositionedIntent[] = [];
   let run: { items: ReceiveStockItem[]; position: number } | null = null;
+  /** The single item a following "onnu 50 rs" refers to, within this utterance. */
+  let lastSingle: { id: string } | { addProduct: Extract<Intent, { type: 'add_product' }> } | null = null;
   const flush = (): void => {
     if (run) out.push({ position: run.position, intent: { type: 'receive_stock', items: mergeReceived(run.items) } });
     run = null;
@@ -533,21 +607,152 @@ export function roleIntents(pool: Pool, notes: string[]): PositionedIntent[] {
       out.push({ position: l.index, intent: { type: 'query_stock', shop_product_ids: ids, shop_product_id: ids[0] as string } });
       continue;
     }
+    if (l.role === 'set_price') {
+      out.push(...priceIntents(pool, l, lastSingle, notes));
+      continue;
+    }
+    if (l.role === 'add_product') {
+      const r = newProductIntents(pool, l, notes);
+      out.push(...r.intents);
+      lastSingle = r.single;
+      continue;
+    }
     // receive_stock
+    const expiry = l.expiry ?? undefined;
     const heard = best && l.explicitQty && !l.suspect ? best.qty : undefined;
+    if (l.deictic) {
+      // "idha / this" with no photo to read: ask for the name; the chip finishes the receipt.
+      notes.push(`stock receipt "${l.raw}": product named only by "this"`);
+      out.push(clarification(pool, { index: l.index, then: 'receive_stock', qty: deicticQty(l), kind: 'name', expiry }));
+      lastSingle = null;
+      continue;
+    }
     if (!best || !usable || !best.locked || best.score < LOW_CONFIDENCE) {
       notes.push(`stock receipt "${l.raw}": product not certain`);
-      out.push(clarification(pool, { index: l.index, then: 'receive_stock', qty: heard, kind: l.suspect ? 'quantity' : undefined }));
+      out.push(clarification(pool, { index: l.index, then: 'receive_stock', qty: heard, kind: l.suspect ? 'quantity' : undefined, expiry }));
+      lastSingle = null;
     } else if (heard === undefined) {
       notes.push(`stock receipt "${l.raw}": no plausible quantity heard`);
-      out.push(clarification(pool, { index: l.index, then: 'receive_stock', kind: 'quantity', first: { shop_product_id: best.shop_product_id, label: best.label } }));
+      out.push(clarification(pool, { index: l.index, then: 'receive_stock', kind: 'quantity', first: { shop_product_id: best.shop_product_id, label: best.label }, expiry }));
+      lastSingle = null;
     } else {
       run ??= { items: [], position: l.index };
-      run.items.push({ shop_product_id: best.shop_product_id, qty: heard });
+      run.items.push({ shop_product_id: best.shop_product_id, qty: heard, ...(expiry ? { expiry } : {}) });
+      lastSingle = run.items.length === 1 ? { id: best.shop_product_id } : null;
     }
   }
   flush();
   return out;
+}
+
+/** The quantity of a deictic receipt ("pathu vandhu iruku" = 10); undefined when none was spoken. */
+function deicticQty(l: SegList): number | undefined {
+  return l.explicitQty && !l.suspect ? l.spokenQty : undefined;
+}
+
+function priceIntents(
+  pool: Pool,
+  l: SegList,
+  lastSingle: { id: string } | { addProduct: Extract<Intent, { type: 'add_product' }> } | null,
+  notes: string[],
+): PositionedIntent[] {
+  const price = l.price ?? 0;
+  if (!PriceSchema.safeParse(price).success) {
+    notes.push(`set_price "${l.raw}": rate ${price} out of range`);
+    return [clarification(pool, { index: l.index, then: 'set_price', kind: 'price' })];
+  }
+  // "onnu 50 rs": no product words -> the last single item.
+  if (!l.productPhrase) {
+    if (lastSingle && 'addProduct' in lastSingle) {
+      lastSingle.addProduct.price_paise = price; // the new item being added in this same breath
+      return [];
+    }
+    if (lastSingle) return [{ position: l.index, intent: { type: 'set_price', shop_product_id: lastSingle.id, price_paise: price, applies_to: 'last_item' } }];
+    const last = pool.context.last_action;
+    if (!last) return [{ position: l.index, intent: { type: 'set_price', price_paise: price, applies_to: 'last_item' } }];
+    if (last.items.length === 1) {
+      const id = last.items[0]?.shop_product_id;
+      return [{ position: l.index, intent: { type: 'set_price', ...(id ? { shop_product_id: id } : {}), price_paise: price, applies_to: 'last_item' } }];
+    }
+    notes.push(`set_price "${l.raw}": last action had ${last.items.length} items`);
+    const options = last.items.flatMap((i) => (i.shop_product_id ? [{ shop_product_id: i.shop_product_id, label: i.name }] : []));
+    return [clarification(pool, { index: l.index, then: 'set_price', price, options, kind: 'which' })];
+  }
+  const best = l.candidates[0];
+  if (best && best.locked && best.score >= LOW_CONFIDENCE) {
+    const ratio = best.price_paise > 0 ? price / best.price_paise : 1;
+    const jump = ratio > PRICE_JUMP_FACTOR || ratio < 1 / PRICE_JUMP_FACTOR;
+    return [{ position: l.index, intent: { type: 'set_price', shop_product_id: best.shop_product_id, price_paise: price, ...(jump ? { needs_confirm: true } : {}) } }];
+  }
+  if (best && best.score >= WEAK_SCORE) {
+    const tied = l.candidates.filter((c) => c.score >= best.score - QUERY_TIE_WINDOW);
+    const fits = tied.filter((c) => c.price_paise > 0 && price / c.price_paise <= PRICE_PICK_FACTOR && c.price_paise / price <= PRICE_PICK_FACTOR);
+    if (fits.length === 1) {
+      const pick = fits[0] as CandidateLine;
+      notes.push(`set_price "${l.raw}": ${pick.label} picked by price`);
+      return [{ position: l.index, intent: { type: 'set_price', shop_product_id: pick.shop_product_id, price_paise: price, needs_confirm: true } }];
+    }
+  }
+  notes.push(`set_price "${l.raw}": product not certain`);
+  return [clarification(pool, { index: l.index, then: 'set_price', price })];
+}
+
+/** First word(s) of the name that are a known brand ("Tiger biscuit" -> null unless Tiger is stocked). */
+function brandOf(name: string, brands: readonly string[]): string | null {
+  const n = name.toLowerCase();
+  const hit = [...brands].sort((a, b) => b.length - a.length).find((b) => n === b.toLowerCase() || n.startsWith(`${b.toLowerCase()} `));
+  return hit ?? null;
+}
+
+function newProductIntents(
+  pool: Pool,
+  l: SegList,
+  notes: string[],
+): { intents: PositionedIntent[]; single: { id: string } | { addProduct: Extract<Intent, { type: 'add_product' }> } | null } {
+  const d = l.newProduct;
+  if (!d || !d.name) {
+    notes.push(`add_product "${l.raw}": no name heard`);
+    return { intents: [clarification(pool, { index: l.index, kind: 'name', then: 'receive_stock', options: [], noPad: true, qty: d?.qty ?? undefined, expiry: l.expiry })], single: null };
+  }
+  const best = l.candidates[0];
+  const qty = d.qty !== null && !qtyTooLarge(d.qty, null, MAX_RECEIVE_QTY) ? d.qty : undefined;
+  if (best && best.locked && best.score >= EXISTING_MATCH_SCORE) {
+    // Already stocked: this is a receipt (and maybe a new rate), not a new product.
+    notes.push(`add_product "${d.name}": matches ${best.label}`);
+    const intents: PositionedIntent[] = [];
+    if (qty !== undefined) {
+      intents.push({ position: l.index, intent: { type: 'receive_stock', items: [{ shop_product_id: best.shop_product_id, qty, ...(l.expiry ? { expiry: l.expiry } : {}) }] } });
+    }
+    if (d.price_paise !== null && d.price_paise !== best.price_paise && PriceSchema.safeParse(d.price_paise).success) {
+      intents.push({ position: l.index, intent: { type: 'set_price', shop_product_id: best.shop_product_id, price_paise: d.price_paise } });
+    }
+    if (intents.length === 0) intents.push(clarification(pool, { index: l.index, then: 'receive_stock', kind: 'quantity', first: { shop_product_id: best.shop_product_id, label: best.label } }));
+    return { intents, single: { id: best.shop_product_id } };
+  }
+  const near = optionsFrom(l.candidates.filter((c) => c.score >= NEAR_MATCH_SCORE)).slice(0, MAX_NEAR_MATCHES);
+  const okPrice = (p: number | null): number | null => (p !== null && PriceSchema.safeParse(p).success ? p : null);
+  const candidate = {
+    type: 'add_product' as const,
+    name: d.name.slice(0, 120),
+    brand: brandOf(d.name, pool.brands),
+    ...(d.pack_size !== null ? { pack_size: d.pack_size } : {}),
+    ...(d.unit ? { unit: d.unit } : {}),
+    is_loose: d.is_loose,
+    price_paise: okPrice(d.price_paise),
+    mrp_paise: okPrice(d.mrp_paise),
+    ...(qty !== undefined ? { qty } : {}),
+    expiry: l.expiry ?? null,
+    needs_confirm: true as const,
+    ...(near.length ? { alternatives: near } : {}),
+    source: 'voice' as const,
+  };
+  const parsed = AddProductIntent.safeParse(candidate);
+  if (!parsed.success) {
+    notes.push(`add_product "${d.name}": ${parsed.error.issues[0]?.message ?? 'invalid'}`);
+    return { intents: [clarification(pool, { index: l.index, kind: 'name', options: [], noPad: true })], single: null };
+  }
+  const intent = parsed.data;
+  return { intents: [{ position: l.index, intent }], single: { addProduct: intent } };
 }
 
 export function validateCalls(input: ValidateInput): ValidateResult {

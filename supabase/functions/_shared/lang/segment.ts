@@ -21,10 +21,31 @@
 //    Surf") yields items with role 'stock_query'; a piece with an arrival ("maal aaya", "10 Surf aaya",
 //    "stock vandhachu 5 Fortune") yields items with role 'receive_stock', and the role sticks to the
 //    following pieces ("maal aaya, pathu Surf, anju Fortune") until a bill / order command.
-import type { Command, ItemRole, Segment } from '../contracts/lang.ts';
+//
+// Round 4 (owner mode only; `segmentUtterance(text, { owner: false })` keeps customers unchanged):
+//  - navigate / query_expiring are whole-phrase commands ("stock kaattu", "enna expire aagudhu").
+//  - set_price: a piece with a price word and a number ("Surf rate 62"), or only a number with a
+//    currency word ("onnu 50 rs" = the last item); item segment with role 'set_price' + price_paise.
+//  - add_product: "pudhu item / naya item ..." opens a new-product run that collects the following
+//    pieces ("Tiger biscuit, anju rubai, irupadhu packet") into ONE segment with `new_product`.
+//  - expiry: "expiry naalaikku", "best before March" attaches a date to the receipt / new product of
+//    the same piece, else to the previous one.
+//  - deictic: a receipt or new product named only by "idha" / "ye" / "this" is flagged for the camera.
+import type { Command, ItemRole, NewProductDraft, Segment } from '../contracts/lang.ts';
 import type { BillNo, PaymentMode } from '../contracts/types.ts';
 import { isFillerWord, isSizeWord, isUnitWord, parseChunk } from './normalise.ts';
 import { isAmbiguousNumberWord, parseNumber, parseNumberToken } from './numbers.ts';
+import { indiaToday, parseSpokenDate } from './dates.ts';
+import {
+  findExpiryMarker,
+  isDeicticWord,
+  matchNavigate,
+  matchQueryExpiring,
+  parseNewProduct,
+  parsePricePiece,
+  RECEIVE_EXTRA_DROP,
+  startsNewProduct,
+} from './owner-phrases.ts';
 
 const SEPARATORS = new Set(['and', 'aur', 'um', 'matrum', 'mattrum', '&']);
 const BILL_WORDS = new Set(['bill', 'bil', 'bills', 'beel']);
@@ -88,12 +109,14 @@ const QUERY_DROP = new Set([
 const ARRIVAL = new Set([
   'aaya', 'aayi', 'aaye', 'aagaya', 'agaya', 'vandhachu', 'vandhuchu', 'vandhuduchu', 'vandhirukku', 'vandhiruku', 'vanthachu',
   'vanthuchu', 'vandachu', 'vandhurchu', 'vandhirichu', 'received', 'arrived',
+  // round 4: "pathu Aavin paal vandhuruku"
+  'vandhuruku', 'vandhurukku', 'vandhurku', 'vanthuruku', 'vanthirukku',
 ]);
 const ARRIVAL_SECOND = new Set(['gaya', 'gayi', 'gaye', 'chuka']); // "aa gaya"
 const RECEIVE_NOUN = new Set(['maal', 'stock', 'saaman', 'saman', 'samaan', 'sarakku', 'load', 'delivery', 'supply']);
 const RECEIVE_VERB = new Set(['add', 'receive', 'received']); // "stock add 10 Surf"
 const RECEIVE_DROP = new Set([
-  ...ARRIVAL, ...ARRIVAL_SECOND, ...RECEIVE_NOUN, ...RECEIVE_VERB, 'aa', 'hai', 'irukku', 'new', 'pudhu', 'naya',
+  ...ARRIVAL, ...ARRIVAL_SECOND, ...RECEIVE_NOUN, ...RECEIVE_VERB, 'aa', 'hai', 'irukku', 'new', 'pudhu', 'naya', ...RECEIVE_EXTRA_DROP,
 ]);
 const CLOSE_SINGLE = new Set(['close', 'closed', 'clos', 'mudinjathu', 'mudinjadhu', 'mudinchu', 'mudinjidhu', 'mudinchathu']);
 const CANCEL_SINGLE = new Set(['cancel', 'cancelled', 'canceled', 'raddu', 'radhu', 'ratthu', 'raddhu']);
@@ -250,7 +273,13 @@ function tryBriefing(cl: string[], i: number): Matched | null {
 
 /** Does this piece announce that goods arrived? "maal aaya", "10 Surf aaya", "stock vandhachu 5 Fortune", "stock add". */
 function isReceivePiece(cl: string[]): boolean {
-  const arrival = cl.some((w, k) => ARRIVAL.has(w) || (w === 'aa' && ARRIVAL_SECOND.has(cl[k + 1] ?? '')));
+  const arrival = cl.some(
+    (w, k) =>
+      ARRIVAL.has(w) ||
+      (w === 'aa' && ARRIVAL_SECOND.has(cl[k + 1] ?? '')) ||
+      // "pathu vandhu iruku" (round 4)
+      ((w === 'vandhu' || w === 'vanthu') && (cl[k + 1] === 'iruku' || cl[k + 1] === 'irukku')),
+  );
   if (arrival) return true;
   return cl.some((w) => RECEIVE_NOUN.has(w)) && cl.some((w) => RECEIVE_VERB.has(w));
 }
@@ -355,27 +384,153 @@ function emitItems(buf: string[], out: Segment[], role: ItemRole | null): void {
     const raw = words.join(' ');
     const chunk = parseChunk(raw);
     const hasContent = chunk.normalised.length > 0;
-    if (hasContent) out.push(role ? { type: 'item', raw, chunk, role } : { type: 'item', raw, chunk });
+    if (!hasContent) continue;
+    const named = chunk.product_phrase.split(' ').filter(Boolean);
+    const deictic = role === 'receive_stock' && named.length > 0 && named.every(isDeicticWord);
+    if (deictic) out.push({ type: 'item', raw, chunk: { ...chunk, product_phrase: '' }, role, deictic: true });
+    else out.push(role ? { type: 'item', raw, chunk, role } : { type: 'item', raw, chunk });
   }
+}
+
+const DEICTIC_ADD = new Set(['add', 'sethuko', 'serthuko', 'sethu', 'serthu', 'rakh', 'rakho', 'daal', 'daalo', 'receive']);
+
+/**
+ * Round 4 camera path: "idha add panniko, pathu vandhu iruku" = one receipt of THIS, quantity 10.
+ * A receipt with a number but no product words joins a neighbouring "idha" receipt, or becomes one.
+ */
+function mergeDeictic(out: Segment[]): Segment[] {
+  const res: Segment[] = [];
+  for (const s of out) {
+    if (s.type !== 'item' || s.role !== 'receive_stock' || s.chunk.product_phrase !== '') {
+      res.push(s);
+      continue;
+    }
+    const prev = res[res.length - 1];
+    if (prev && prev.type === 'item' && prev.role === 'receive_stock' && prev.deictic) {
+      if (s.chunk.quantity.explicit && !prev.chunk.quantity.explicit) prev.chunk = { ...prev.chunk, quantity: s.chunk.quantity };
+      prev.raw = `${prev.raw}, ${s.raw}`;
+      if (s.expiry) prev.expiry = s.expiry;
+      continue;
+    }
+    res.push(s.chunk.quantity.explicit ? { ...s, deictic: true } : s);
+  }
+  // "pathu vandhu iruku, idha": the number came first.
+  for (let k = res.length - 1; k > 0; k--) {
+    const a = res[k - 1] as Segment;
+    const b = res[k] as Segment;
+    if (a.type === 'item' && b.type === 'item' && a.role === 'receive_stock' && b.role === 'receive_stock' && a.deictic && b.deictic && a.chunk.product_phrase === '' && b.chunk.product_phrase === '') {
+      const qty = a.chunk.quantity.explicit ? a.chunk.quantity : b.chunk.quantity;
+      res.splice(k - 1, 2, { ...b, raw: `${a.raw}, ${b.raw}`, chunk: { ...b.chunk, quantity: qty }, expiry: b.expiry ?? a.expiry });
+    }
+  }
+  return res;
+}
+
+export interface SegmentOptions {
+  /** Round 4 owner phrases (navigate, expiring, set_price, add_product, expiry). Default true. */
+  owner?: boolean;
+  /** 'YYYY-MM-DD' used for spoken expiry dates. Default: today in India. */
+  today?: string;
+}
+
+const isCommandWord = (cl: string[], i: number): boolean =>
+  !!(tryOrderReady(cl, i) ?? tryOrderPickup(cl, i) ?? (BILL_WORDS.has(cl[i] ?? '') ? tryBill(cl, i) : null) ?? tryBareClose(cl, i));
+
+/** Attach an expiry to the receipt / new product it belongs to: the latest one at or after `from`, else the latest overall. */
+function attachExpiry(out: Segment[], from: number, expiry: string | null): void {
+  if (!expiry) return;
+  const takes = (s: Segment): boolean => s.type === 'item' && (s.role === 'receive_stock' || s.role === 'add_product');
+  let target = -1;
+  for (let k = out.length - 1; k >= 0; k--) {
+    const s = out[k] as Segment;
+    if (s.type === 'command' && k < from) break;
+    if (takes(s)) {
+      target = k;
+      break;
+    }
+  }
+  if (target >= 0) (out[target] as Extract<Segment, { type: 'item' }>).expiry = expiry;
 }
 
 /** Commands after which later pieces are ordinary bill items again. */
 const ENDS_RECEIVING: ReadonlySet<Command['kind']> = new Set(['switch_bill', 'close_bill', 'cancel_bill', 'order_ready', 'order_pickup', 'mark_paid']);
 
 /** Split a transcript into commands and item chunks, in spoken order. */
-export function segmentUtterance(text: string): Segment[] {
+export function segmentUtterance(text: string, opts: SegmentOptions = {}): Segment[] {
   const out: Segment[] = [];
+  const owner = opts.owner !== false;
+  const today = opts.today ?? indiaToday();
   /** "maal aaya, pathu Surf, anju Fortune": the receipt carries over to the following pieces. */
   let receiving = false;
+  /** An add_product run: its segment (already in `out`) and the words collected so far. */
+  let draft: { seg: Extract<Segment, { type: 'item' }>; words: string[] } | null = null;
+  const finishDraft = (): void => {
+    if (!draft) return;
+    const { draft: np, deictic } = parseNewProduct(draft.words);
+    const seg = draft.seg;
+    seg.raw = draft.words.join(' ');
+    seg.chunk = parseChunk(np.name);
+    seg.new_product = np as NewProductDraft;
+    if (deictic) seg.deictic = true;
+    draft = null;
+  };
   for (const piece of splitPieces(text)) {
     let words = piece.split(/\s+/).filter(Boolean);
     let cl = words.map(clean);
+    const outStart = out.length;
+    let expiry: string | null | undefined;
+
+    if (owner) {
+      const pw = phraseWords(cl, 0);
+      const screen = matchNavigate(pw);
+      if (screen || matchQueryExpiring(pw)) {
+        finishDraft();
+        receiving = false;
+        out.push({ type: 'command', raw: piece, command: screen ? { kind: 'navigate', screen } : { kind: 'query_expiring' } });
+        continue;
+      }
+      const mark = findExpiryMarker(cl);
+      if (mark) {
+        expiry = parseSpokenDate(words.slice(mark.at + mark.len).join(' '), today);
+        words = words.slice(0, mark.at);
+        cl = cl.slice(0, mark.at);
+      }
+      if (startsNewProduct(cl)) {
+        finishDraft();
+        receiving = false;
+        const seg: Extract<Segment, { type: 'item' }> = { type: 'item', raw: '', chunk: parseChunk(''), role: 'add_product', ...(expiry ? { expiry } : {}) };
+        out.push(seg);
+        draft = { seg, words: [...words] };
+        continue;
+      }
+      if (draft) {
+        if (!cl.some((_, i) => isCommandWord(cl, i)) && !tryPay(cl, 0) && !tryBriefing(cl, 0)) {
+          draft.words.push(...words);
+          if (expiry) draft.seg.expiry = expiry;
+          continue;
+        }
+        finishDraft();
+      }
+      const price = cl.length && !isStockQueryPiece(cl) ? parsePricePiece(words, cl) : null;
+      if (price) {
+        const raw = words.join(' ');
+        const chunk = parseChunk(price.productWords.join(' '));
+        out.push({ type: 'item', raw, chunk: price.productWords.length ? chunk : { ...chunk, product_phrase: '' }, role: 'set_price', price_paise: price.price_paise });
+        continue;
+      }
+      if (words.length === 0) {
+        if (expiry !== undefined) attachExpiry(out, outStart, expiry);
+        continue;
+      }
+    }
 
     // Whole-piece phrases first, so "UPI vandhachu" is a payment and never a stock receipt.
     const whole = tryPay(cl, 0) ?? tryBriefing(cl, 0);
     let role: ItemRole | null = null;
     if (!whole) {
-      const drop = isReceivePiece(cl) ? RECEIVE_DROP : isStockQueryPiece(cl) ? QUERY_DROP : null;
+      // "idha add panniko": add THIS (the camera names it) is a stock receipt too (round 4, owner).
+      const deicticAdd = owner && cl.some(isDeicticWord) && cl.some((w) => DEICTIC_ADD.has(w));
+      const drop = isReceivePiece(cl) || deicticAdd ? RECEIVE_DROP : isStockQueryPiece(cl) ? QUERY_DROP : null;
       if (drop === RECEIVE_DROP) {
         role = 'receive_stock';
         receiving = true;
@@ -414,6 +569,7 @@ export function segmentUtterance(text: string): Segment[] {
       if (m) {
         flush();
         if (m.command) {
+          finishDraft();
           out.push({ type: 'command', raw: words.slice(i, i + m.len).join(' '), command: m.command });
           if (ENDS_RECEIVING.has(m.command.kind)) {
             receiving = false;
@@ -427,6 +583,8 @@ export function segmentUtterance(text: string): Segment[] {
       i++;
     }
     flush();
+    if (expiry !== undefined) attachExpiry(out, outStart, expiry);
   }
-  return out;
+  finishDraft();
+  return owner ? mergeDeictic(out) : out;
 }

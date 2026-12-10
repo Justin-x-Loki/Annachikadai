@@ -50,26 +50,43 @@ export function catalogueDigest(catalogue: readonly CatalogueItem[]): Map<string
   return new Map(catalogue.map((c) => [c.shop_product_id, labelOf(c)]));
 }
 
-export function buildSegments(transcript: string, shop: ShopLang): BuiltSegments {
+export interface BuildOptions {
+  /** 'customer' turns off the round 4 owner phrases (set_price, add_product, navigate, ...). Default owner. */
+  mode?: 'owner' | 'customer';
+  /** 'YYYY-MM-DD' for spoken expiry dates. */
+  today?: string;
+}
+
+export function buildSegments(transcript: string, shop: ShopLang, opts: BuildOptions = {}): BuiltSegments {
   const score = (phrase: string): number => matchSegment(parseChunk(phrase), shop.catalogue, shop.aliases, { limit: 1 })[0]?.score ?? 0;
   const prenormalised = prenormalise(transcript, { score });
-  const raw = segmentUtterance(prenormalised.text);
+  const raw = segmentUtterance(prenormalised.text, { owner: opts.mode !== 'customer', today: opts.today });
   const loose: Choice[] = [];
   const chunkLanguages: Language[] = [];
 
   const segments = raw.map((s, index): SegmentInfo => {
     if (s.type === 'command') return { type: 'command', index, raw: s.raw, command: s.command };
     if (s.chunk.language) chunkLanguages.push(s.chunk.language);
-    const candidates = matchSegment(s.chunk, shop.catalogue, shop.aliases, { limit: 5 }).flatMap((c) => {
+    // "idha" / "this": nothing to match by words; the camera (or a clarification) names the product.
+    const candidates = (s.deictic ? [] : matchSegment(s.chunk, shop.catalogue, shop.aliases, { limit: 5 })).flatMap((c) => {
       const item = shop.byId.get(c.shop_product_id);
       if (!item) return [];
       const { qty, unit } = resolveLineQuantity(s.chunk, item);
       return [{ ...c, qty, unit, price_paise: item.price_paise }];
     });
+    // A new product spoken with a pack size ("Good Day 200 g") is not the stocked 100 g pack: never locked onto it.
+    const np = s.new_product;
+    if (np && np.pack_size !== null && np.unit) {
+      const base = (v: number, u: string): number => (u === 'kg' || u === 'l' ? v * 1000 : v);
+      for (const c of candidates) {
+        const item = shop.byId.get(c.shop_product_id);
+        if (item && (item.pack_size === null || base(item.pack_size, item.unit) !== base(np.pack_size, np.unit))) delete c.locked;
+      }
+    }
     // A stock question has no quantity to doubt; a receipt may be larger than any sale.
-    const qty_suspect = s.role !== 'stock_query' && isSuspectQuantity(s.chunk.quantity, s.role === 'receive_stock' ? MAX_RECEIVE_QTY : MAX_ITEM_QTY);
+    const qty_suspect = s.role !== 'stock_query' && s.role !== 'set_price' && s.role !== 'add_product' && isSuspectQuantity(s.chunk.quantity, s.role === 'receive_stock' ? MAX_RECEIVE_QTY : MAX_ITEM_QTY);
     const weak = !qty_suspect && s.chunk.product_phrase.length > 0 && (candidates[0]?.score ?? 0) < WEAK_SCORE;
-    if (candidates.length === 0 && s.chunk.product_phrase) {
+    if (candidates.length === 0 && s.chunk.product_phrase && s.role !== 'add_product') {
       // Nothing above the normal floor: keep whatever faint matches exist as chips of last resort.
       for (const c of matchSegment(s.chunk, shop.catalogue, shop.aliases, { limit: 3, minScore: 0.05 })) {
         if (!loose.some((o) => o.shop_product_id === c.shop_product_id)) loose.push({ shop_product_id: c.shop_product_id, label: c.label });
@@ -86,6 +103,10 @@ export function buildSegments(transcript: string, shop: ShopLang): BuiltSegments
       ...(qty_suspect ? { qty_suspect } : {}),
       ...(weak ? { weak } : {}),
       ...(s.role ? { role: s.role } : {}),
+      ...(s.price_paise !== undefined ? { price_paise: s.price_paise } : {}),
+      ...(s.expiry ? { expiry: s.expiry } : {}),
+      ...(s.new_product ? { new_product: s.new_product } : {}),
+      ...(s.deictic ? { deictic: true } : {}),
     };
   });
 

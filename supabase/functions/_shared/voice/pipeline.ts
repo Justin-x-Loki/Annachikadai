@@ -7,6 +7,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Language } from '../contracts/types.ts';
 import type { Intent } from '../contracts/intents.ts';
 import {
+  ExpiringItemSchema,
+  type ExpiringItem,
   type ParsedVoiceRequest,
   type StockAnswer,
   type StockCount,
@@ -15,6 +17,7 @@ import {
   type VoiceError,
   type VoiceResponse,
 } from '../contracts/voice.ts';
+import { indiaToday } from '../lang/dates.ts';
 import { labelOf } from '../lang/match.ts';
 import { stockBand } from '../stock.ts';
 import { loadCatalogue, peekCatalogue, SHOP_PRODUCT_SELECT, toCatalogueItem, type ShopCatalogue, type ShopProductRow } from './catalogue-cache.ts';
@@ -178,6 +181,26 @@ async function buildStockCounts(client: SupabaseClient, shopId: string, ids: str
   });
 }
 
+/** query_expiring reads this RPC (owner-checked, own shop). Missing or slow -> null, never an error. */
+export const EXPIRING_RPC = 'get_expiring_stock';
+export const EXPIRING_DAYS = 7;
+const EXPIRING_TIMEOUT_MS = 2_000;
+
+async function loadExpiring(client: SupabaseClient): Promise<ExpiringItem[] | null> {
+  try {
+    const call = Promise.resolve(client.rpc(EXPIRING_RPC, { p_days: EXPIRING_DAYS }));
+    const timeout = new Promise<null>((r) => setTimeout(() => r(null), EXPIRING_TIMEOUT_MS));
+    const res = await Promise.race([call, timeout]);
+    if (!res || res.error || !Array.isArray(res.data)) return null;
+    return (res.data as unknown[]).flatMap((row) => {
+      const p = ExpiringItemSchema.safeParse(row);
+      return p.success ? [p.data] : [];
+    });
+  } catch {
+    return null;
+  }
+}
+
 function meanConfidence(intents: readonly Intent[]): number | null {
   const c = intents.flatMap((i) => (i.type === 'add_items' ? i.items.map((x) => x.confidence) : []));
   return c.length ? Math.round((c.reduce((a, b) => a + b, 0) / c.length) * 1000) / 1000 : null;
@@ -233,7 +256,8 @@ export async function runPipeline(args: {
 
   // ---- lang core: prenormalise -> segment -> top-5 candidates per item segment
   const tMatch = performance.now();
-  const built = buildSegments(transcript, shop);
+  const today = req.today ?? indiaToday();
+  const built = buildSegments(transcript, shop, { mode: req.mode, today });
   const segments: SegmentInfo[] = built.segments;
   const normalised = built.prenormalised.text;
   // Customers have no bills, stock counts or stock receipts: commands are dropped and item roles ignored.
@@ -287,6 +311,7 @@ export async function runPipeline(args: {
     language,
     fallbackOptions: built.fallbackOptions,
     digest,
+    brands: shop.brands,
   });
   const intents = validated.intents.map((p) => p.intent);
 
@@ -304,7 +329,11 @@ export async function runPipeline(args: {
     if (ids.length) stockCounts = await buildStockCounts(client, req.shop_id, ids, shop);
   }
 
-  const echo = buildEcho({ mode: req.mode, language, intents, byId: shop.byId, context: req.context, stockAnswers, stockCounts });
+  // ---- owner query_expiring
+  let expiring: ExpiringItem[] | null | undefined;
+  if (req.mode === 'owner' && intents.some((i) => i.type === 'query_expiring')) expiring = await loadExpiring(client);
+
+  const echo = buildEcho({ mode: req.mode, language, intents, byId: shop.byId, context: req.context, stockAnswers, stockCounts, expiring, today });
   timings.total_ms = ms(t0);
   const model = llm?.model ?? null;
   const response: VoiceResponse = {
@@ -313,8 +342,14 @@ export async function runPipeline(args: {
     language: stt?.value.language ?? null,
     intents,
     echo_text: echo,
-    ...(stockAnswers.length || stockCounts.length
-      ? { resolved: { stock_answers: stockAnswers, ...(req.mode === 'owner' ? { stock_counts: stockCounts } : {}) } }
+    ...(stockAnswers.length || stockCounts.length || expiring
+      ? {
+          resolved: {
+            stock_answers: stockAnswers,
+            ...(req.mode === 'owner' ? { stock_counts: stockCounts } : {}),
+            ...(expiring ? { expiring } : {}),
+          },
+        }
       : {}),
     model,
     fast_path: !needLlm,

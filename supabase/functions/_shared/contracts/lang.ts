@@ -44,7 +44,11 @@ export type Command =
   | { kind: 'order_pickup'; order_code: string }
   /** `inferred`: the speaker said only "paid" / "payment done", no mode. */
   | { kind: 'mark_paid'; mode: PaymentMode; inferred: boolean }
-  | { kind: 'briefing'; action: 'play' | 'stop' };
+  | { kind: 'briefing'; action: 'play' | 'stop' }
+  /** Round 4 (owner): "stock kaattu", "orders dikhao", "open settings", "bill screen". */
+  | { kind: 'navigate'; screen: 'counter' | 'orders' | 'stock' | 'settings' }
+  /** Round 4 (owner): "enna expire aagudhu", "kya expire ho raha hai", "what is expiring". */
+  | { kind: 'query_expiring' };
 
 /**
  * What an item chunk is for, when the words around it say so (owner mode only; ignored for customers):
@@ -52,12 +56,40 @@ export type Command =
  *  - receive_stock: "maal aaya, pathu Surf", "10 Surf aaya", "stock vandhachu 5 Fortune"
  * Absent = an ordinary item to add to the bill / cart.
  */
-export type ItemRole = 'stock_query' | 'receive_stock';
+export type ItemRole = 'stock_query' | 'receive_stock' | 'set_price' | 'add_product';
+
+/**
+ * Round 4: a new item as spoken ("pudhu item add pannu: Tiger biscuit, anju rubai, irupadhu packet").
+ * Money in paise; null = not said.
+ */
+export interface NewProductDraft {
+  /** Name words as spoken ("Tiger biscuit"); '' when only "idha" / "this" was said. */
+  name: string;
+  pack_size: number | null;
+  unit: Unit | null;
+  is_loose: boolean;
+  price_paise: number | null;
+  mrp_paise: number | null;
+  qty: number | null;
+}
 
 /** An utterance split in spoken order. */
 export type Segment =
   | { type: 'command'; raw: string; command: Command }
-  | { type: 'item'; raw: string; chunk: ItemChunk; role?: ItemRole };
+  | {
+      type: 'item';
+      raw: string;
+      chunk: ItemChunk;
+      role?: ItemRole;
+      /** role 'set_price': the rate heard, in paise. An empty product_phrase means "the last item". */
+      price_paise?: number;
+      /** receive_stock / add_product: expiry heard ('YYYY-MM-DD'). */
+      expiry?: string;
+      /** role 'add_product': the details heard. */
+      new_product?: NewProductDraft;
+      /** receive_stock / add_product: only "idha" / "ye" / "this" named the product (camera path). */
+      deictic?: boolean;
+    };
 
 export type MatchSource = 'alias_exact' | 'alias_prefix' | 'fuzzy';
 
