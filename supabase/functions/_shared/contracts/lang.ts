@@ -74,6 +74,8 @@ export interface NewProductDraft {
   /** Set when the details were read from a photo (round 4 stage 3). */
   brand?: string | null;
   source?: 'voice' | 'image';
+  /** Finale: the barcode seen with the photo (canonical digits). */
+  gtin?: string;
 }
 
 /** An utterance split in spoken order. */

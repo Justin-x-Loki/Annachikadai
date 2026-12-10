@@ -80,6 +80,11 @@ export const VoiceRequestSchema = z
       .refine((b) => stripDataUrl(b).startsWith('/9j/'), { message: 'image must be a base64 JPEG' })
       .optional(),
     image_mime: z.literal('image/jpeg').optional(),
+    /**
+     * Finale: a barcode the camera read (EAN-13 / EAN-8 / UPC-A / UPC-E, digits). The server checks
+     * the check digit and ignores an invalid one; it only ever selects an item of this shop.
+     */
+    barcode: z.string().max(32).optional(),
     context: VoiceContextSchema.default({ open_bills: [] }),
   })
   .refine((r) => Boolean(r.audio_base64) !== Boolean(r.text), {
@@ -136,6 +141,8 @@ export const TimingsSchema = z.object({
   llm_ms: z.number().optional(),
   /** Round 4: the photo read (0 when no photo was read). */
   vision_ms: z.number().optional(),
+  /** Finale: the request's barcode named an item of this shop (the photo was not read). */
+  barcode_hit: z.boolean().optional(),
   total_ms: z.number(),
 });
 export type Timings = z.infer<typeof TimingsSchema>;

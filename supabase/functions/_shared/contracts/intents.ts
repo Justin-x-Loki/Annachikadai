@@ -2,6 +2,8 @@
 // validate.ts checks every product id against the candidates it was offered.
 import { z } from 'zod';
 
+import { isValidGtin } from '../barcode.ts';
+
 import { PAYMENT_MODES, UNITS } from './types.ts';
 
 export const BillNoSchema = z.number().int().min(1).max(5);
@@ -11,6 +13,8 @@ export const ConfidenceSchema = z.number().min(0).max(1);
 export const IsoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 /** Shop rates: ₹1 .. ₹1,00,000 (the bounds of the set_price RPC). */
 export const PriceSchema = z.number().int().min(100).max(10_000_000);
+/** Round 4 finale: a retail barcode in canonical digits (8, 13 or 14, check digit valid; barcode.ts). */
+export const GtinSchema = z.string().refine(isValidGtin, { message: 'not a valid barcode' });
 
 /** Below this, a line is added with a "?" marker and choice chips. */
 export const LOW_CONFIDENCE = 0.75;
@@ -110,6 +114,11 @@ export const ReceiveStockItemSchema = z.object({
   qty: z.number().positive(),
   /** Round 4: expiry of this delivery ("expiry naalaikku", "best before March"), when spoken or read. */
   expiry: IsoDateSchema.nullable().optional(),
+  /**
+   * Finale: the barcode the camera saw with this pack when the photo (not the barcode) picked the
+   * item. Nothing is saved: the app offers a one-tap "save barcode" (set_product_gtin).
+   */
+  gtin: GtinSchema.optional(),
 });
 export type ReceiveStockItem = z.infer<typeof ReceiveStockItemSchema>;
 
@@ -155,6 +164,11 @@ export const AddProductIntent = z.object({
   alternatives: z.array(z.object({ shop_product_id: IdSchema, label: z.string() })).max(3).optional(),
   /** Where the details came from. */
   source: z.enum(['voice', 'image']).optional(),
+  /**
+   * Finale: the barcode seen with the photo. Confirming the new item saves it (create_product
+   * p_gtin); picking one of the alternatives attaches it to that item (set_product_gtin).
+   */
+  gtin: GtinSchema.optional(),
 });
 
 export const SCREENS = ['counter', 'orders', 'stock', 'settings'] as const;
@@ -193,6 +207,8 @@ export const AskClarificationIntent = z.object({
   /** then 'receive_stock': the expiry heard, applied to the option picked. */
   expiry: IsoDateSchema.nullable().optional(),
   bill_no: BillNoSchema.optional(),
+  /** Finale, then 'receive_stock' from the camera: the barcode seen; the picked item learns it. */
+  gtin: GtinSchema.optional(),
 });
 
 export const IntentSchema = z.discriminatedUnion('type', [

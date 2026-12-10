@@ -72,6 +72,8 @@ Deno.serve(async (req) => {
         llmModels: parseModels(env('LLM_MODEL'), env('LLM_FALLBACK_MODELS')),
         // Round 4: photo reading ("idha add panniko" + image). Default anthropic/claude-haiku-5.5.
         visionModels: parseVisionModels(env('LLM_VISION_MODEL'), env('LLM_FALLBACK_MODELS')),
+        // Finale: unknown barcodes looked up in Open Food Facts only when BARCODE_LOOKUP=openfoodfacts.
+        barcodeLookup: env('BARCODE_LOOKUP'),
       },
     });
 
@@ -81,7 +83,7 @@ Deno.serve(async (req) => {
         if (error) console.error('voice_events insert failed:', error.message);
       }),
     );
-    if (result.debug.notes.length || result.debug.prenormalise.length || result.debug.attempts.some((a) => !a.ok) || result.debug.vision) {
+    if (result.debug.notes.length || result.debug.prenormalise.length || result.debug.attempts.some((a) => !a.ok) || result.debug.vision || result.debug.barcode) {
       console.log('voice debug', JSON.stringify(result.debug));
     }
     return respond(req, result.response);

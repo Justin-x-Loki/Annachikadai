@@ -10,7 +10,7 @@ import { z } from 'zod';
 
 import { IsoDateSchema, PriceSchema } from '../contracts/intents.ts';
 import { UNITS, type CatalogueItem, type Unit } from '../contracts/types.ts';
-import { matchSegment } from '../lang/match.ts';
+import { labelOf, matchSegment } from '../lang/match.ts';
 import { parseChunk } from '../lang/normalise.ts';
 import { callLlm, LlmError, type GenericTool } from './llm.ts';
 import type { ShopLang } from './segments.ts';
@@ -174,45 +174,88 @@ export async function resolvePhoto(args: {
     return { status: 'failed', ms: ms(), attempts: e instanceof LlmError ? [{ model: args.models[0] ?? '', ok: false, reason: e.message }] : undefined };
   }
   if (!read.name.trim() || read.confidence < MIN_VISION_CONFIDENCE) return { status: 'unreadable', read, ms: ms(), model, attempts };
+  const r = applyReading({ segments: args.segments, seg, read, shop: args.shop, today: args.today, allowLock: true });
+  return { status: r.status, read, ms: ms(), model, attempts, ...(r.shop_product_id ? { shop_product_id: r.shop_product_id } : {}) };
+}
 
-  // Quantity from speech: "pathu" = 10, nothing said = 1.
-  const spokenQty = seg.new_product?.qty ?? (seg.quantity.explicit && !seg.qty_suspect ? seg.quantity.value : 1);
+/** The spoken quantity of the photo segment: "pathu" = 10, nothing said = 1. */
+function spokenQtyOf(seg: ItemSegmentInfo): number {
+  return seg.new_product?.qty ?? (seg.quantity.explicit && !seg.qty_suspect ? seg.quantity.value : 1);
+}
+
+/**
+ * Turns the photo segment into a receipt of `item` (quantity, expiry and price from speech). Used by
+ * a locked photo match and by a barcode that names an item of this shop.
+ */
+export function lockToItem(segments: SegmentInfo[], seg: ItemSegmentInfo, item: CatalogueItem, opts: { phrase: string; expiry?: string; candidate?: CandidateLine }): void {
+  const spokenQty = spokenQtyOf(seg);
+  const qty = item.is_loose ? spokenQty : Math.max(1, Math.round(spokenQty));
+  const spokenPrice = seg.new_product?.price_paise ?? null;
+  const candidate: CandidateLine = opts.candidate ?? {
+    shop_product_id: item.shop_product_id,
+    product_id: item.product_id,
+    label: labelOf(item),
+    score: 1,
+    source: 'alias_exact',
+    locked: true,
+    in_stock: item.stock > 0,
+    qty,
+    unit: item.is_loose ? item.unit : 'pcs',
+    price_paise: item.price_paise,
+  };
+  const patch: Partial<ItemSegmentInfo> = {
+    role: 'receive_stock',
+    product_phrase: opts.phrase,
+    quantity: { value: qty, unit: null, explicit: true },
+    candidates: [{ ...candidate, qty }],
+    ...(opts.expiry ? { expiry: opts.expiry } : {}),
+  };
+  Object.assign(seg, patch);
+  delete seg.deictic;
+  delete seg.qty_suspect;
+  delete seg.weak;
+  delete seg.new_product;
+  // A price spoken with a new-item phrasing ("pudhu item idha, anju rubai") still applies.
+  if (spokenPrice !== null) {
+    const at = segments.indexOf(seg);
+    segments.splice(at + 1, 0, {
+      type: 'item', index: seg.index, raw: seg.raw, quantity: seg.quantity, size_hint: null, product_phrase: '', candidates: [], role: 'set_price', price_paise: spokenPrice,
+    });
+  }
+}
+
+/**
+ * Applies a reading of the pack (from the vision model, or a barcode database) to the photo segment:
+ * a locked catalogue match (only when `allowLock`) becomes a receipt, anything else an add_product
+ * prefilled from the reading with the near matches as alternatives.
+ */
+export function applyReading(args: {
+  segments: SegmentInfo[];
+  seg: ItemSegmentInfo;
+  read: VisionRead;
+  shop: ShopLang;
+  today: string;
+  allowLock: boolean;
+}): { status: 'matched' | 'new_product'; shop_product_id?: string } {
+  const { seg, read } = args;
+  const spokenQty = spokenQtyOf(seg);
   const expiry = seg.expiry ?? plausibleExpiry(read.expiry, args.today) ?? undefined;
   const candidates = matchReading(read, args.shop);
   const best = candidates[0];
-  const locked = best && best.locked && best.score >= EXISTING_MATCH_SCORE ? best : null;
+  const locked = args.allowLock && best && best.locked && best.score >= EXISTING_MATCH_SCORE ? best : null;
   const spokenPrice = seg.new_product?.price_paise ?? null;
 
   if (locked) {
     const item = args.shop.byId.get(locked.shop_product_id) as CatalogueItem;
-    const qty = item.is_loose ? spokenQty : Math.max(1, Math.round(spokenQty));
-    const patch: Partial<ItemSegmentInfo> = {
-      role: 'receive_stock',
-      product_phrase: readingPhrase(read),
-      quantity: { value: qty, unit: null, explicit: true },
-      candidates: [{ ...locked, qty }],
-      ...(expiry ? { expiry } : {}),
-    };
-    Object.assign(seg, patch);
-    delete seg.deictic;
-    delete seg.qty_suspect;
-    delete seg.weak;
-    delete seg.new_product;
-    // A price spoken with a new-item phrasing ("pudhu item idha, anju rubai") still applies.
-    if (spokenPrice !== null) {
-      const at = args.segments.indexOf(seg);
-      args.segments.splice(at + 1, 0, {
-        type: 'item', index: seg.index, raw: seg.raw, quantity: seg.quantity, size_hint: null, product_phrase: '', candidates: [], role: 'set_price', price_paise: spokenPrice,
-      });
-    }
-    return { status: 'matched', read, ms: ms(), model, attempts, shop_product_id: locked.shop_product_id };
+    lockToItem(args.segments, seg, item, { phrase: readingPhrase(read), candidate: locked, ...(expiry ? { expiry } : {}) });
+    return { status: 'matched', shop_product_id: locked.shop_product_id };
   }
 
   delete seg.deictic;
   Object.assign(seg, {
     role: 'add_product',
     product_phrase: readingPhrase(read),
-    candidates,
+    candidates: args.allowLock ? candidates : candidates.map(({ locked: _l, ...c }) => c),
     new_product: {
       name: read.name.trim(),
       brand: read.brand,
@@ -226,5 +269,5 @@ export async function resolvePhoto(args: {
     },
     ...(expiry ? { expiry } : {}),
   });
-  return { status: 'new_product', read, ms: ms(), model, attempts };
+  return { status: 'new_product' };
 }

@@ -11,6 +11,7 @@ import { SARVAM_URL } from '../stt.ts';
 
 export const SHOP_ID = '11111111-1111-4111-8111-111111111111';
 export const USER_ID = '22222222-2222-4222-8222-222222222222';
+export const OTHER_SHOP_ID = '33333333-3333-4333-8333-333333333333';
 
 export function toRow(c: CatalogueItem): ShopProductRow {
   return {
@@ -28,6 +29,7 @@ export function toRow(c: CatalogueItem): ShopProductRow {
       unit: c.unit,
       is_loose: c.is_loose,
       mrp_paise: c.mrp_paise,
+      gtin: c.gtin ?? null,
     },
   };
 }
@@ -39,20 +41,43 @@ export interface FakeBackend {
 }
 
 /** A minimal chainable stand-in for the PostgREST builder: every filter returns the builder; awaiting it resolves the rows. */
-export function fakeClient(opts: { catalogue?: CatalogueItem[]; aliases?: Alias[]; role?: 'owner' | 'customer' } = {}): FakeBackend {
+export function fakeClient(
+  opts: {
+    catalogue?: CatalogueItem[];
+    aliases?: Alias[];
+    role?: 'owner' | 'customer';
+    /** Rows of ANOTHER shop (shop_id OTHER_SHOP_ID), returned only when a query does not filter by shop. */
+    foreign?: CatalogueItem[];
+    /** Simulate a broken filter: a barcode query (products.gtin) also returns the foreign rows. */
+    leakForeign?: boolean;
+  } = {},
+): FakeBackend {
   const catalogue = opts.catalogue ?? makeCatalogue();
   const aliases = opts.aliases ?? makeAliases();
   const reads: string[] = [];
-  const rowsFor = (table: string, filters: { ids?: string[] }): unknown[] => {
-    if (table === 'shop_products') return catalogue.filter((c) => !filters.ids || filters.ids.includes(c.shop_product_id)).map(toRow);
+  const rowsFor = (table: string, filters: { ids?: string[]; eq: Record<string, unknown> }): unknown[] => {
+    if (table === 'shop_products') {
+      const mine = catalogue.map((c) => ({ ...toRow(c), shop_id: SHOP_ID }));
+      const theirs = (opts.foreign ?? []).map((c) => ({ ...toRow(c), shop_id: OTHER_SHOP_ID }));
+      const leak = opts.leakForeign === true && 'products.gtin' in filters.eq;
+      const pool = leak ? [...theirs, ...mine] : filters.eq.shop_id === OTHER_SHOP_ID ? theirs : filters.eq.shop_id === SHOP_ID ? mine : [...mine, ...theirs];
+      return pool.filter(
+        (r) => (!filters.ids || filters.ids.includes(r.id)) && (!('products.gtin' in filters.eq) || leak || (r.products as { gtin?: string | null }).gtin === filters.eq['products.gtin']),
+      );
+    }
     if (table === 'aliases') return aliases;
     return [];
   };
   const from = (table: string): unknown => {
     reads.push(table);
-    const filters: { ids?: string[] } = {};
+    const filters: { ids?: string[]; eq: Record<string, unknown> } = { eq: {} };
     const builder: Record<string, unknown> = {};
-    for (const m of ['select', 'eq', 'or', 'order', 'range']) builder[m] = () => builder;
+    for (const m of ['select', 'or', 'order', 'range', 'limit']) builder[m] = () => builder;
+    builder.eq = (col: string, v: unknown) => {
+      filters.eq[col] = v;
+      if (col === 'products.gtin') reads.push(`gtin:${String(v)}`);
+      return builder;
+    };
     builder.in = (_col: string, ids: string[]) => {
       filters.ids = ids;
       return builder;

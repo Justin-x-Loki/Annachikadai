@@ -419,7 +419,10 @@ function validateCall(call: ProposedCall, input: ValidateInput, pool: Pool, note
     for (const raw of Array.isArray(args.items) ? args.items : []) {
       const parsed = ReceiveStockItemSchema.safeParse(raw);
       const id = isRecord(raw) && typeof raw.shop_product_id === 'string' ? raw.shop_product_id : '';
-      if (parsed.success && pool.labels.has(parsed.data.shop_product_id) && !qtyTooLarge(parsed.data.qty, null, MAX_RECEIVE_QTY)) items.push(parsed.data);
+      if (parsed.success && pool.labels.has(parsed.data.shop_product_id) && !qtyTooLarge(parsed.data.qty, null, MAX_RECEIVE_QTY)) {
+        const { gtin: _modelGtin, ...item } = parsed.data; // a barcode never comes from the model
+        items.push(item);
+      }
       else {
         notes.push(`receive_stock: dropped item ${id || '(no id)'}`);
         if (id && pool.labels.has(id)) doubtful.push(id);
@@ -443,7 +446,8 @@ function validateCall(call: ProposedCall, input: ValidateInput, pool: Pool, note
   }
 
   if (type === 'add_product') {
-    const parsed = AddProductIntent.safeParse({ ...args, type, needs_confirm: true, source: 'voice', alternatives: undefined });
+    // gtin only ever comes from the camera's barcode (pipeline.ts), never from the model.
+    const parsed = AddProductIntent.safeParse({ ...args, type, needs_confirm: true, source: 'voice', alternatives: undefined, gtin: undefined });
     if (!parsed.success) {
       notes.push(`add_product: ${parsed.error.issues[0]?.message ?? 'invalid'}`);
       return null;

@@ -4,7 +4,8 @@
 // The raw transcript is what the response and voice_events carry; the pre-normalised text is what gets segmented.
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import type { Language } from '../contracts/types.ts';
+import { normalizeGtin } from '../barcode.ts';
+import type { CatalogueItem, Language } from '../contracts/types.ts';
 import type { Intent } from '../contracts/intents.ts';
 import {
   base64ByteLength,
@@ -23,7 +24,7 @@ import {
 import { indiaToday } from '../lang/dates.ts';
 import { labelOf } from '../lang/match.ts';
 import { stockBand } from '../stock.ts';
-import { loadCatalogue, peekCatalogue, SHOP_PRODUCT_SELECT, toCatalogueItem, type ShopCatalogue, type ShopProductRow } from './catalogue-cache.ts';
+import { loadCatalogue, peekCatalogue, findByGtin, shopProductSelect, toCatalogueItem, type ShopCatalogue, type ShopProductRow } from './catalogue-cache.ts';
 import { buildEcho, languageOf } from './echo-text.ts';
 import { fastPathCalls } from './fastpath.ts';
 import { callLlm, LlmError, type LlmResult } from './llm.ts';
@@ -33,7 +34,8 @@ import { buildKeyterms, SttError, transcribe, type SttResult } from './stt.ts';
 import { toolsFor } from './tools.ts';
 import type { SegmentInfo } from './types.ts';
 import { validateCalls } from './validate.ts';
-import { parseVisionModels, resolvePhoto, type VisionOutcome } from './vision.ts';
+import { barcodeLookupEnabled, LOW_VISION_CONFIDENCE, lookupBarcode } from './barcode-lookup.ts';
+import { applyReading, lockToItem, parseVisionModels, photoSegment, resolvePhoto, type VisionOutcome, type VisionRead } from './vision.ts';
 
 export class VoiceHttpError extends Error {
   constructor(
@@ -62,6 +64,8 @@ export interface PipelineEnv {
   llmModels: readonly string[];
   /** Round 4: vision model first (LLM_VISION_MODEL), then fallbacks. Default: parseVisionModels(''). */
   visionModels?: readonly string[];
+  /** Finale: function secret BARCODE_LOOKUP. 'openfoodfacts' enables the unknown-barcode lookup; anything else = off. */
+  barcodeLookup?: string;
   fetchImpl?: typeof fetch;
 }
 
@@ -100,6 +104,8 @@ export interface PipelineResult {
     rescue: boolean;
     /** Round 4: what the photo read did. */
     vision?: Omit<VisionOutcome, 'ms'>;
+    /** Finale: what the request's barcode did. */
+    barcode?: { status: 'invalid' | 'unused' | 'hit' | 'unknown'; gtin?: string; shop_product_id?: string; lookup?: 'used' | 'none' };
   };
 }
 
@@ -138,11 +144,11 @@ async function buildStockAnswers(
   // Stock must be fresh for customers: re-read these few rows instead of trusting the 60 s cache.
   const { data } = await client
     .from('shop_products')
-    .select(SHOP_PRODUCT_SELECT)
+    .select(shopProductSelect())
     .eq('shop_id', shopId)
     .in('id', ids);
   const fresh = new Map(
-    ((data ?? []) as ShopProductRow[]).map((r) => toCatalogueItem(r)).filter((x) => x !== null).map((x) => [x.shop_product_id, x]),
+    ((data ?? []) as unknown as ShopProductRow[]).map((r) => toCatalogueItem(r)).filter((x) => x !== null).map((x) => [x.shop_product_id, x]),
   );
   return Promise.all(
     ids.map(async (id): Promise<StockAnswer | null> => {
@@ -169,9 +175,9 @@ async function buildStockAnswers(
 
 /** Owner only: exact counts, re-read so the answer is not up to 60 s stale. */
 async function buildStockCounts(client: SupabaseClient, shopId: string, ids: string[], cat: ShopCatalogue): Promise<StockCount[]> {
-  const { data } = await client.from('shop_products').select(SHOP_PRODUCT_SELECT).eq('shop_id', shopId).in('id', ids);
+  const { data } = await client.from('shop_products').select(shopProductSelect()).eq('shop_id', shopId).in('id', ids);
   const fresh = new Map(
-    ((data ?? []) as ShopProductRow[]).map((r) => toCatalogueItem(r)).filter((x) => x !== null).map((x) => [x.shop_product_id, x]),
+    ((data ?? []) as unknown as ShopProductRow[]).map((r) => toCatalogueItem(r)).filter((x) => x !== null).map((x) => [x.shop_product_id, x]),
   );
   return ids.flatMap((id): StockCount[] => {
     const item = fresh.get(id) ?? cat.byId.get(id);
@@ -272,7 +278,7 @@ export async function runPipeline(args: {
     if (e instanceof SttError) throw new VoiceHttpError('stt_failed', e.message, 502);
     throw new VoiceHttpError('internal', `Catalogue load failed: ${e instanceof Error ? e.message : String(e)}`, 500);
   }
-  const shop = cat.value;
+  let shop = cat.value;
   if (shop.catalogue.length === 0) throw new VoiceHttpError('bad_request', 'Unknown shop or empty catalogue', 400);
 
   // stt_ms / llm_ms / total_ms are always present (0 = that stage did not run), so voice_events.timings
@@ -297,10 +303,40 @@ export async function runPipeline(args: {
         });
   timings.match_ms = ms(tMatch);
 
-  // ---- photo (owner only): "idha add panniko" + an image -> read the pack, match the catalogue.
+  // ---- barcode (owner only, finale): a barcode of an item THIS shop sells locks the photo segment
+  // to that item and the photo is not read at all; an unknown barcode rides along with whatever the
+  // photo path proposes, so confirming it teaches the catalogue.
   let vision: VisionOutcome | null = null;
   timings.vision_ms = 0;
-  if (req.mode === 'owner' && imageBase64) {
+  timings.barcode_hit = false;
+  let barcodeDebug: PipelineResult['debug']['barcode'];
+  const gtin = req.mode === 'owner' && req.barcode ? normalizeGtin(req.barcode) : null;
+  if (req.mode === 'owner' && req.barcode && !gtin) barcodeDebug = { status: 'invalid' };
+  const photoSeg = req.mode === 'owner' ? photoSegment(usable) : null;
+  let barcodeItem: CatalogueItem | null = null;
+  if (gtin && !photoSeg) barcodeDebug = { status: 'unused', gtin };
+  if (gtin && photoSeg) {
+    barcodeItem = await findByGtin(client, req.shop_id, gtin, shop);
+    if (barcodeItem) {
+      if (!shop.byId.has(barcodeItem.shop_product_id)) {
+        // Learned after the cached catalogue was loaded: add it to this request's copy for the echo.
+        shop = { ...shop, catalogue: [...shop.catalogue, barcodeItem], byId: new Map(shop.byId).set(barcodeItem.shop_product_id, barcodeItem) };
+      }
+      lockToItem(usable, photoSeg, barcodeItem, { phrase: labelOf(barcodeItem), ...(photoSeg.expiry ? { expiry: photoSeg.expiry } : {}) });
+      timings.barcode_hit = true;
+      barcodeDebug = { status: 'hit', gtin, shop_product_id: barcodeItem.shop_product_id };
+    } else {
+      barcodeDebug = { status: 'unknown', gtin, lookup: 'none' };
+    }
+  }
+
+  // ---- photo (owner only): "idha add panniko" + an image -> read the pack, match the catalogue.
+  // The barcode database (if enabled) is asked at the same time and used only when the photo fails.
+  const lookupP: Promise<VisionRead | null> =
+    gtin && photoSeg && !barcodeItem && barcodeLookupEnabled(env.barcodeLookup)
+      ? lookupBarcode(gtin, { mode: env.barcodeLookup, fetchImpl: env.fetchImpl })
+      : Promise.resolve(null);
+  if (req.mode === 'owner' && imageBase64 && !barcodeItem) {
     vision = await resolvePhoto({
       segments: usable,
       imageBase64,
@@ -311,6 +347,20 @@ export async function runPipeline(args: {
       fetchImpl: env.fetchImpl,
     });
     timings.vision_ms = vision.ms;
+  }
+  if (gtin && photoSeg && !barcodeItem) {
+    const looked = await lookupP;
+    const photoFailed = !vision || vision.status === 'unreadable' || vision.status === 'failed' || vision.status === 'skipped';
+    const lowConfidence = vision?.status === 'new_product' && (vision.read?.confidence ?? 0) < LOW_VISION_CONFIDENCE;
+    if (looked && (photoFailed || lowConfidence)) {
+      // Prefill only: the name never locks a match, and add_product always needs a confirm.
+      const read: VisionRead = lowConfidence && vision?.read
+        ? { ...vision.read, name: looked.name, brand: looked.brand ?? vision.read.brand, pack_size: looked.pack_size ?? vision.read.pack_size, unit: looked.unit ?? vision.read.unit, is_loose: false }
+        : looked;
+      applyReading({ segments: usable, seg: photoSeg, read, shop, today, allowLock: false });
+      if (barcodeDebug) barcodeDebug.lookup = 'used';
+    }
+    if (photoSeg.role === 'add_product' && photoSeg.new_product) photoSeg.new_product.gtin = gtin;
   }
 
   const language: Language =
@@ -357,6 +407,19 @@ export async function runPipeline(args: {
     digest,
     brands: shop.brands,
   });
+  // Unknown barcode: whatever the photo segment became carries it, so the owner's confirm teaches
+  // the catalogue (new item -> create_product p_gtin; existing item -> set_product_gtin).
+  if (gtin && photoSeg && !barcodeItem) {
+    for (const p of validated.intents) {
+      if (p.position !== photoSeg.index) continue;
+      const it = p.intent;
+      if (it.type === 'add_product' && it.source === 'image') it.gtin = gtin;
+      else if (it.type === 'ask_clarification' && it.then === 'receive_stock') it.gtin = gtin;
+      else if (it.type === 'receive_stock') {
+        for (const item of it.items) if (!shop.byId.get(item.shop_product_id)?.gtin) item.gtin = gtin;
+      }
+    }
+  }
   const intents = validated.intents.map((p) => p.intent);
 
   // ---- customer query_stock
@@ -426,6 +489,7 @@ export async function runPipeline(args: {
       normalised_transcript: normalised,
       prenormalise: built.prenormalised.changes,
       rescue: digest !== undefined,
+      ...(barcodeDebug ? { barcode: barcodeDebug } : {}),
       ...(vision && vision.status !== 'skipped' ? { vision: { status: vision.status, read: vision.read, model: vision.model, attempts: vision.attempts, shop_product_id: vision.shop_product_id } } : {}),
     },
   };

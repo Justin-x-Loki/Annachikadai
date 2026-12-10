@@ -39,6 +39,8 @@ interface ProductRow {
   unit: Unit;
   is_loose: boolean;
   mrp_paise: number;
+  /** Migration 0019; absent when the database is older (see shopProductSelect). */
+  gtin?: string | null;
 }
 export interface ShopProductRow {
   id: string;
@@ -65,11 +67,24 @@ export function toCatalogueItem(r: ShopProductRow): CatalogueItem | null {
     mrp_paise: p.mrp_paise,
     stock: Number(r.stock),
     reorder_level: Number(r.reorder_level),
+    gtin: p.gtin ?? null,
   };
 }
 
 export const SHOP_PRODUCT_SELECT =
-  'id, product_id, price_paise, stock, reorder_level, products!inner(sku, name, brand, category, pack_size, unit, is_loose, mrp_paise)';
+  'id, product_id, price_paise, stock, reorder_level, products!inner(sku, name, brand, category, pack_size, unit, is_loose, mrp_paise, gtin)';
+/** The same select for a database without migration 0019 (no products.gtin). */
+export const SHOP_PRODUCT_SELECT_NO_GTIN = SHOP_PRODUCT_SELECT.replace(', gtin)', ')');
+
+let gtinColumn = true;
+/** The select to use: with gtin unless this isolate has seen the column missing. */
+export function shopProductSelect(): string {
+  return gtinColumn ? SHOP_PRODUCT_SELECT : SHOP_PRODUCT_SELECT_NO_GTIN;
+}
+/** True for PostgREST's "column products.gtin does not exist" (function deployed before 0019). */
+export function isMissingGtin(error: { message?: string; code?: string } | null | undefined): boolean {
+  return !!error && /gtin/i.test(error.message ?? '') && (error.code === '42703' || /does not exist|could not find/i.test(error.message ?? ''));
+}
 
 async function fetchAll<T>(
   page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
@@ -77,17 +92,27 @@ async function fetchAll<T>(
   const out: T[] = [];
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await page(from, from + PAGE - 1);
-    if (error) throw new Error(error.message);
+    if (error) throw Object.assign(new Error(error.message), { code: (error as { code?: string }).code });
     out.push(...(data ?? []));
     if (!data || data.length < PAGE) return out;
   }
 }
 
+async function fetchProducts(client: SupabaseClient, shopId: string): Promise<ShopProductRow[]> {
+  const page = (sel: string) => (a: number, b: number) => client.from('shop_products').select(sel).eq('shop_id', shopId).order('id').range(a, b) as unknown as PromiseLike<{ data: ShopProductRow[] | null; error: { message: string; code?: string } | null }>;
+  try {
+    return await fetchAll<ShopProductRow>(page(shopProductSelect()));
+  } catch (e) {
+    // Deployed before migration 0019: keep working without barcodes rather than failing every request.
+    if (!gtinColumn || !isMissingGtin(e as { message?: string; code?: string })) throw e;
+    gtinColumn = false;
+    return fetchAll<ShopProductRow>(page(shopProductSelect()));
+  }
+}
+
 async function fetchShop(client: SupabaseClient, shopId: string): Promise<ShopCatalogue> {
   const [rows, aliasRows] = await Promise.all([
-    fetchAll<ShopProductRow>((a, b) =>
-      client.from('shop_products').select(SHOP_PRODUCT_SELECT).eq('shop_id', shopId).order('id').range(a, b),
-    ),
+    fetchProducts(client, shopId),
     fetchAll<{ id: string; phrase: string; language: string; product_id: string; shop_id: string | null }>((a, b) =>
       client
         .from('aliases')
@@ -122,4 +147,32 @@ export async function loadCatalogue(client: SupabaseClient, shopId: string, now 
     .finally(() => inflight.delete(shopId));
   inflight.set(shopId, p);
   return p;
+}
+
+/**
+ * The item of THIS shop with this barcode (canonical digits), or null. The cached catalogue first;
+ * on a miss one fresh read, filtered by shop_id, so a barcode learned seconds ago (new item, or
+ * set_product_gtin) is recognised at once. Never returns another shop's row.
+ */
+export async function findByGtin(client: SupabaseClient, shopId: string, gtin: string, cat: ShopCatalogue): Promise<CatalogueItem | null> {
+  const hit = cat.catalogue.find((c) => c.gtin === gtin);
+  if (hit) return hit;
+  if (!gtinColumn) return null;
+  try {
+    const { data, error } = await client
+      .from('shop_products')
+      .select(`shop_id, ${SHOP_PRODUCT_SELECT}`)
+      .eq('shop_id', shopId)
+      .eq('products.gtin', gtin)
+      .limit(1);
+    if (error || !Array.isArray(data)) return null;
+    for (const row of data as unknown as (ShopProductRow & { shop_id?: string })[]) {
+      if (row.shop_id !== shopId) continue; // belt and braces on top of the filter and RLS
+      const item = toCatalogueItem(row);
+      if (item && item.gtin === gtin) return item;
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
