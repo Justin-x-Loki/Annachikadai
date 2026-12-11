@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { Candidate, Command, Segment } from '../../contracts/lang.ts';
 import type { CatalogueItem, Unit } from '../../contracts/types.ts';
 import { FIXTURE_SHOP_ID, makeAliases, makeCatalogue } from '../__fixtures__/catalogue.ts';
-import { buildMatcher, matchSegment, phoneticKey, resolveLineQuantity } from '../match.ts';
+import { buildMatcher, consonantSkeleton, matchSegment, phoneticKey, resolveLineQuantity } from '../match.ts';
+import { echoBrandItems, scanAliases, scanCatalogue } from '../__fixtures__/scan-catalogue.ts';
 import { normalisePhrase, parseChunk } from '../normalise.ts';
 import { parseNumber, parseNumberToken } from '../numbers.ts';
 import { HINDI_KEYWORDS, prenormalise, TAMIL_KEYWORDS, transliterateDevanagariWord, transliterateTamilWord } from '../prenormalise.ts';
@@ -871,5 +872,43 @@ describe('compound numbers (scan webcam test: "Twenty five more" was read as 20)
     expect(scan.map((s) => [s.role, s.chunk.quantity.value])).toEqual([['receive_stock', 25]]);
     // Across a piece boundary they are two numbers.
     expect(items(segmentUtterance('Maggi twenty, five')).map((s) => s.chunk.quantity.value)).toEqual([20, 5]);
+  });
+});
+
+describe('sound tie-breaker (scan webcam test: "Britannia Milk Pickies" got a 5-way question)', () => {
+  const shop = [...scanCatalogue(), ...echoBrandItems()];
+  const withAliases = buildMatcher(shop, scanAliases());
+  const noAliases = buildMatcher(shop, []);
+  const MANGLED = ['Britannia Milk Pickies', 'Milk Biggies', 'Britannia Milk Biggies', "Milk Biki's", 'milkbikis', 'milk bikies'];
+
+  it('consonantSkeleton: b~p, k~g~c~q, s~z, d~t, v~w, vowels, doubles and a trailing s are equal', () => {
+    for (const t of ['Milk Bikis', 'Milk Biggies', 'milk pickies', 'milkbikis', "Milk Biki's", 'MILK BIKIES']) expect(consonantSkeleton(t)).toBe('mlkbk');
+    expect(consonantSkeleton('Britannia Milk Bikis')).toBe(consonantSkeleton('Britannia Milk Pickies'));
+    expect(consonantSkeleton('Dalda')).toBe(consonantSkeleton('Talta'));
+    expect(consonantSkeleton('Milk')).toBe('mlk');
+  });
+
+  for (const t of MANGLED) {
+    it(`"${t}" -> Britannia Milk Bikis 100 g, locked (with and without the seed aliases)`, () => {
+      for (const m of [withAliases, noAliases]) {
+        const c = m.match(parseChunk(t));
+        expect(c[0]).toMatchObject({ shop_product_id: 'sp-bikis', locked: true });
+      }
+    });
+  }
+
+  it('"Milk" alone still offers the milks (no lock without the alias); "milk packets" never picks Milk Bikis', () => {
+    for (const t of ['Milk', 'milk packets']) {
+      const c = noAliases.match(parseChunk(t));
+      expect(c[0]?.locked).toBeUndefined();
+      expect(c.map((x) => x.shop_product_id)).toEqual(expect.arrayContaining(['sp-aavin', 'sp-taaza', 'sp-gold']));
+      expect(withAliases.match(parseChunk(t))[0]?.shop_product_id).not.toBe('sp-bikis');
+    }
+  });
+
+  it('two packs of one product share a skeleton, so the tie-breaker never picks a pack', () => {
+    const c = noAliases.match(parseChunk('Parle-G'));
+    expect(c.slice(0, 2).map((x) => x.shop_product_id).sort()).toEqual(['sp-parle130', 'sp-parle800']);
+    expect(c.every((x) => !x.locked)).toBe(true);
   });
 });

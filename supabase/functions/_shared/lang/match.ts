@@ -19,7 +19,7 @@ import Fuse from 'fuse.js';
 
 import type { ItemChunk, Candidate, MatchSource } from '../contracts/lang.ts';
 import type { Alias, CatalogueItem, Unit } from '../contracts/types.ts';
-import { analyse, normalisePhrase, phraseWithSize } from './normalise.ts';
+import { analyse, normalisePhrase, phraseWithSize, productWords } from './normalise.ts';
 import { romaniseNativeScript } from './prenormalise.ts';
 
 export interface MatchOptions {
@@ -80,6 +80,36 @@ function phoneticWord(w: string): string {
   s = s.replace(/(.)\1+/g, '$1');
   return s;
 }
+
+/**
+ * Consonant skeleton of a whole phrase, spaces ignored: the sound classes speech-to-text confuses
+ * are one letter (b~p, k~g~c~q, s~z, d~t, v~w), vowels / h / y and doubled letters are dropped, and a
+ * trailing "s" ("bikis", "biki's", "pickies") goes. "Milk Biggies", "milk pickies", "milkbikis" and
+ * "Milk Bikis" all give "mlkbk". Only a tie-breaker (see SKELETON_MIN): it never overrides a lock.
+ */
+export function consonantSkeleton(text: string): string {
+  let s = text.toLowerCase().normalize('NFKD').replace(/[^a-z]/g, '');
+  s = s
+    .replace(/ph/g, 'f')
+    .replace(/sh/g, 's')
+    .replace(/ch|ck/g, 'k')
+    .replace(/th|dh/g, 't')
+    .replace(/kh|gh/g, 'k')
+    .replace(/bh/g, 'b')
+    .replace(/x/g, 'ks')
+    .replace(/p/g, 'b')
+    .replace(/[gcq]/g, 'k')
+    .replace(/z/g, 's')
+    .replace(/d/g, 't')
+    .replace(/w/g, 'v')
+    .replace(/[aeiouyh]/g, '')
+    .replace(/(.)\1+/g, '$1');
+  return s.replace(/s$/, '');
+}
+/** Shorter skeletons ("mlk" = milk) match too many things to break a tie. */
+const SKELETON_MIN = 5;
+/** Score given to the one item whose skeleton equals the spoken phrase's. */
+const SKELETON_SCORE = 0.9;
 
 type Dim = 'w' | 'v' | null;
 const dimOf = (u: Unit | null | undefined): Dim => (u === 'kg' || u === 'g' ? 'w' : u === 'l' || u === 'ml' ? 'v' : null);
@@ -180,6 +210,22 @@ export function buildMatcher(catalogue: CatalogueItem[], aliases: Alias[]): Matc
   // Every product's own name (pack size stripped) is an implicit global alias, so saying the full
   // name ("Fortune rice bran oil one litre") is an exact hit even when nobody wrote that alias.
   for (const e of entries) addAlias(stripPack(e.item.name), e.item.product_id, false);
+
+  // Consonant skeletons: the item's name without its pack size, the name without the brand, and its aliases.
+  const skeletons = new Map<string, Set<number>>();
+  const addSkeleton = (text: string, idx: number): void => {
+    const k = consonantSkeleton(text);
+    if (k.length < SKELETON_MIN) return;
+    skeletons.set(k, (skeletons.get(k) ?? new Set()).add(idx));
+  };
+  for (const e of entries) {
+    const stem = stripPack(e.item.name);
+    addSkeleton(stem, e.idx);
+    const brand = (e.item.brand ?? '').toLowerCase();
+    if (brand && stem.toLowerCase().startsWith(`${brand} `)) addSkeleton(stem.slice(brand.length + 1), e.idx);
+  }
+  // Alias words only: "milk packet" is normalised to "milk pcs", and a unit must not sound like a name.
+  for (const r of aliasRows) for (const e of byProduct.get(r.product_id) ?? []) addSkeleton(productWords(r.phrase).join(' '), e.idx);
 
   // Word-level vocabulary for fuse.js.
   const vocab = new Map<string, VocabEntry[]>();
@@ -327,6 +373,20 @@ export function buildMatcher(catalogue: CatalogueItem[], aliases: Alias[]): Matc
       prefixAlias(phrase, found);
       fuzzy(phrase.split(' '), found);
       if (found.size === 0) compactFuzzy(phrase, found);
+    }
+    // Tie-breaker by sound: nothing locked, and the phrase's consonant skeleton names exactly one
+    // item ("Britannia Milk Pickies", "Milk Biggies" = Britannia Milk Bikis).
+    const lockedAlready = [...found.values()].some((c) => c.locked);
+    if (!lockedAlready) {
+      const hit = skeletons.get(consonantSkeleton(phrase));
+      if (hit && hit.size === 1) {
+        const idx = [...hit][0] as number;
+        const cur = found.get(idx);
+        if (cur) {
+          cur.score = Math.max(cur.score, SKELETON_SCORE);
+          cur.locked = true;
+        } else found.set(idx, { idx, score: SKELETON_SCORE, source: 'fuzzy', locked: true });
+      }
     }
     if (found.size === 0) return [];
 
