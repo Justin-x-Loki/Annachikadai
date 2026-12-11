@@ -34,6 +34,9 @@ export interface CameraSheetProps {
    *  is called with each newly accepted code, and with null once it has gone out of view. The sheet
    *  then also shows the guide box, "Type barcode" and "Capture photo" (scan-fix). */
   onBarcode?(gtin: string | null): void;
+  /** Scan UX: a short purpose line above the title ("Receive stock"), so the sheet says what it is
+   *  for when opened from the bill page. */
+  purpose?: string;
   /** Hide the barcode tools (Type barcode / Capture photo / light) while a confirm card is shown,
    *  so the card and the talk button fit on a phone. */
   hideTools?: boolean;

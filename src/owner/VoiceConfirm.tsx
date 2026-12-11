@@ -68,6 +68,7 @@ export function VoiceConfirm({ maxHeightRatio = 0.62 }: { maxHeightRatio?: numbe
         onConfirm={(input) => void v().confirmProduct(input)}
         onCancel={() => v().cancelProduct()}
         busy={busy}
+        barcode={proposal.gtin}
         testID="voice-product-confirm"
       />
     </ScrollView>

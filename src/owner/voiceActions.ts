@@ -127,6 +127,8 @@ export interface ProductProposal {
   source: 'voice' | 'image';
   /** Barcode seen with the photo: Confirm saves it on the new item; an alternative chip attaches it. */
   gtin?: string;
+  /** Scan UX: opened by tapping the "not linked" barcode chip (an empty card the owner fills). */
+  fromBarcode?: boolean;
 }
 
 /** A price picked by price (needs_confirm): one tap (or "seri" / "haan") applies it. */
@@ -144,6 +146,8 @@ export interface UndoAction {
 export interface StockLine {
   shop_product_id: Uuid;
   text: string;
+  /** Scan UX: a receipt that was written (the scan sheet says "Matched: X, +10. Stock 34."). */
+  received?: { name: string; qty: string; stock: string };
 }
 
 export interface VoiceOutcome {
@@ -357,6 +361,11 @@ export async function runSteps(
             stock.push({
               shop_product_id: it.shop_product_id,
               text: `${nameOf(it.shop_product_id)}: +${formatStock(it.qty)} → ${formatStock(Number(res.stock))} ${unit}`.trim(),
+              received: {
+                name: nameOf(it.shop_product_id),
+                qty: formatStock(it.qty),
+                stock: `${formatStock(Number(res.stock))} ${item?.is_loose ? unit : ''}`.trim(),
+              },
             });
           } catch (e) {
             errors.push(`${nameOf(it.shop_product_id)}: ${errText(e)}`);

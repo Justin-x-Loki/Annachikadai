@@ -72,6 +72,7 @@ function Live({
   onTalkStart,
   onBarcode,
   hideTools,
+  purpose,
   ref,
 }: CameraSheetProps) {
   const t = useT();
@@ -298,9 +299,16 @@ function Live({
         />
       )}
       <View style={styles.top}>
-        <Text style={styles.title} numberOfLines={2}>
-          {t('scan.title')}
-        </Text>
+        <View style={styles.titles}>
+          {purpose ? (
+            <Text style={styles.purpose} numberOfLines={1} testID="camera-purpose">
+              {purpose}
+            </Text>
+          ) : null}
+          <Text style={purpose ? styles.titleSmall : styles.title} numberOfLines={2}>
+            {t('scan.title')}
+          </Text>
+        </View>
         <PressableScale
           accessibilityRole="button"
           accessibilityLabel={t('scan.close')}
@@ -431,9 +439,21 @@ const styles = StyleSheet.create({
   },
   title: {
     fontFamily: fonts.body,
-    flex: 1,
     fontSize: fontSize.base,
     fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  titles: { flex: 1, minWidth: 0, gap: 2 },
+  purpose: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  titleSmall: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '600',
     color: '#FFFFFF',
   },
   close: {

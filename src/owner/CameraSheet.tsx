@@ -10,7 +10,7 @@ import type { CameraSheetProps } from './cameraTypes';
 
 export type { CameraSheetHandle, CameraSheetProps } from './cameraTypes';
 
-export function CameraSheet({ visible, onClose, ref }: CameraSheetProps) {
+export function CameraSheet({ visible, onClose, purpose, ref }: CameraSheetProps) {
   const t = useT();
   useImperativeHandle(ref, () => ({
     getFrame: () => Promise.reject(new Error(t('scan.unsupported'))),
@@ -20,6 +20,7 @@ export function CameraSheet({ visible, onClose, ref }: CameraSheetProps) {
   return (
     <Modal visible={visible} animationType="fade" onRequestClose={onClose}>
       <View style={styles.root} testID="camera-sheet">
+        {purpose ? <Text style={styles.text}>{purpose}</Text> : null}
         <Text style={styles.text}>{t('scan.unsupported')}</Text>
         <BigButton label={t('scan.close')} icon="x" onPress={onClose} variant="secondary" />
       </View>

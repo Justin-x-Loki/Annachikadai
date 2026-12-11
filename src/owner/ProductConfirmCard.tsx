@@ -13,6 +13,7 @@ import { BigButton, ChoiceChips, colors, fonts, fontSize, Icon, radius, shadow, 
 
 import { draftToInput, type ProductDraft } from './productDraft';
 import { ProductFields } from './ProductFields';
+import { groupGtin } from './scanText';
 
 export interface ProductAlternative {
   /** An existing shop_product_id (receive into it) or any id the caller understands. */
@@ -33,6 +34,8 @@ export interface ProductConfirmCardProps {
   busy?: boolean;
   /** Every edit, so the caller can confirm the on-screen values by voice ("seri"). */
   onDraftChange?(draft: ProductDraft): void;
+  /** Scan UX: the barcode that Confirm saves with the new item (shown in full under the title). */
+  barcode?: string;
   testID?: string;
 }
 
@@ -44,6 +47,7 @@ export function ProductConfirmCard({
   onCancel,
   busy = false,
   onDraftChange,
+  barcode,
   testID = 'product-confirm',
 }: ProductConfirmCardProps) {
   const t = useT();
@@ -69,6 +73,11 @@ export function ProductConfirmCard({
         </View>
         <Text style={styles.title}>{t('confirm.title')}</Text>
       </View>
+      {barcode ? (
+        <Text style={styles.barcode} testID={`${testID}-barcode`}>
+          {t('confirm.barcode', { code: groupGtin(barcode) })}
+        </Text>
+      ) : null}
       <ProductFields
         draft={draft}
         onChange={(d) => {
@@ -130,6 +139,7 @@ const styles = StyleSheet.create({
   },
   title: { fontFamily: fonts.body, fontSize: fontSize.base, fontWeight: '800', color: colors.text },
   alts: { gap: space.xs },
+  barcode: { fontFamily: fonts.body, fontSize: fontSize.small, fontWeight: '700', color: colors.textMuted },
   altTitle: { fontFamily: fonts.body, fontSize: fontSize.small, fontWeight: '700', color: colors.textMuted },
   actions: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
   flex: { flex: 1, minWidth: 130 },

@@ -3,12 +3,16 @@
 // the speech is sent; results land in the confirm card shown over the preview, or as a normal
 // stock read-back with Undo on the feedback line.
 // Finale: barcodes. While live the sheet reads EAN / UPC codes; the chip says whether the shop sells
-// that item ("Barcode 8901063… ✓ Parle-G 130 g", tap for "How many came in?") or not ("new item");
-// the code rides along with the next voice request, and confirming teaches it to the catalogue.
+// that item or not; the code rides along with the next voice request, and confirming teaches it to
+// the catalogue.
+// Scan UX: the chip shows every digit ("Barcode 6 291007 901085") and what to do next: "Matched:
+// Parle-G 130 g · tap to add stock" (tap: "How many came in?"), or "Not linked to any item in your
+// shop yet. Say the item name to link it, or tap to add a new item." (tap: the new-item card with the
+// barcode). The result line says which case happened ("Matched: …, +10. Stock 34." / "New item
+// added: …"). The purpose line "Receive stock" says the sheet never touches a bill.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { shortGtin } from '@shared/barcode.ts';
 import type { Unit } from '@shared/contracts/types.ts';
 
 import { useT } from '@/lib/i18n';
@@ -21,6 +25,7 @@ import { useOwnerUi } from './ownerUi';
 import { setOwnerBarcodeSource, useOwnerVoice } from './ownerVoice';
 import { packText } from './productDraft';
 import { cleanName } from './transcript';
+import { groupGtin } from './scanText';
 import { RECEIVE_QTY_CHOICES } from './voiceActions';
 import { VoiceConfirm } from './VoiceConfirm';
 
@@ -37,6 +42,7 @@ export function OwnerScanSheet() {
   const open = useOwnerUi((s) => s.scanOpen);
   const reading = useOwnerVoice((s) => s.readingImage && s.busy);
   const feedback = useOwnerVoice((s) => s.feedback);
+  const scanResult = useOwnerVoice((s) => s.scanResult);
   const undo = useOwnerVoice((s) => s.undo);
   const qtyPrompt = useOwnerVoice((s) => s.qtyPrompt);
   const clarifications = useOwnerVoice((s) => s.clarifications);
@@ -59,32 +65,32 @@ export function OwnerScanSheet() {
       setFrameGrabber(null);
       setOwnerBarcodeSource(null);
       setBarcode(null);
-      // Scan questions ("How many came in?", "scanning stock") mean nothing on the counter.
-      useOwnerVoice.setState({ clarifications: [] });
+      // Scan questions ("How many came in?", "scanning stock") mean nothing on the counter, nor does
+      // an empty new-item card opened from the barcode chip.
+      const v = useOwnerVoice.getState();
+      useOwnerVoice.setState({ clarifications: [], scanResult: null, ...(v.proposal?.fromBarcode ? { proposal: null } : {}) });
     };
   }, [open]);
 
-  const chip = barcode ? (
-    known ? (
+  // Hidden while a confirm card is open: the card shows the barcode itself, and the talk button
+  // must stay on a 360x740 screen.
+  const chip =
+    barcode && !confirming ? (
       <PressableScale
         accessibilityRole="button"
-        accessibilityLabel={t('scan.barcodeTap', { name: itemLabel(known) })}
-        onPress={() => useOwnerVoice.getState().askQty(known.shop_product_id)}
-        style={[styles.chip, styles.chipKnown]}
+        accessibilityLabel={known ? t('scan.barcodeTap', { name: itemLabel(known) }) : t('scan.barcodeNewTap', { code: barcode })}
+        onPress={() => (known ? useOwnerVoice.getState().askQty(known.shop_product_id) : useOwnerVoice.getState().proposeBarcodeItem(barcode))}
+        style={[styles.chip, known ? styles.chipKnown : null]}
         testID="scan-barcode"
       >
-        <Text style={styles.chipText} numberOfLines={2}>
-          {t('scan.barcodeKnown', { code: shortGtin(barcode), name: itemLabel(known) })}
+        <Text style={styles.chipCode} numberOfLines={1} testID="scan-barcode-code">
+          {t('scan.barcodeCode', { code: groupGtin(barcode) })}
+        </Text>
+        <Text style={styles.chipText} numberOfLines={known ? 2 : 4} testID={known ? 'scan-barcode-known' : 'scan-barcode-new'}>
+          {known ? t('scan.barcodeKnown', { name: itemLabel(known) }) : t('scan.barcodeNew')}
         </Text>
       </PressableScale>
-    ) : (
-      <View style={styles.chip} testID="scan-barcode">
-        <Text style={styles.chipText} numberOfLines={2}>
-          {t('scan.barcodeNew', { code: shortGtin(barcode) })}
-        </Text>
-      </View>
-    )
-  ) : null;
+    ) : null;
 
   return (
     <CameraSheet
@@ -95,6 +101,7 @@ export function OwnerScanSheet() {
       hint={reading ? t('scan.reading') : undefined}
       onBarcode={setBarcode}
       hideTools={confirming}
+      purpose={t('scan.purpose')}
     >
       {chip}
       {reading ? (
@@ -127,10 +134,10 @@ export function OwnerScanSheet() {
             </View>
           ))}
         </View>
-      ) : feedback?.text ? (
+      ) : scanResult || feedback?.text ? (
         <View style={styles.reading} testID="scan-feedback">
           <Text style={styles.readingText} numberOfLines={3}>
-            {feedback.text}
+            {scanResult ?? feedback?.text}
           </Text>
           {undo ? (
             <PressableScale
@@ -164,10 +171,9 @@ export function OwnerScanSheet() {
 
 const styles = StyleSheet.create({
   chip: {
-    flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'center',
-    gap: 6,
+    gap: 2,
     maxWidth: '100%',
     paddingHorizontal: space.md,
     paddingVertical: 10,
@@ -176,7 +182,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(8,58,68,0.92)',
   },
   chipKnown: { backgroundColor: colors.ok },
-  chipText: { fontFamily: fonts.body, fontSize: fontSize.base, fontWeight: '800', color: '#FFFFFF', flexShrink: 1 },
+  chipCode: { fontFamily: fonts.body, fontSize: fontSize.base, fontWeight: '800', color: '#FFFFFF', letterSpacing: 0.5, fontVariant: ['tabular-nums'] },
+  chipText: { fontFamily: fonts.body, fontSize: fontSize.small, fontWeight: '700', color: '#FFFFFF', textAlign: 'center', flexShrink: 1 },
   clarify: { gap: space.xs, alignItems: 'center' },
   reading: {
     gap: space.xs,

@@ -25,8 +25,9 @@ import { localizeError } from './errors.ts';
 import { withTimeout } from './rpcTimeout.ts';
 import { istToday } from './expiry.ts';
 import { useOwnerUi } from './ownerUi.ts';
-import { draftToInput, type ProductDraft } from './productDraft.ts';
-import { receiveStock, removeStock } from './stock.ts';
+import { draftToInput, EMPTY_DRAFT, type ProductDraft } from './productDraft.ts';
+import { createdText, matchedText } from './scanText.ts';
+import { formatStock, receiveStock, removeStock } from './stock.ts';
 import { cleanName, summariseIntents } from './transcript.ts';
 import {
   applyPrice,
@@ -77,6 +78,9 @@ export interface OwnerVoiceState {
   proposal: (ProductProposal & { key: number }) | null;
   /** A rate picked by price, waiting for one tap / "seri". */
   priceConfirm: PriceConfirm | null;
+  /** Scan UX: the scan sheet's own result line ("Matched: X, +10. Stock 34." / "New item added: …"),
+   *  shown there instead of the echo; null when the last outcome was not a receipt / new item. */
+  scanResult: string | null;
   /** The request in flight carries a photo ("Reading the pack…"). */
   readingImage: boolean;
   /** What the previous command did (sent as context.last_action). */
@@ -98,6 +102,8 @@ export interface OwnerVoiceState {
   askQty(shopProductId: Uuid): void;
   /** Save the barcode offered in learnBarcode (set_product_gtin). */
   saveBarcode(): Promise<void>;
+  /** Scan UX: the "not linked" barcode chip tapped: the new-item card, empty, with this barcode. */
+  proposeBarcodeItem(gtin: string): void;
   runUndo(): Promise<void>;
   /** Talk button went down: stop every voice that is speaking. */
   silence(): void;
@@ -314,14 +320,26 @@ export function sayInUiLanguage(text: string): void {
 // ---- store ---------------------------------------------------------------------------------
 
 export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
-  const show = (o: VoiceOutcome, opts: { keepClarifications?: boolean } = {}) => {
+  const show = (o: VoiceOutcome, opts: { keepClarifications?: boolean; scanResult?: string | null } = {}) => {
     const prev = get().proposal;
+    // Scan UX: in the scan sheet, say which case happened (matched an item / new item added).
+    const scanResult = !useOwnerUi.getState().scanOpen
+      ? null
+      : opts.scanResult !== undefined
+        ? opts.scanResult
+        : o.kind === 'error'
+          ? null
+          : matchedText(o.stock.flatMap((l) => (l.received ? [l.received] : [])));
+    // A card opened from the barcode chip keeps its barcode when speech refills it ("pudhu item …")
+    // after the code went out of view.
+    const proposal = o.proposal && !o.proposal.gtin && prev?.fromBarcode && prev.gtin ? { ...o.proposal, gtin: prev.gtin, fromBarcode: true } : o.proposal;
     set({
+      scanResult,
       feedback: o.text ? { text: o.text, kind: o.kind, key: ++seq } : get().feedback,
       stock: o.stock,
       ...(opts.keepClarifications ? {} : { clarifications: o.clarifications }),
       undo: o.undo ?? (o.kind === 'error' ? get().undo : null),
-      ...(o.proposal ? { proposal: { ...o.proposal, key: ++seq } } : {}),
+      ...(proposal ? { proposal: { ...proposal, key: ++seq } } : {}),
       ...(o.priceConfirm ? { priceConfirm: o.priceConfirm } : {}),
       ...(o.fillPrice !== undefined && prev
         ? { proposal: { ...prev, draft: { ...prev.draft, rate: String(o.fillPrice / 100) }, key: ++seq } }
@@ -348,6 +366,9 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
       const r = await withTimeout(setProductGtin(shopProductId, gtin));
       void useOwnerCatalogue.getState().reload();
       showToast(t('scan.barcodeSaved', { name: cleanName(r.name) }), 'info');
+      // The toast sits under the camera sheet: the sheet's result line says it too.
+      const line = get().scanResult;
+      if (useOwnerUi.getState().scanOpen && line && r.changed !== false) set({ scanResult: `${line} ${t('scan.resultBarcodeSaved')}` });
       return true;
     } catch (e) {
       showToast(t('scan.barcodeNotSaved', { error: localizeError((e as Error).message) }), 'error');
@@ -421,7 +442,7 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
   const run = async (call: () => Promise<VoiceResponse>, opts: { image?: boolean; scan?: boolean } = {}) => {
     const shopId = useSession.getState().shop?.id;
     if (!shopId || get().busy) return;
-    set({ busy: true, readingImage: opts.image === true });
+    set({ busy: true, readingImage: opts.image === true, scanResult: null });
     try {
       const [resp, index] = await Promise.all([call(), withTimeout(useOwnerCatalogue.getState().ready)]);
       const ok = await handle(resp, index, opts.scan === true || useOwnerUi.getState().scanOpen);
@@ -447,6 +468,7 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
     learnBarcode: null,
     proposal: null,
     priceConfirm: null,
+    scanResult: null,
     readingImage: false,
     lastAction: null,
     lastRun: null,
@@ -538,6 +560,17 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
       await teachBarcode(l.shop_product_id, l.gtin);
     },
 
+    proposeBarcodeItem(gtin) {
+      if (get().proposal || get().priceConfirm || get().busy) return;
+      set({
+        proposal: { draft: { ...EMPTY_DRAFT }, alternatives: [], source: 'voice', gtin, fromBarcode: true, key: ++seq },
+        qtyPrompt: null,
+        clarifications: [],
+        learnBarcode: null,
+        scanResult: null,
+      });
+    },
+
     editProposal(draft) {
       const p = get().proposal;
       if (p) set({ proposal: { ...p, draft } });
@@ -566,6 +599,7 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
       try {
         const withGtin = p.gtin ? { ...args, gtin: p.gtin } : args;
         let res;
+        let gtinSent = Boolean(p.gtin);
         try {
           res = await withTimeout(createProduct(withGtin));
         } catch (e) {
@@ -573,10 +607,14 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
           // still add the item, just without learning this barcode.
           if (!p.gtin || !/barcode/i.test((e as Error).message ?? '')) throw e;
           showToast(t('scan.barcodeNotSaved', { error: localizeError((e as Error).message) }), 'error');
+          gtinSent = false;
           res = await withTimeout(createProduct(args));
         }
         const name = cleanName(res.name);
         const qty = Number(res.stock);
+        // Scan UX: the barcode went onto the item (new product, or a name match without one).
+        const barcodeSaved = gtinSent && (res.gtin_saved === true || (res.gtin_saved === undefined && res.gtin === p.gtin));
+        if (barcodeSaved) showToast(t('scan.barcodeSaved', { name }), 'info');
         set({
           proposal: null,
           lastAction: { type: 'add_product', items: [{ shop_product_id: res.shop_product_id, name }] },
@@ -597,7 +635,7 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
           stock: [],
           undo,
           goTo: null,
-        }, { keepClarifications: true });
+        }, { keepClarifications: true, scanResult: createdText(name, res.created, `${formatStock(qty)} ${res.is_loose ? res.unit : ''}`.trim(), barcodeSaved) });
         finished(true, '');
       } catch (e) {
         const text = voiceErrorText(e);
@@ -678,7 +716,7 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
     },
 
     clear() {
-      set({ heard: null, feedback: null, stock: [], clarifications: [], undo: null, qtyPrompt: null, learnBarcode: null, proposal: null, priceConfirm: null, lastAction: null });
+      set({ heard: null, feedback: null, stock: [], clarifications: [], undo: null, qtyPrompt: null, learnBarcode: null, proposal: null, priceConfirm: null, scanResult: null, lastAction: null });
     },
   };
 });
