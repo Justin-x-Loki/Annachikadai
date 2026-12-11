@@ -108,3 +108,25 @@ Each script signs in anonymously, creating throwaway `auth.users` rows (ids are 
 - **0012 (`set_price`)** applied with MCP `apply_migration` (in the project history). Owner-checked like `adjust_stock`; ₹1 to ₹1 lakh, never above the product's MRP. Checked from the Stock screen: ₹55 → ₹56 → back to ₹55 on Madhur Sugar 1 kg, and ₹99,999 refused with "price is above the MRP of ₹58".
 - **0013 (`set_price_loose`)** applied with MCP `apply_migration`. The MRP cap now applies to packs only: most packs are priced ₹0 to ₹2 under MRP, so with the cap on every item the owner could barely change a price, and loose goods (no MRP in practice) could not be raised at all. The Stock screen shows "MRP ₹X" under each pack's price and refuses a higher price before calling the server.
 - **0014 (`set_price_no_mrp`)** applied with MCP `apply_migration`: owner's decision to drop the MRP cap entirely. `set_price` now only checks ₹1 to ₹1 lakh; keeping packed goods at or under MRP is up to the owner. The Stock screen no longer shows or checks MRP.
+
+## Round 4 migration notes (10–11 Dec 2026)
+
+- **0015 to 0019 applied with MCP `apply_migration`, in order, all in the project history** (versions `20261210182542` 0015_shop_settings, `20261210182711` 0016_expiry, `20261210182752` 0017_create_product, `20261210182816` 0018_set_price_above_mrp, `20261210182951` 0019_gtin). None was declined. Before applying, 0014 was the latest in production. Repo files keep their own timestamps (`20261211090000`…`20261212090000`), so the hosted history versions differ from the file names, as for 0010 to 0014.
+- **What each one does:**
+  - **0015:** `shops.ui_language` (`ta` / `hi` / `en`, check constraint) and `shops.onboarded_at`, plus owner-only `update_shop_settings(language, upi, name)`.
+  - **0016:** `shop_products.expires_on`, plus a trigger that clears it when stock reaches 0. Adds the 4-argument `adjust_stock` (returns `previous_expires_on`; the 3-argument form now calls it), `set_expiry`, `get_expiring`, and `expiring_count` / `expiring` in `get_briefing`.
+  - **0017:** `create_product`, with a per-shop advisory lock against double submits.
+  - **0018:** `set_price` result gains `above_mrp`; still no MRP cap.
+  - **0019:** `products.gtin` (GS1 check-digit constraint, partial unique index). `create_product` is replaced by an 11-argument version whose `p_gtin` defaults to null, and the 10-argument one is dropped. Adds `set_product_gtin`.
+- **Checked after each apply:** the md5 of every function body (`pg_proc.prosrc`) equals the body in the repo file, for all 14 functions created or replaced. Each one checked:
+  - `security definer` and `search_path=''` on the public RPCs;
+  - `anon` cannot execute any of them: `update_shop_settings`, `create_product` (only the 11-argument signature exists), `adjust_stock` (3- and 4-argument), `set_expiry`, `get_expiring`, `set_product_gtin`, `get_briefing`, `set_price`;
+  - `authenticated` can execute them.
+  - The private helpers are not executable by `anon`. `gtin_valid` / `normalize_gtin` are executable by `authenticated` / `service_role` for the check constraint.
+- **Checked after all five:**
+  - columns `shops.ui_language`, `shops.onboarded_at`, `shop_products.expires_on` and `products.gtin` exist;
+  - the trigger `shop_products_clear_expiry`, the index `shop_products_shop_expires_idx`, the constraint `products_gtin_check` and the index `products_gtin_key` exist;
+  - no product has a gtin;
+  - `gtin_valid` accepts a valid EAN-13 and rejects a bad check digit, and `normalize_gtin` turns a 12-digit UPC-A into 13 digits;
+  - `get_briefing` called as the Mylapore owner (simulated JWT claims, read-only transaction) returns the `expiring` key (empty before the reseed).
+- **Order kept:** migrations first (0019 included), then the voice function, then the reseed.
