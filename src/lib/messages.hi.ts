@@ -455,6 +455,7 @@ export const hi: Messages = {
   'scan.resultNew': 'नया आइटम जुड़ गया: {name}। स्टॉक {stock}।',
   'scan.resultExists': 'मिल गया: {name}। यह पहले से आपकी दुकान में है; स्टॉक नहीं जोड़ा।',
   'scan.resultBarcodeSaved': 'बारकोड सेव हो गया।',
+  'scan.hintBill': 'बारकोड दिखाकर कितने बोलिए, जैसे “दो” या “दस”',
   'scan.purposeBill': 'बिल में जोड़ें',
   'scan.purposeBillN': 'बिल में जोड़ें · बिल {n}',
   'scan.barcodeKnownBill': 'मिल गया: {name} · दबाइए, बिल में 1 जुड़ेगा',

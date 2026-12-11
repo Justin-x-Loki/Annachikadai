@@ -134,7 +134,7 @@ export function OwnerScanSheet() {
       visible={open}
       onClose={() => useOwnerUi.getState().closeScan()}
       onAudio={sendOwnerAudio}
-      hint={reading ? t('scan.reading') : undefined}
+      hint={reading ? t('scan.reading') : toBill ? t('scan.hintBill') : undefined}
       onBarcode={setBarcode}
       hideTools={confirming}
       purpose={toBill ? (activeBill ? t('scan.purposeBillN', { n: activeBill }) : t('scan.purposeBill')) : t('scan.purpose')}

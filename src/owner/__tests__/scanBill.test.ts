@@ -200,7 +200,7 @@ describe('strings', () => {
     expect(en['scan.barcodeKnownBill']).toBe('Matched: {name} · tap to add 1 to bill');
     expect(en['scan.barcodeNewBill']).toBe('Not in your shop yet. Add it from Stock first.');
     expect(en['scan.purposeBill']).toBe('Add to bill');
-    const keys = ['scan.purposeBill', 'scan.purposeBillN', 'scan.barcodeKnownBill', 'scan.barcodeTapBill', 'scan.barcodeNewBill', 'scan.resultBill', 'scan.billOnlyScanned', 'scan.howManyBill', 'dock.scanA11y'] as const;
+    const keys = ['scan.purposeBill', 'scan.purposeBillN', 'scan.barcodeKnownBill', 'scan.barcodeTapBill', 'scan.barcodeNewBill', 'scan.resultBill', 'scan.billOnlyScanned', 'scan.howManyBill', 'scan.hintBill', 'dock.scanA11y'] as const;
     const ph = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
     for (const k of keys) {
       for (const m of [ta, hi]) {

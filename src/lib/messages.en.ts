@@ -453,6 +453,7 @@ export const en = {
   'scan.resultNew': 'New item added: {name}. Stock {stock}.',
   'scan.resultExists': 'Matched: {name}. It is already in your shop; no stock added.',
   'scan.resultBarcodeSaved': 'Barcode saved.',
+  'scan.hintBill': 'Point at the barcode and say how many, like “rendu” or “ten”',
   'scan.purposeBill': 'Add to bill',
   'scan.purposeBillN': 'Add to bill · Bill {n}',
   'scan.barcodeKnownBill': 'Matched: {name} · tap to add 1 to bill',

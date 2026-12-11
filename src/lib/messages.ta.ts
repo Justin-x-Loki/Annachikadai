@@ -455,6 +455,7 @@ export const ta: Messages = {
   'scan.resultNew': 'புதிய பொருள் சேர்த்தாச்சு: {name}. ஸ்டாக் {stock}.',
   'scan.resultExists': 'பொருந்தியது: {name}. ஏற்கனவே உங்க கடையில் இருக்கு; ஸ்டாக் சேர்க்கவில்லை.',
   'scan.resultBarcodeSaved': 'பார்கோடு சேமித்தாச்சு.',
+  'scan.hintBill': 'பார்கோடை காட்டி எத்தனைன்னு சொல்லுங்க, உதாரணம் “ரெண்டு” அல்லது “பத்து”',
   'scan.purposeBill': 'பில்லில் சேர்',
   'scan.purposeBillN': 'பில்லில் சேர் · பில் {n}',
   'scan.barcodeKnownBill': 'பொருந்தியது: {name} · தொட்டா பில்லில் 1 சேரும்',
