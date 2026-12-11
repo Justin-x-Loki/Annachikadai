@@ -106,7 +106,7 @@ export interface PipelineResult {
     /** Round 4: what the photo read did. */
     vision?: Omit<VisionOutcome, 'ms'>;
     /** Finale: what the request's barcode did. */
-    barcode?: { status: 'invalid' | 'unused' | 'hit' | 'unknown' | 'conflict'; gtin?: string; shop_product_id?: string; lookup?: 'used' | 'none' };
+    barcode?: { status: 'invalid' | 'unused' | 'hit' | 'unknown' | 'conflict'; gtin?: string; shop_product_id?: string; lookup?: 'used' | 'none'; new_item?: true };
     /** Scan-fix: the request came from the open "Scan item" sheet (context.mode 'scan'). */
     scan?: { dropped: string[] };
   };
@@ -328,7 +328,9 @@ export async function runPipeline(args: {
   // Scan mode also checks a barcode against named products (agree -> that pack, disagree -> ask).
   const scanNamed = prep && !photoSeg && prep.namedReceipts.length > 0 ? prep.namedReceipts : null;
   if (gtin && !photoSeg && !scanNamed) barcodeDebug = { status: 'unused', gtin };
+  let gtinLooked = false;
   if (gtin && (photoSeg || scanNamed)) {
+    gtinLooked = true;
     barcodeItem = await findByGtin(client, req.shop_id, gtin, shop);
     if (barcodeItem) {
       if (!shop.byId.has(barcodeItem.shop_product_id)) {
@@ -467,6 +469,42 @@ export async function runPipeline(args: {
     }
     intents = capScanQuestions(intents, clarifyText(replyLanguage, 'scan_one'), transcript, validated.notes);
     if (prep?.pending) validated.notes.push(prep.pending);
+    // Scan UX: a barcode in view that no item of THIS shop has goes with the one thing the owner
+    // named, so confirming links it (server-set from the request's barcode only: the model never
+    // supplies a gtin):
+    //  - a product named as NEW ("pudhu item Britannia 50-50, pathu packet, pathu rubai"): the
+    //    add_product carries it, the confirm card shows it and create_product saves it;
+    //  - an existing item named ("pathu Tata salt"): the receipt carries it (the app offers "Save
+    //    barcode for Tata salt"), or the "How many came in?" / "which one?" question does.
+    // Only when exactly one target was named (two items in one sentence: ambiguous, none).
+    if (gtin) {
+      const adds = intents.filter((i): i is Extract<Intent, { type: 'add_product' }> => i.type === 'add_product');
+      const received = intents.flatMap((i) => (i.type === 'receive_stock' ? i.items : []));
+      const asked = intents.filter((i): i is Extract<Intent, { type: 'ask_clarification' }> => i.type === 'ask_clarification' && i.then === 'receive_stock' && i.options.length > 0);
+      const targets = adds.length + received.length + asked.length;
+      const already = [...adds, ...received, ...asked].some((x) => x.gtin);
+      if (targets === 1 && !already) {
+        const owner = gtinLooked ? barcodeItem : await findByGtin(client, req.shop_id, gtin, shop);
+        if (owner) {
+          validated.notes.push(`barcode ${gtin}: belongs to ${owner.shop_product_id}, not attached`);
+        } else if (adds[0]) {
+          adds[0].gtin = gtin;
+          barcodeDebug = { ...(barcodeDebug ?? {}), status: 'unknown', gtin, new_item: true };
+          validated.notes.push(`barcode ${gtin}: not linked in this shop, attached to new item "${adds[0].name}"`);
+        } else if (received[0]) {
+          // An item that already has another barcode is never offered this one.
+          if (!shop.byId.get(received[0].shop_product_id)?.gtin) {
+            received[0].gtin = gtin;
+            barcodeDebug = { ...(barcodeDebug ?? {}), status: 'unknown', gtin };
+          }
+        } else if (asked[0]) {
+          asked[0].gtin = gtin;
+          barcodeDebug = { ...(barcodeDebug ?? {}), status: 'unknown', gtin };
+        }
+      } else if (targets > 1 && !already) {
+        validated.notes.push(`barcode ${gtin}: ${targets} items named, not attached`);
+      }
+    }
   }
 
   // ---- customer query_stock
