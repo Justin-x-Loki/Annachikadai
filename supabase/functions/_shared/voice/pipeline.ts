@@ -26,7 +26,7 @@ import { labelOf } from '../lang/match.ts';
 import { stockBand } from '../stock.ts';
 import { loadCatalogue, peekCatalogue, findByGtin, shopProductSelect, toCatalogueItem, type ShopCatalogue, type ShopProductRow } from './catalogue-cache.ts';
 import { buildEcho, clarifyText, languageOf } from './echo-text.ts';
-import { applyScanBarcode, bindScanPrices, prepareScan, scanIntents } from './scan.ts';
+import { applyScanBarcode, bindScanPrices, capScanQuestions, extractOrdinal, prepareScan, scanIntents } from './scan.ts';
 import { fastPathCalls } from './fastpath.ts';
 import { callLlm, LlmError, type LlmResult } from './llm.ts';
 import { systemPrompt, userPrompt } from './prompt.ts';
@@ -297,8 +297,11 @@ export async function runPipeline(args: {
   const gtin = req.mode === 'owner' && req.barcode ? normalizeGtin(req.barcode) : null;
   // Speech-to-text echoed our keyterm hints back ("Parle-G, Gold Winner, Idhayam, …"): nothing was said.
   const echoed = isKeytermEcho(transcript, [...buildKeyterms(warm?.brands ?? []), ...shop.brands]);
-  const built = buildSegments(echoed ? '' : transcript, shop, { mode: req.mode, today, scan });
-  const prep = scan ? prepareScan(built.segments, shop, { hasCamera: Boolean(imageBase64 || gtin) }) : null;
+  // Scan follow-up: "the first one" picks a chip of the question on screen, it is never an item.
+  const ord = scan && !echoed ? extractOrdinal(transcript) : { text: transcript, ordinal: null };
+  const pending = scan ? req.context.pending : undefined;
+  const built = buildSegments(echoed ? '' : ord.text, shop, { mode: req.mode, today, scan });
+  const prep = scan ? prepareScan(built.segments, shop, { hasCamera: Boolean(imageBase64 || gtin), pending, ordinal: ord.ordinal }) : null;
   const segments: SegmentInfo[] = prep ? prep.segments : built.segments;
   const normalised = built.prenormalised.text;
   // Customers have no bills, stock counts or stock receipts: commands are dropped and item roles ignored.
@@ -441,6 +444,18 @@ export async function runPipeline(args: {
       }
     }
   }
+  // Scan follow-up: the barcode of the question this utterance answered rides on the receipt / the
+  // question again, so the app's "save this barcode" still works (an item that has one keeps it).
+  for (const p of validated.intents) {
+    const seg = usable.find((x) => x.type === 'item' && x.index === p.position && x.pending_gtin);
+    const g = seg && seg.type === 'item' && seg.pending_gtin ? normalizeGtin(seg.pending_gtin) : null;
+    if (!g) continue;
+    const it = p.intent;
+    if (it.type === 'ask_clarification' && it.then === 'receive_stock') it.gtin ??= g;
+    else if (it.type === 'receive_stock') {
+      for (const item of it.items) if (!item.gtin && !shop.byId.get(item.shop_product_id)?.gtin) item.gtin = g;
+    }
+  }
   let intents = validated.intents.map((p) => p.intent);
   if (echoed) validated.notes.push('stt: transcript is the keyterm hint list, treated as nothing heard');
   if (scan) {
@@ -450,6 +465,8 @@ export async function runPipeline(args: {
     if (intents.length === 0 || onlyGeneric) {
       intents = [{ type: 'ask_clarification', question: clarifyText(replyLanguage, 'scan_only'), options: [], spoken_phrase: transcript, then: 'receive_stock' }];
     }
+    intents = capScanQuestions(intents, clarifyText(replyLanguage, 'scan_one'), transcript, validated.notes);
+    if (prep?.pending) validated.notes.push(prep.pending);
   }
 
   // ---- customer query_stock

@@ -121,6 +121,8 @@ const isOneToNineWord = (w: string): boolean => {
   return v !== null && !/^\d/.test(w) && Number.isInteger(v) && v >= 1 && v <= 9;
 };
 
+const HUNDRED_WORDS: ReadonlySet<string> = new Set(['hundred', 'nooru', 'nuru', 'sau']);
+
 /** Tokens of a phrase plus the indices that start a new comma / semicolon part ("twenty, five"). */
 function tokenizeParts(text: string): { raw: string[]; starts: Set<number> } {
   const raw: string[] = [];
@@ -156,8 +158,11 @@ export function analyse(text: string): Tok[] {
       // Compound number: a tens word right before a 1..9 word ("twenty five", "irupathu anju") is
       // their sum. Not across a comma ("twenty, five"), and "fifty fifty" stays two numbers.
       const compound = prev && prev.k === 'num' && tensAt === i - 1 && !starts.has(i) && isOneToNineWord(w);
+      // "three hundred" / "rendu nooru" / "do sau" = 300 / 200, not 3 then 100.
+      const hundreds = prev && prev.k === 'num' && HUNDRED_WORDS.has(w) && !starts.has(i) && i > 0 && isOneToNineWord(raw[i - 1] as string);
       tensAt = -1;
       if (compound) prev.v += n;
+      else if (hundreds) prev.v *= 100;
       else if (prev && prev.k === 'num' && n < 1 && Number.isInteger(prev.v)) prev.v += n;
       else {
         out.push({ k: 'num', v: n });

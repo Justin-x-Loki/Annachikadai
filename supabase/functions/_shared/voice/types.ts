@@ -40,6 +40,11 @@ export interface ItemSegmentInfo {
   doubt_options?: { shop_product_id: string; label: string }[];
   /** Scan-fix: the barcode in view names this item, but the words named another: ask which. */
   conflict?: CandidateLine;
+  /** Scan follow-up: a barcode carried by the question this utterance answered (context.pending);
+   *  the receipt / question made from this segment carries it so the app can save it on the item. */
+  pending_gtin?: string;
+  /** Scan follow-up: the words fit several catalogue items ("milk"): never written without a pick. */
+  generic?: true;
 }
 
 export interface CommandSegmentInfo {

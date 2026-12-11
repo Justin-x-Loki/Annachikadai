@@ -37,6 +37,27 @@ export const VoiceContextSchema = z.object({
       items: z.array(z.object({ shop_product_id: IdSchema.optional(), name: z.string() })).max(20),
     })
     .optional(),
+  /**
+   * Scan follow-up: the question on screen in the scan sheet, so a spoken answer ("twenty five", "the
+   * first one", "Britannia Milk Bikis") finishes it instead of being read as a new sentence. Sent only
+   * with mode 'scan'. qty_for: "How many came in?" for one item is open. which: the first open
+   * receive_stock question ("Which one did you mean?" / "Which item is it?") with its chips in order.
+   * Optional and lenient: a malformed value is ignored, never a 400; older servers ignore it.
+   */
+  pending: z
+    .object({
+      qty_for: z.object({ shop_product_id: IdSchema, gtin: z.string().max(32).optional(), expiry: IsoDateSchema.nullable().optional() }).optional(),
+      which: z
+        .object({
+          options: z.array(IdSchema).min(1).max(5),
+          qty: z.number().positive().optional(),
+          gtin: z.string().max(32).optional(),
+          expiry: IsoDateSchema.nullable().optional(),
+        })
+        .optional(),
+    })
+    .optional()
+    .catch(undefined),
   /** Customer mode: current cart. */
   cart: z.array(z.object({ shop_product_id: IdSchema, name: z.string(), qty: z.number() })).optional(),
 });

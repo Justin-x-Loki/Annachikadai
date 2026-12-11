@@ -165,7 +165,7 @@ const WORDS: Record<Language, Words> = {
  *  - quantity: the product is known but the number heard cannot be a quantity (e.g. "4821").
  */
 /** scan_*: the "Scan item" sheet is open (stock intake only). */
-export type ClarifyKind = 'which' | 'repeat' | 'quantity' | 'price' | 'name' | 'scan_qty' | 'scan_big' | 'scan_which' | 'scan_only';
+export type ClarifyKind = 'which' | 'repeat' | 'quantity' | 'price' | 'name' | 'scan_qty' | 'scan_big' | 'scan_which' | 'scan_only' | 'scan_one';
 
 const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
   en: {
@@ -178,6 +178,7 @@ const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
     scan_big: 'That is a big number. Tap the item to confirm, or say the quantity again.',
     scan_which: 'The barcode and what you said do not match. Which one is it?',
     scan_only: 'Scanning stock. Say the item and how many came in, or close the camera to bill.',
+    scan_one: 'Say one item at a time, and how many came in.',
   },
   ta: {
     which: 'எது வேணும்?',
@@ -189,6 +190,7 @@ const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
     scan_big: 'பெரிய எண்ணா இருக்கு. சரின்னா பொருளைத் தொடுங்க, இல்லை அளவை மறுபடி சொல்லுங்க.',
     scan_which: 'பார்கோடும் நீங்க சொன்னதும் ஒத்துப்போகல. எது சரி?',
     scan_only: 'ஸ்டாக் ஸ்கேன் நடக்குது. பொருளும் எத்தனை வந்ததுன்னும் சொல்லுங்க, பில் போட கேமராவை மூடுங்க.',
+    scan_one: 'ஒரு நேரத்துல ஒரு பொருள் சொல்லுங்க, எத்தனை வந்ததுன்னும் சொல்லுங்க.',
   },
   hi: {
     which: 'कौन सा चाहिए?',
@@ -200,6 +202,7 @@ const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
     scan_big: 'यह बड़ी संख्या है। सही है तो आइटम दबाइए, या मात्रा फिर से बोलिए।',
     scan_which: 'बारकोड और आपकी बात मेल नहीं खाते। कौन सा है?',
     scan_only: 'स्टॉक स्कैन चल रहा है। आइटम और कितने आए बोलिए, बिल के लिए कैमरा बंद कीजिए।',
+    scan_one: 'एक बार में एक आइटम बोलिए, और कितने आए।',
   },
 };
 

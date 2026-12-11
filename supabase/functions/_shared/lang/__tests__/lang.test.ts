@@ -854,6 +854,10 @@ describe('compound numbers (scan webcam test: "Twenty five more" was read as 20)
     expect(parseChunk('irupathu anju packet').quantity).toEqual({ value: 25, unit: 'pcs', explicit: true });
     expect(parseChunk('Milk pickies twenty five more').quantity.value).toBe(25);
     expect(normalisePhrase('ninety nine')).toBe('99');
+    // "three hundred" was read as 3 (then 100): a stock write of 3 for 300.
+    expect(parseChunk('three hundred').quantity.value).toBe(300);
+    expect(parseChunk('rendu nooru packet').quantity).toEqual({ value: 200, unit: 'pcs', explicit: true });
+    expect(parseChunk('hundred').quantity.value).toBe(100);
   });
 
   it('never merges across a comma, a filler or digits; "fifty fifty" stays two numbers', () => {

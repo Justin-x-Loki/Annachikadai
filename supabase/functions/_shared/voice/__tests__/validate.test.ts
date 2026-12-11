@@ -344,6 +344,6 @@ describe('fixed clarification strings', () => {
         }
       }
     }
-    expect(new Set(CLARIFY_TEXTS).size).toBe(27); // 9 kinds x 3 languages (scan-fix: + 4 scan_* kinds; round 4: + price, name) x 3 languages
+    expect(new Set(CLARIFY_TEXTS).size).toBe(30); // 10 kinds x 3 languages (scan follow-up: + scan_one; scan-fix: + 4 scan_* kinds; round 4: + price, name)
   });
 });
