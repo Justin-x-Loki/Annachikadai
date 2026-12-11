@@ -178,13 +178,13 @@ const NEW_DROP = new Set([
   ...NEW_WORDS, ...ITEM_WORDS, 'add', 'pannu', 'panniko', 'pannikko', 'pannunga', 'karo', 'kar', 'kardo', 'do', 'podu', 'sethu', 'serthu',
   'sethuko', 'serthuko', 'list', 'la', 'mein', 'me', 'in', 'to', 'the', 'a', 'ek', 'oru', 'hai', 'name', 'per', 'peyar',
 ]);
-const PACK_UNITS = new Set(['packet', 'packets', 'paaket', 'paket', 'pack', 'packs', 'pkt', 'pkts', 'pcs', 'pc', 'piece', 'pieces', 'dabba', 'dabbe', 'box', 'boxes', 'bottle', 'bottles']);
-const MEASURE_UNITS: Readonly<Record<string, Unit>> = {
+export const PACK_UNITS = new Set(['packet', 'packets', 'paaket', 'paket', 'pack', 'packs', 'pkt', 'pkts', 'pcs', 'pc', 'piece', 'pieces', 'dabba', 'dabbe', 'box', 'boxes', 'bottle', 'bottles']);
+export const MEASURE_UNITS: Readonly<Record<string, Unit>> = {
   g: 'g', gm: 'g', gms: 'g', gram: 'g', grams: 'g', kg: 'kg', kilo: 'kg', kilos: 'kg', kgs: 'kg', ml: 'ml', l: 'l', litre: 'l', liter: 'l',
   litres: 'l', ltr: 'l',
 };
-const MRP_WORDS = new Set(['mrp', 'emarpi', 'mrpi']);
-const LOOSE_WORDS = new Set(['loose', 'loosu', 'khula', 'khulla']);
+export const MRP_WORDS = new Set(['mrp', 'emarpi', 'mrpi']);
+export const LOOSE_WORDS = new Set(['loose', 'loosu', 'khula', 'khulla']);
 
 /** "pudhu item", "naya item", "new product": the piece opens an add_product. */
 export function startsNewProduct(cl: readonly string[]): boolean {

@@ -50,7 +50,7 @@ const ARG_SCHEMAS: Record<IntentType, z.ZodType> = {
   place_order: PlaceOrderIntent.omit({ type: true }),
   ask_clarification: AskClarificationIntent.omit({ type: true }),
   set_price: SetPriceIntent.omit({ type: true, needs_confirm: true }),
-  add_product: AddProductIntent.omit({ type: true, needs_confirm: true, alternatives: true, source: true }),
+  add_product: AddProductIntent.omit({ type: true, needs_confirm: true, alternatives: true, source: true }).extend({ name: z.string().min(1).max(120) }),
   navigate: NavigateIntent.omit({ type: true }),
   query_expiring: QueryExpiringIntent.omit({ type: true }),
 };

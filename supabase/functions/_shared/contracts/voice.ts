@@ -14,6 +14,14 @@ export const VoiceScreenModeSchema = z.enum(['counter', 'scan']);
 export const VoiceContextSchema = z.object({
   /** Scan-fix: 'scan' while the camera sheet is open. Older servers ignore it (the schema is not strict). */
   mode: VoiceScreenModeSchema.optional(),
+  /**
+   * Scan to bill: what the open scan sheet is for. 'stock' (Stock -> Scan item): receive stock, as
+   * before. 'bill' (the counter's camera button): add the scanned item to a bill, only by its
+   * barcode (voice/scan-bill.ts). Absent = 'stock'. Sent only with mode 'scan'; lenient (a bad value
+   * is ignored, never a 400); older servers ignore it. Its presence also tells the server the app
+   * can open an empty new-item card (add_product with name '').
+   */
+  scan_target: z.enum(['bill', 'stock']).optional().catch(undefined),
   /** Owner mode: the sticky bill, or null when none is active. */
   active_bill: BillNoSchema.nullable().optional(),
   open_bills: z.array(BillNoSchema).default([]),
@@ -46,7 +54,11 @@ export const VoiceContextSchema = z.object({
    */
   pending: z
     .object({
-      qty_for: z.object({ shop_product_id: IdSchema, gtin: z.string().max(32).optional(), expiry: IsoDateSchema.nullable().optional() }).optional(),
+      // Scan to bill: gtin = the item's own barcode (re-checked by the server), bill_no = the bill
+      // the "How many?" question was about.
+      qty_for: z
+        .object({ shop_product_id: IdSchema, gtin: z.string().max(32).optional(), expiry: IsoDateSchema.nullable().optional(), bill_no: BillNoSchema.optional() })
+        .optional(),
       which: z
         .object({
           options: z.array(IdSchema).min(1).max(5),

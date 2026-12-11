@@ -150,7 +150,12 @@ export const SetPriceIntent = z.object({
  */
 export const AddProductIntent = z.object({
   type: z.literal('add_product'),
-  name: z.string().min(1).max(120),
+  /**
+   * '' only from the scan sheet ("Add a new item for this barcode"): the app opens the new-item card
+   * empty, with the barcode, for the owner to fill. Sent only to a client that sends
+   * context.scan_target (older apps required a name). The LLM tool keeps min 1 (tools.ts).
+   */
+  name: z.string().max(120),
   brand: z.string().max(60).nullable().optional(),
   pack_size: z.number().positive().nullable().optional(),
   unit: z.enum(UNITS).optional(),

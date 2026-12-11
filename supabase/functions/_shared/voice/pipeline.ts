@@ -26,7 +26,9 @@ import { labelOf } from '../lang/match.ts';
 import { stockBand } from '../stock.ts';
 import { loadCatalogue, peekCatalogue, findByGtin, shopProductSelect, toCatalogueItem, type ShopCatalogue, type ShopProductRow } from './catalogue-cache.ts';
 import { buildEcho, clarifyText, languageOf } from './echo-text.ts';
-import { applyScanBarcode, bindScanPrices, capScanQuestions, extractOrdinal, prepareScan, scanIntents } from './scan.ts';
+import { resolveNewItem, detectNewItem } from './new-item.ts';
+import { scanBillIntents, scanBillSafe } from './scan-bill.ts';
+import { applyScanBarcode, bindScanPrices, capScanQuestions, isScanChatter, extractOrdinal, prepareScan, scanIntents } from './scan.ts';
 import { fastPathCalls } from './fastpath.ts';
 import { callLlm, LlmError, type LlmResult } from './llm.ts';
 import { systemPrompt, userPrompt } from './prompt.ts';
@@ -108,7 +110,7 @@ export interface PipelineResult {
     /** Finale: what the request's barcode did. */
     barcode?: { status: 'invalid' | 'unused' | 'hit' | 'unknown' | 'conflict'; gtin?: string; shop_product_id?: string; lookup?: 'used' | 'none'; new_item?: true };
     /** Scan-fix: the request came from the open "Scan item" sheet (context.mode 'scan'). */
-    scan?: { dropped: string[] };
+    scan?: { dropped: string[]; target?: 'stock' | 'bill'; new_item?: 'empty' | 'llm' | 'fallback' };
   };
 }
 
@@ -289,6 +291,97 @@ export async function runPipeline(args: {
   const timings: Timings = { total_ms: 0, stt_ms: stt ? stt.ms : 0, llm_ms: 0, catalogue_ms: cat.ms };
   const transcript = (req.text ?? stt?.value.transcript ?? '').trim();
 
+  /** Stock answers, echo, response and event row: the same for every path. */
+  async function finish(f: {
+    intents: Intent[];
+    notes: string[];
+    normalised: string;
+    prenormalise: string[];
+    model: string | null;
+    fastPath: boolean;
+    attempts: LlmResult['attempts'];
+    rescue: boolean;
+    barcode: PipelineResult['debug']['barcode'];
+    scanDebug: PipelineResult['debug']['scan'];
+    vision: PipelineResult['debug']['vision'];
+    replyLanguage: Language;
+  }): Promise<PipelineResult> {
+    const { intents, normalised, replyLanguage } = f;
+    // ---- customer query_stock
+    let stockAnswers: StockAnswer[] = [];
+    if (req.mode === 'customer') {
+      const ids = [...new Set(intents.flatMap((i) => (i.type === 'query_stock' ? i.shop_product_ids : [])))];
+      if (ids.length) stockAnswers = await buildStockAnswers(client, req.shop_id, ids, shop);
+    }
+
+    // ---- owner query_stock: the exact count (authorise() has already checked this is the shop's owner)
+    let stockCounts: StockCount[] = [];
+    if (req.mode === 'owner') {
+      const ids = [...new Set(intents.flatMap((i) => (i.type === 'query_stock' ? i.shop_product_ids : [])))];
+      if (ids.length) stockCounts = await buildStockCounts(client, req.shop_id, ids, shop);
+    }
+
+    // ---- owner query_expiring
+    let expiring: ExpiringItem[] | null | undefined;
+    if (req.mode === 'owner' && intents.some((i) => i.type === 'query_expiring')) expiring = await loadExpiring(client);
+
+    const echo = buildEcho({ mode: req.mode, language: replyLanguage, intents, byId: shop.byId, context: req.context, stockAnswers, stockCounts, expiring, today });
+    timings.total_ms = ms(t0);
+    const model = f.model;
+    const response: VoiceResponse = {
+      transcript,
+      ...(normalised !== transcript ? { normalised_transcript: normalised } : {}),
+      language: stt?.value.language ?? null,
+      intents,
+      echo_text: echo,
+      reply_language: replyLanguage,
+      ...(stockAnswers.length || stockCounts.length || expiring
+        ? {
+            resolved: {
+              stock_answers: stockAnswers,
+              ...(req.mode === 'owner' ? { stock_counts: stockCounts } : {}),
+              ...(expiring ? { expiring } : {}),
+            },
+          }
+        : {}),
+      model,
+      fast_path: f.fastPath,
+      timings,
+    };
+    return {
+      response,
+      event: {
+        user_id: userId,
+        shop_id: req.shop_id,
+        mode: req.mode,
+        transcript,
+        intents,
+        confidence: meanConfidence(intents),
+        latency_ms: timings.total_ms,
+        timings,
+        model,
+        fast_path: f.fastPath,
+        raw_transcript: transcript,
+        normalised_transcript: normalised !== transcript ? normalised : null,
+        stt_ms: timings.stt_ms ?? null,
+        llm_ms: timings.llm_ms ?? null,
+        total_ms: timings.total_ms,
+      },
+      debug: {
+        notes: f.notes,
+        attempts: f.attempts,
+        cold_catalogue: !warm,
+        normalised_transcript: normalised,
+        prenormalise: f.prenormalise,
+        rescue: f.rescue,
+        ...(f.barcode ? { barcode: f.barcode } : {}),
+        ...(f.scanDebug ? { scan: f.scanDebug } : {}),
+        ...(f.vision ? { vision: f.vision } : {}),
+      },
+    };
+    }
+
+
   // ---- lang core: prenormalise -> segment -> top-5 candidates per item segment
   const tMatch = performance.now();
   const today = req.today ?? indiaToday();
@@ -300,6 +393,93 @@ export async function runPipeline(args: {
   // Scan follow-up: "the first one" picks a chip of the question on screen, it is never an item.
   const ord = scan && !echoed ? extractOrdinal(transcript) : { text: transcript, ordinal: null };
   const pending = scan ? req.context.pending : undefined;
+  // Scan to bill: the sheet opened from the counter's camera. Only the barcode's item is ever added.
+  const scanTarget = scan ? (req.context.scan_target ?? 'stock') : null;
+  const earlyLanguage: Language = req.ui_language ?? languageOf(stt?.value.language) ?? req.language_hint ?? 'en';
+  if (scanTarget === 'bill') {
+    const r = await scanBillIntents({
+      text: echoed ? '' : ord.text,
+      gtin,
+      context: req.context,
+      shop,
+      language: earlyLanguage,
+      today,
+      lookup: (g) => findByGtin(client, req.shop_id, g, shop),
+    });
+    timings.match_ms = ms(tMatch);
+    timings.vision_ms = 0;
+    timings.barcode_hit = r.barcode?.status === 'hit';
+    const notes = [...r.notes];
+    if (echoed) notes.push('stt: transcript is the keyterm hint list, treated as nothing heard');
+    const barcode = req.barcode && !gtin ? { status: 'invalid' as const } : r.barcode;
+    return finish({
+      intents: scanBillSafe(r.intents, notes),
+      notes,
+      normalised: transcript,
+      prenormalise: [],
+      model: null,
+      fastPath: true,
+      attempts: [],
+      rescue: false,
+      barcode,
+      scanDebug: { dropped: [], target: 'bill' },
+      vision: undefined,
+      replyLanguage: earlyLanguage,
+    });
+  }
+  // Scan sheet, stock: "new item" anywhere in the sentence is ALWAYS a new-item card (new-item.ts),
+  // whatever aliases match (bug 1: "britannia" -> Good Day turned a new item into a receipt).
+  // Two or more new items in one sentence ("pudhu item A, …. pudhu item B, …") keep the segment
+  // path (one add_product each, never turned into a receipt in scan mode: validate.ts).
+  const newItem = scanTarget === 'stock' && !echoed ? detectNewItem(ord.text) : null;
+  if (newItem && newItem.count === 1) {
+    const r = await resolveNewItem({
+      transcript: ord.text,
+      rest: newItem.rest,
+      shop,
+      today,
+      llm: { apiKey: env.openrouterApiKey, models: env.llmModels, fetchImpl: env.fetchImpl },
+    });
+    timings.match_ms = ms(tMatch);
+    timings.vision_ms = 0;
+    timings.llm_ms = r.llm_ms;
+    const notes = [...r.notes];
+    let intent: Intent = r.intent;
+    let barcode: PipelineResult['debug']['barcode'] = req.barcode && !gtin ? { status: 'invalid' } : undefined;
+    if (r.intent.name === '' && req.context.scan_target === undefined) {
+      // An older app needs a name on add_product: ask for it, as before.
+      intent = { type: 'ask_clarification', question: clarifyText(earlyLanguage, 'name'), options: [], spoken_phrase: transcript, then: 'receive_stock' };
+      notes.push('new item: no name and an older app, asked for the name');
+    }
+    if (gtin) {
+      // The barcode in view goes with the new item, server-set (never from the model), only when no
+      // item of this shop has it.
+      const owner = await findByGtin(client, req.shop_id, gtin, shop);
+      if (owner) {
+        notes.push(`barcode ${gtin}: belongs to ${owner.shop_product_id}, not attached`);
+        barcode = { status: 'unused', gtin, shop_product_id: owner.shop_product_id };
+      } else {
+        if (intent.type === 'add_product') intent.gtin = gtin;
+        else if (intent.type === 'ask_clarification') intent.gtin = gtin;
+        barcode = { status: 'unknown', gtin, new_item: true };
+        notes.push(`barcode ${gtin}: not linked in this shop, attached to new item "${r.intent.name}"`);
+      }
+    }
+    return finish({
+      intents: [intent],
+      notes,
+      normalised: transcript,
+      prenormalise: [],
+      model: r.via === 'llm' ? (r.llm?.model ?? null) : null,
+      fastPath: r.llm === null && r.via === 'empty',
+      attempts: r.llm?.attempts ?? [],
+      rescue: false,
+      barcode,
+      scanDebug: { dropped: [], target: 'stock', new_item: r.via },
+      vision: undefined,
+      replyLanguage: earlyLanguage,
+    });
+  }
   const built = buildSegments(echoed ? '' : ord.text, shop, { mode: req.mode, today, scan });
   const prep = scan ? prepareScan(built.segments, shop, { hasCamera: Boolean(imageBase64 || gtin), pending, ordinal: ord.ordinal }) : null;
   const segments: SegmentInfo[] = prep ? prep.segments : built.segments;
@@ -467,6 +647,12 @@ export async function runPipeline(args: {
     if (intents.length === 0 || onlyGeneric) {
       intents = [{ type: 'ask_clarification', question: clarifyText(replyLanguage, 'scan_only'), options: [], spoken_phrase: transcript, then: 'receive_stock' }];
     }
+    // Small talk (phone test: "Can you scan this barcode?", "Barcode."): no number, no product attempt,
+    // nothing the camera named -> one hint, no chips. A product attempt heard badly keeps its chips.
+    if (transcript && !echoed && !prep?.pending && (prep?.dropped.length ?? 0) === 0 && isScanChatter(segments, intents)) {
+      validated.notes.push('scan: small talk, one hint');
+      intents = [{ type: 'ask_clarification', question: clarifyText(replyLanguage, 'scan_hint'), options: [], spoken_phrase: transcript, then: 'receive_stock' }];
+    }
     intents = capScanQuestions(intents, clarifyText(replyLanguage, 'scan_one'), transcript, validated.notes);
     if (prep?.pending) validated.notes.push(prep.pending);
     // Scan UX: a barcode in view that no item of THIS shop has goes with the one thing the owner
@@ -507,78 +693,20 @@ export async function runPipeline(args: {
     }
   }
 
-  // ---- customer query_stock
-  let stockAnswers: StockAnswer[] = [];
-  if (req.mode === 'customer') {
-    const ids = [...new Set(intents.flatMap((i) => (i.type === 'query_stock' ? i.shop_product_ids : [])))];
-    if (ids.length) stockAnswers = await buildStockAnswers(client, req.shop_id, ids, shop);
-  }
-
-  // ---- owner query_stock: the exact count (authorise() has already checked this is the shop's owner)
-  let stockCounts: StockCount[] = [];
-  if (req.mode === 'owner') {
-    const ids = [...new Set(intents.flatMap((i) => (i.type === 'query_stock' ? i.shop_product_ids : [])))];
-    if (ids.length) stockCounts = await buildStockCounts(client, req.shop_id, ids, shop);
-  }
-
-  // ---- owner query_expiring
-  let expiring: ExpiringItem[] | null | undefined;
-  if (req.mode === 'owner' && intents.some((i) => i.type === 'query_expiring')) expiring = await loadExpiring(client);
-
-  const echo = buildEcho({ mode: req.mode, language: replyLanguage, intents, byId: shop.byId, context: req.context, stockAnswers, stockCounts, expiring, today });
-  timings.total_ms = ms(t0);
-  const model = llm?.model ?? null;
-  const response: VoiceResponse = {
-    transcript,
-    ...(normalised !== transcript ? { normalised_transcript: normalised } : {}),
-    language: stt?.value.language ?? null,
+  return finish({
     intents,
-    echo_text: echo,
-    reply_language: replyLanguage,
-    ...(stockAnswers.length || stockCounts.length || expiring
-      ? {
-          resolved: {
-            stock_answers: stockAnswers,
-            ...(req.mode === 'owner' ? { stock_counts: stockCounts } : {}),
-            ...(expiring ? { expiring } : {}),
-          },
-        }
-      : {}),
-    model,
-    fast_path: !needLlm,
-    timings,
-  };
-  return {
-    response,
-    event: {
-      user_id: userId,
-      shop_id: req.shop_id,
-      mode: req.mode,
-      transcript,
-      intents,
-      confidence: meanConfidence(intents),
-      latency_ms: timings.total_ms,
-      timings,
-      model,
-      fast_path: !needLlm,
-      raw_transcript: transcript,
-      normalised_transcript: normalised !== transcript ? normalised : null,
-      stt_ms: timings.stt_ms ?? null,
-      llm_ms: timings.llm_ms ?? null,
-      total_ms: timings.total_ms,
-    },
-    debug: {
-      notes: validated.notes,
-      attempts: llm?.attempts ?? [],
-      cold_catalogue: !warm,
-      normalised_transcript: normalised,
-      prenormalise: built.prenormalised.changes,
-      rescue: digest !== undefined,
-      ...(barcodeDebug ? { barcode: barcodeDebug } : {}),
-      ...(prep ? { scan: { dropped: prep.dropped } } : {}),
-      ...(vision && vision.status !== 'skipped' ? { vision: { status: vision.status, read: vision.read, model: vision.model, attempts: vision.attempts, shop_product_id: vision.shop_product_id } } : {}),
-    },
-  };
+    notes: validated.notes,
+    normalised,
+    prenormalise: built.prenormalised.changes,
+    model: llm?.model ?? null,
+    fastPath: !needLlm,
+    attempts: llm?.attempts ?? [],
+    rescue: digest !== undefined,
+    barcode: barcodeDebug,
+    scanDebug: prep ? { dropped: prep.dropped } : undefined,
+    vision: vision && vision.status !== 'skipped' ? { status: vision.status, read: vision.read, model: vision.model, attempts: vision.attempts, shop_product_id: vision.shop_product_id } : undefined,
+    replyLanguage,
+  });
 }
 
 function mostCommon<T>(xs: readonly T[]): T | null {

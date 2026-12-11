@@ -132,6 +132,9 @@ const SCAN_BARCODE_RE =
 const SCAN_POINTING = new Set(['those', 'them', 'that']);
 /** Words that never name an item in the scan sheet: "new stock", "more", "add … to", "stock add". */
 const SCAN_DROP = new Set(['more', 'extra', 'to', 'too', 'for', 'into', 'came', 'come', 'in']);
+/** Scan sheet small talk (phone test: "Can you scan this barcode?" offered Chana Dal for "can"; "No,
+ *  it's named …"): conversational words that never name an item there. Scan mode only. */
+const SCAN_CHAT = new Set(['can', 'could', 'you', 'scan', 'scanning', 'please', 'pls', 'plz', "it's", 'its', 'named', 'called', 'no', 'ok', 'okay', 'hello', 'hey', 'just']);
 
 /** Scan sheet: is this piece really a stock question ("Surf evlo irukku", "how many Surf")? A bare
  *  "stock" is not ("Milk Bikis new stock" is a receipt). */
@@ -542,7 +545,7 @@ export function segmentUtterance(text: string, opts: SegmentOptions = {}): Segme
       // "twenty five"); a piece left with no product words points at the scanned item ("idha").
       if (scan && cl.length && !isScanStockQuery(cl) && !tryPay(cl, 0) && !tryBriefing(cl, 0)) {
         const pointing = cl.some((w) => isDeicticWord(w) || SCAN_POINTING.has(w));
-        const keep = cl.map((w) => !(RECEIVE_DROP.has(w) || SCAN_DROP.has(w) || SCAN_POINTING.has(w) || isDeicticWord(w)));
+        const keep = cl.map((w) => !(RECEIVE_DROP.has(w) || SCAN_DROP.has(w) || SCAN_CHAT.has(w) || SCAN_POINTING.has(w) || isDeicticWord(w)));
         words = words.filter((_, k) => keep[k]);
         cl = cl.filter((_, k) => keep[k]);
         scanReceipt = true;

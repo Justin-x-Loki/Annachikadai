@@ -141,6 +141,9 @@ interface SegList {
   doubt: boolean;
   doubtOptions: Choice[];
   conflict: CandidateLine | null;
+  /** Scan: see ItemSegmentInfo.generic / name_number. */
+  generic: boolean;
+  nameNumber: boolean;
 }
 
 function buildPool(input: ValidateInput): Pool {
@@ -167,6 +170,8 @@ function buildPool(input: ValidateInput): Pool {
       doubt: s.qty_doubt === true,
       doubtOptions: s.doubt_options ?? [],
       conflict: s.conflict ?? null,
+      generic: s.generic === true,
+      nameNumber: s.name_number === true,
     });
     for (const c of s.candidates) {
       labels.set(c.shop_product_id, c.label);
@@ -459,6 +464,10 @@ function validateCall(call: ProposedCall, input: ValidateInput, pool: Pool, note
   if (type === 'add_product') {
     // gtin only ever comes from the camera's barcode (pipeline.ts), never from the model.
     const parsed = AddProductIntent.safeParse({ ...args, type, needs_confirm: true, source: 'voice', alternatives: undefined, gtin: undefined });
+    if (parsed.success && !parsed.data.name.trim()) {
+      notes.push('add_product: no name');
+      return null;
+    }
     if (!parsed.success) {
       notes.push(`add_product: ${parsed.error.issues[0]?.message ?? 'invalid'}`);
       return null;
@@ -700,7 +709,15 @@ function scanReceipt(pool: Pool, l: SegList, heard: number | undefined, notes: s
   }
   if (!certain && l.doubt) {
     notes.push(`scan "${l.raw}": product not certain, quantity doubtful`);
-    return clarification(pool, { index: l.index, then: 'receive_stock', expiry, options: [...optionsFrom(l.candidates), ...l.doubtOptions] });
+    const options = [...optionsFrom(l.candidates), ...l.doubtOptions];
+    return clarification(pool, { index: l.index, then: 'receive_stock', expiry, options, ...(l.generic && !l.nameNumber ? {} : { kind: 'scan_which_new' as const, noPad: options.length > 0 }) });
+  }
+  if (!certain && !l.generic) {
+    // A product attempt the shop may not have ("Britannia kutte", "milk pickies"): the best chips,
+    // and the question says how to add it as a new item instead.
+    notes.push(`scan "${l.raw}": product not certain`);
+    const own = optionsFrom(l.candidates);
+    return clarification(pool, { index: l.index, then: 'receive_stock', qty: heard, kind: 'scan_which_new', expiry, ...(own.length ? { noPad: true } : {}) });
   }
   return null;
 }
@@ -760,7 +777,7 @@ function priceIntents(
 }
 
 /** First word(s) of the name that are a known brand ("Tiger biscuit" -> null unless Tiger is stocked). */
-function brandOf(name: string, brands: readonly string[]): string | null {
+export function brandOf(name: string, brands: readonly string[]): string | null {
   const n = name.toLowerCase();
   const hit = [...brands].sort((a, b) => b.length - a.length).find((b) => n === b.toLowerCase() || n.startsWith(`${b.toLowerCase()} `));
   return hit ?? null;
@@ -778,7 +795,9 @@ function newProductIntents(
   }
   const best = l.candidates[0];
   const qty = d.qty !== null && !qtyTooLarge(d.qty, null, MAX_RECEIVE_QTY) ? d.qty : undefined;
-  if (best && best.locked && best.score >= EXISTING_MATCH_SCORE) {
+  // Bug 1: in the scan sheet a NEW item stays a new item whatever alias matches ("britannia" ->
+  // Good Day): look-alikes are only offered as alternatives below.
+  if (best && best.locked && best.score >= EXISTING_MATCH_SCORE && !pool.scan) {
     // Already stocked: this is a receipt (and maybe a new rate), not a new product.
     notes.push(`add_product "${d.name}": matches ${best.label}`);
     const intents: PositionedIntent[] = [];

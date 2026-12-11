@@ -64,12 +64,20 @@ describe('contracts', () => {
       { type: 'set_price', shop_product_id: 'a', price_paise: 62.5 },
       { type: 'set_price', shop_product_id: 'a', price_paise: 20_000_000 },
       { type: 'add_product', name: 'x', needs_confirm: false },
-      { type: 'add_product', name: '', needs_confirm: true },
+      // Scan to bill: name '' is now a valid contract value (the scan sheet's empty new-item card,
+      // sent only to apps that send context.scan_target); the LLM tool still requires a name (below).
+      { type: 'add_product', name: 'x'.repeat(121), needs_confirm: true },
       { type: 'navigate', screen: 'reports' },
       { type: 'receive_stock', items: [{ shop_product_id: 'a', qty: 1, expiry: '15 Dec' }] },
     ]) {
       expect(IntentSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
     }
+  });
+
+  it('add_product name "": valid in the contract, never accepted from the model', () => {
+    expect(IntentSchema.safeParse({ type: 'add_product', name: '', needs_confirm: true }).success).toBe(true);
+    const tool = toolsFor('owner').find((t) => t.function.name === 'add_product')!;
+    expect((tool.function.parameters as { properties: { name: { minLength?: number } } }).properties.name.minLength).toBe(1);
   });
 
   it('request: optional today and last_action; response: resolved.expiring', () => {

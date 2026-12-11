@@ -337,8 +337,15 @@ export function prepareScan(
     const n = repeatedNumber(s.raw);
     if (n === null) continue;
     setDoubt(s);
-    const extra = doubledNameItems(n, shop).filter((o) => !s.candidates.some((c) => c.shop_product_id === o.shop_product_id));
+    const inName = doubledNameItems(n, shop);
+    const extra = inName.filter((o) => !s.candidates.some((c) => c.shop_product_id === o.shop_product_id));
     if (extra.length) s.doubt_options = extra;
+    // "Britannia fifty fifty" and no item is called "50-50": a name the shop may not have (bug 1
+    // audit): never locked onto another Britannia item, the question offers "new item".
+    if (inName.length === 0 && named(s)) {
+      s.candidates = s.candidates.map(({ locked: _l, ...c }) => ({ ...c, score: Math.min(c.score, 0.7) }));
+      s.name_number = true;
+    }
   }
 
   // One product named twice is one item.
@@ -481,4 +488,30 @@ export function capScanQuestions(intents: readonly Intent[], question: string, s
   if (asks.length <= MAX_SCAN_QUESTIONS) return [...intents];
   notes.push(`scan: ${asks.length} questions -> one "say one item at a time"`);
   return [...intents.filter((i) => i.type !== 'ask_clarification'), { type: 'ask_clarification', question, options: [], spoken_phrase: spoken, then: 'receive_stock' }];
+}
+
+/** A product word this short that only fuzzy-matched weakly ("can" ~ "chana") is not a product attempt. */
+const SHORT_WORD = 4;
+
+/**
+ * Scan sheet small talk: true when nothing in the utterance is a quantity, a rate, an expiry, a new
+ * item, a product attempt, or an item the camera named, and nothing was resolved. The line is drawn
+ * at the words left after the scan filler is dropped (segment.ts): no content word left (only
+ * "this" / the barcode / chat words), or content words that are all short (<= 4 letters) and only
+ * weakly fuzzy-matched (no alias hit, best score < 0.75). Anything else ("Britannia kutte", "milk
+ * pickies", an unknown word) is a product attempt and keeps its "which one?" chips.
+ */
+export function isScanChatter(segments: readonly SegmentInfo[], intents: readonly Intent[]): boolean {
+  if (intents.some((i) => i.type !== 'ask_clarification')) return false;
+  for (const s of segments) {
+    if (s.type === 'command') return false;
+    if (s.quantity.explicit || s.qty_doubt || s.price_paise !== undefined || s.expiry || s.role === 'add_product' || s.role === 'set_price' || s.role === 'stock_query') return false;
+    if (s.candidates.some((c) => c.locked) || s.conflict) return false; // the barcode / photo named it
+    if (s.deictic || !(s.product_phrase ?? '').trim()) continue;
+    const ws = productWords(s.product_phrase ?? '');
+    const weakShort =
+      ws.length > 0 && ws.every((w) => w.length <= SHORT_WORD) && !s.candidates.some((c) => c.source !== 'fuzzy' || c.score >= 0.75);
+    if (!weakShort) return false;
+  }
+  return true;
 }

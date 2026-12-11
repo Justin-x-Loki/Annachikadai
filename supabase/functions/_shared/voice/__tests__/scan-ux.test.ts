@@ -54,12 +54,14 @@ const addProducts = (intents: readonly Intent[]) => intents.filter((i): i is Ext
 beforeEach(() => clearCatalogueCache());
 
 describe('a voice-named new item takes the unknown barcode in view (scan mode)', () => {
-  it('the webcam-test sentence: add_product carries the request barcode, no LLM, no vision', async () => {
+  it('the webcam-test sentence: add_product carries the request barcode, no vision', async () => {
     const { res, debug, llmCalls } = await run(SAID, { barcode: NEW_GTIN });
     const adds = addProducts(res.intents);
     expect(adds.length).toBeGreaterThan(0);
     expect(adds[0]).toMatchObject({ name: 'Britannia 50-50', qty: 10, price_paise: 1000, source: 'voice', gtin: NEW_GTIN, needs_confirm: true });
-    expect(llmCalls).toBe(0);
+    // Scan to bill (item A): a new-item sentence now asks the text model to fill the card (one
+    // report_new_item call; this mock answers nothing, so the deterministic reading is used). Was 0.
+    expect(llmCalls).toBe(1);
     expect(debug.barcode).toMatchObject({ status: 'unknown', gtin: NEW_GTIN, new_item: true });
   });
 

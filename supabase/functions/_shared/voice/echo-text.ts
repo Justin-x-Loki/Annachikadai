@@ -165,7 +165,11 @@ const WORDS: Record<Language, Words> = {
  *  - quantity: the product is known but the number heard cannot be a quantity (e.g. "4821").
  */
 /** scan_*: the "Scan item" sheet is open (stock intake only). */
-export type ClarifyKind = 'which' | 'repeat' | 'quantity' | 'price' | 'name' | 'scan_qty' | 'scan_big' | 'scan_which' | 'scan_only' | 'scan_one';
+/** scan_which_new / scan_hint: the scan sheet, stock target (the owner may be naming an item the shop
+ *  does not have yet). scan_bill_*: the scan sheet opened from the counter (target 'bill'). */
+export type ClarifyKind =
+  | 'which' | 'repeat' | 'quantity' | 'price' | 'name' | 'scan_qty' | 'scan_big' | 'scan_which' | 'scan_only' | 'scan_one'
+  | 'scan_which_new' | 'scan_hint' | 'scan_bill_qty' | 'scan_bill_point' | 'scan_bill_unknown' | 'scan_bill_only';
 
 const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
   en: {
@@ -179,6 +183,12 @@ const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
     scan_which: 'The barcode and what you said do not match. Which one is it?',
     scan_only: 'Scanning stock. Say the item and how many came in, or close the camera to bill.',
     scan_one: 'Say one item at a time, and how many came in.',
+    scan_which_new: "Which one is it? If it is not in the list, say 'new item' and its name.",
+    scan_hint: "Say the item name and how many came in, or say 'new item'.",
+    scan_bill_qty: 'How many?',
+    scan_bill_point: 'Point the camera at the barcode.',
+    scan_bill_unknown: 'Not in your shop yet. Add it from Stock first.',
+    scan_bill_only: 'Scan an item and say how many. Close the camera to close the bill or take payment.',
   },
   ta: {
     which: 'எது வேணும்?',
@@ -191,6 +201,12 @@ const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
     scan_which: 'பார்கோடும் நீங்க சொன்னதும் ஒத்துப்போகல. எது சரி?',
     scan_only: 'ஸ்டாக் ஸ்கேன் நடக்குது. பொருளும் எத்தனை வந்ததுன்னும் சொல்லுங்க, பில் போட கேமராவை மூடுங்க.',
     scan_one: 'ஒரு நேரத்துல ஒரு பொருள் சொல்லுங்க, எத்தனை வந்ததுன்னும் சொல்லுங்க.',
+    scan_which_new: "இதுல எது? லிஸ்ட்ல இல்லைன்னா 'புது ஐட்டம்'னு சொல்லி அதோட பெயரைச் சொல்லுங்க.",
+    scan_hint: "பொருளின் பெயரும் எத்தனை வந்ததுன்னும் சொல்லுங்க, இல்லை 'புது ஐட்டம்'னு சொல்லுங்க.",
+    scan_bill_qty: 'எத்தனை?',
+    scan_bill_point: 'கேமராவை பார்கோடு மேல காட்டுங்க.',
+    scan_bill_unknown: 'இது இன்னும் உங்க கடையில இல்லை. முதல்ல ஸ்டாக்ல சேருங்க.',
+    scan_bill_only: 'பொருளை ஸ்கேன் பண்ணி எத்தனைன்னு சொல்லுங்க. பில் முடிக்க, பணம் வாங்க கேமராவை மூடுங்க.',
   },
   hi: {
     which: 'कौन सा चाहिए?',
@@ -203,6 +219,12 @@ const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
     scan_which: 'बारकोड और आपकी बात मेल नहीं खाते। कौन सा है?',
     scan_only: 'स्टॉक स्कैन चल रहा है। आइटम और कितने आए बोलिए, बिल के लिए कैमरा बंद कीजिए।',
     scan_one: 'एक बार में एक आइटम बोलिए, और कितने आए।',
+    scan_which_new: "इनमें से कौन सा है? लिस्ट में नहीं है तो 'नया आइटम' बोलकर उसका नाम बोलिए।",
+    scan_hint: "आइटम का नाम और कितने आए बोलिए, या 'नया आइटम' बोलिए।",
+    scan_bill_qty: 'कितने?',
+    scan_bill_point: 'कैमरा बारकोड की तरफ़ कीजिए।',
+    scan_bill_unknown: 'यह अभी आपकी दुकान में नहीं है। पहले स्टॉक से जोड़िए।',
+    scan_bill_only: 'आइटम स्कैन करके कितने बोलिए। बिल बंद करने या पैसे लेने के लिए कैमरा बंद कीजिए।',
   },
 };
 

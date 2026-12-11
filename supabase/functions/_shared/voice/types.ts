@@ -45,6 +45,10 @@ export interface ItemSegmentInfo {
   pending_gtin?: string;
   /** Scan follow-up: the words fit several catalogue items ("milk"): never written without a pick. */
   generic?: true;
+  /** Scan to bill: a doubled number right after the product words ("Britannia fifty fifty") that no
+   *  catalogue item has in its name: it may be the name of an item the shop does not have yet, so
+   *  the match is not certain and the question offers "say 'new item'". */
+  name_number?: true;
 }
 
 export interface CommandSegmentInfo {
