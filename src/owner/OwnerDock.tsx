@@ -10,8 +10,10 @@ import { TalkButton } from '@/voice/TalkButton';
 
 import { useHandsFree } from './handsFree';
 import { HandsFreeToggle } from './HandsFreeDock';
+import { useOwnerSection } from './OwnerDesktop';
 import { sendOwnerAudio } from './ownerAudio';
 import { useOwnerVoice } from './ownerVoice';
+import { ScanStockButton } from './ScanStockButton';
 
 export interface OwnerDockProps {
   /** Show the typed-entry box under the button (the counter's "More" panel can host it instead). */
@@ -28,10 +30,12 @@ export function OwnerDock({ typed = false }: OwnerDockProps) {
   const handsFree = useHandsFree((s) => s.state);
   const handsFreeLevel = useHandsFree((s) => s.level);
   const wakeWord = useHandsFree((s) => s.wakeWord);
+  // Scan UX: the camera is visible on the bill page too (it was only under More there).
+  const counter = useOwnerSection() === 'counter';
   return (
     <View style={[styles.dock, shadow.lg]} testID="owner-dock">
       <View style={styles.inner}>
-        <HandsFreeToggle compact={short} />
+        <HandsFreeToggle compact={short} extra={counter && shopId ? <ScanStockButton /> : null} />
         <TalkButton
           onAudio={sendOwnerAudio}
           onText={typed ? (text) => useOwnerVoice.getState().sendText(text) : undefined}

@@ -2,7 +2,7 @@
 // session in the owner layout and applies the safety rules (src/owner/handsFree.ts);
 // <HandsFreeToggle/> is the dock's second control: tap once to listen, tap again to stop, with an
 // always-visible state and live level in the UI language. Hold-to-talk keeps working throughout.
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 
 import { getUiLanguage, t as tr, useT } from '@/lib/i18n';
@@ -129,7 +129,8 @@ export function HandsFreeHost() {
   return null;
 }
 
-export function HandsFreeToggle({ compact = false }: { compact?: boolean }) {
+/** `extra`: shown at the end of the row (the counter's camera button). */
+export function HandsFreeToggle({ compact = false, extra }: { compact?: boolean; extra?: ReactNode }) {
   const t = useT();
   const state = useHandsFree((s) => s.state);
   const level = useHandsFree((s) => s.level);
@@ -187,6 +188,7 @@ export function HandsFreeToggle({ compact = false }: { compact?: boolean }) {
           </View>
         ) : null}
       </PressableScale>
+      {extra}
     </View>
   );
 }

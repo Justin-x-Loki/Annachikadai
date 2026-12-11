@@ -30,6 +30,7 @@ import { sendOwnerAudio } from './ownerAudio';
 import { ItemSearch } from './ItemSearch';
 import { useStockView } from './stockView';
 import { useOwnerVoice } from './ownerVoice';
+import { ScanStockButton } from './ScanStockButton';
 import { todaySummary, useToday } from './todayStore';
 
 export type OwnerSection = 'counter' | 'orders' | 'stock' | 'settings';
@@ -296,6 +297,7 @@ export function OwnerDesktopDock() {
                 : t('shell.exCounter')}
           </Text>
         </View>
+        {section === 'counter' && shopId ? <ScanStockButton /> : null}
         <View style={styles.shortcut}>
           <Text style={styles.dockHint}>{t('shell.shortcut')}</Text>
           <View style={styles.kbd}>
