@@ -124,6 +124,23 @@ const CANCEL_SINGLE = new Set(['cancel', 'cancelled', 'canceled', 'raddu', 'radh
 // They must never be read as an item ("panniru" was matched to Paneer in a live test).
 const COMMAND_TAIL = new Set(['pannu', 'pannunga', 'pannungo', 'panniru', 'pannirunga', 'pannidu', 'pannidunga', 'pannidungo', 'pannikko', 'pannikka', 'pannikkavo', 'pannikonga', 'panniko', 'pannirukken', 'panniten', 'pannitten', 'panniyachu', 'pannirlam', 'pannalam', 'seyyu', 'seiyu', 'karo', 'kardo', 'kar', 'karna', 'kariye', 'kijiye', 'kijie', 'kardijiye', 'do', 'please', 'pls']);
 
+// ---- scan sheet filler (scan webcam test: "Indha barcode-ukku" became an unknown item) ---------
+/** "indha barcode-ukku", "to this barcode", "is barcode ko", "barcode": the item the camera sees. */
+const SCAN_BARCODE_RE =
+  /(?:\b(?:to|for|on|in|into)\s+)?(?:\b(?:indha|intha|inda|idhu|ithu|idha|itha|this|the|is|iss|isi|ye|yeh|that)\s+)?\bbar[\s-]?codes?(?:[\s-]*(?:ukkaga|ukku|kku|ku|ko|ke|pe|par|mein|me|la|le|kaga))?\b/gi;
+/** Pointing words of the scan sheet ("add those to X", "these"), on top of isDeicticWord. */
+const SCAN_POINTING = new Set(['those', 'them', 'that']);
+/** Words that never name an item in the scan sheet: "new stock", "more", "add … to", "stock add". */
+const SCAN_DROP = new Set(['more', 'extra', 'to', 'too', 'for', 'into', 'came', 'come', 'in']);
+
+/** Scan sheet: is this piece really a stock question ("Surf evlo irukku", "how many Surf")? A bare
+ *  "stock" is not ("Milk Bikis new stock" is a receipt). */
+function isScanStockQuery(cl: string[]): boolean {
+  const has = (set: ReadonlySet<string>): boolean => cl.some((w) => set.has(w));
+  if (has(QUERY_Q) && has(QUERY_LEFT)) return true;
+  return cl.includes('how') && (cl.includes('many') || (cl.includes('much') && has(QUERY_LEFT)));
+}
+
 const clean = (w: string): string => w.toLowerCase().replace(/^[^a-z0-9ऀ-෿]+|[^a-z0-9ऀ-෿]+$/g, '');
 
 function splitPieces(text: string): string[] {
@@ -480,8 +497,12 @@ export function segmentUtterance(text: string, opts: SegmentOptions = {}): Segme
     if (deictic) seg.deictic = true;
     draft = null;
   };
-  for (const piece of splitPieces(text)) {
+  for (const rawPiece of splitPieces(text)) {
+    const piece = scan ? rawPiece.replace(SCAN_BARCODE_RE, ' idha ').trim() : rawPiece;
+    if (!piece) continue;
     let words = piece.split(/\s+/).filter(Boolean);
+    /** Scan sheet: this piece is a receipt, its filler already dropped. */
+    let scanReceipt = false;
     let cl = words.map(clean);
     const outStart = out.length;
     let expiry: string | null | undefined;
@@ -517,6 +538,21 @@ export function segmentUtterance(text: string, opts: SegmentOptions = {}): Segme
         }
         finishDraft();
       }
+      // Scan sheet: filler and pointing words go ("Twenty five more new stock add to this barcode" =
+      // "twenty five"); a piece left with no product words points at the scanned item ("idha").
+      if (scan && cl.length && !isScanStockQuery(cl) && !tryPay(cl, 0) && !tryBriefing(cl, 0)) {
+        const pointing = cl.some((w) => isDeicticWord(w) || SCAN_POINTING.has(w));
+        const keep = cl.map((w) => !(RECEIVE_DROP.has(w) || SCAN_DROP.has(w) || SCAN_POINTING.has(w) || isDeicticWord(w)));
+        words = words.filter((_, k) => keep[k]);
+        cl = cl.filter((_, k) => keep[k]);
+        scanReceipt = true;
+        const named = cl.some((_, k) => isProductWord(cl, k));
+        if (pointing && !named && !parsePricePiece(words, cl)) {
+          words.push('idha');
+          cl.push('idha');
+        }
+        if (words.length === 0) continue;
+      }
       const price = cl.length && !isStockQueryPiece(cl) ? parsePricePiece(words, cl) : null;
       if (price) {
         const raw = words.join(' ');
@@ -536,7 +572,7 @@ export function segmentUtterance(text: string, opts: SegmentOptions = {}): Segme
     if (!whole) {
       // "idha add panniko": add THIS (the camera names it) is a stock receipt too (round 4, owner).
       const deicticAdd = owner && cl.some(isDeicticWord) && cl.some((w) => DEICTIC_ADD.has(w));
-      const drop = isReceivePiece(cl) || deicticAdd ? RECEIVE_DROP : isStockQueryPiece(cl) ? QUERY_DROP : null;
+      const drop = scanReceipt ? null : isReceivePiece(cl) || deicticAdd ? RECEIVE_DROP : isStockQueryPiece(cl) ? QUERY_DROP : null;
       if (drop === RECEIVE_DROP) {
         role = 'receive_stock';
         receiving = true;

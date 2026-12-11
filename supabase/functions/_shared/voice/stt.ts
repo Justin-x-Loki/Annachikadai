@@ -1,6 +1,8 @@
 // Sarvam speech-to-text (spike a): saaras:v4, mode=translit (romanised output matches how aliases are
 // written), language auto-detect, keyterms (<= 50: commands, hero products, brands) bias recognition.
 // One attempt, 6 s: a slow call must fail fast so the counter can say "say it again".
+import { parseNumberToken } from '../lang/numbers.ts';
+
 export const SARVAM_URL = 'https://api.sarvam.ai/speech-to-text';
 export const MAX_KEYTERMS = 50;
 export const MAX_KEYTERM_CHARS = 64;
@@ -27,6 +29,39 @@ export function buildKeyterms(brands: readonly string[] = []): string[] {
     if (out.length === MAX_KEYTERMS) break;
   }
   return out;
+}
+
+/** Words that show a person was talking (a number, an arrival, a request), never part of an echo. */
+const ECHO_BREAKERS = new Set([
+  'aaya', 'aayi', 'vandhachu', 'vandhuchu', 'vandhu', 'iruku', 'irukku', 'irukka', 'add', 'pannu', 'pannikko', 'panniko', 'venum', 'kudunga',
+  'kodunga', 'do', 'de', 'dena', 'chahiye', 'karo', 'kar', 'stock', 'new', 'more', 'give', 'want', 'need', 'came', 'received', 'how', 'many',
+  'evlo', 'kitna', 'rate', 'rupees', 'rs', 'packet', 'packets', 'kilo', 'kg', 'litre', 'and', 'aur', 'this', 'idha', 'indha',
+]);
+const MIN_ECHO_PIECES = 6;
+const ECHO_SHARE = 0.8;
+
+/**
+ * Speech-to-text sometimes answers near-silent audio with our own keyterm hint list ("Parle-G, Gold
+ * Winner, Idhayam, Aashirvaad, …", seen in the scan webcam test). True when the transcript is at least
+ * 6 comma-separated pieces, >= 80% of them are exactly one of the hint terms / shop brands, and no piece
+ * holds a number or a word a speaker would add (an arrival, a verb, a unit). The caller treats it as
+ * nothing heard.
+ */
+export function isKeytermEcho(transcript: string, terms: readonly string[]): boolean {
+  const pieces = transcript
+    .split(/[,;\n|]+/)
+    .map((p) => p.replace(/[.!?]+\s*$/, '').trim())
+    .filter(Boolean);
+  if (pieces.length < MIN_ECHO_PIECES) return false;
+  const key = (t: string): string => t.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '');
+  const known = new Set(terms.map(key).filter(Boolean));
+  let hits = 0;
+  for (const p of pieces) {
+    const words = p.toLowerCase().split(/[\s-]+/).map((w) => w.replace(/[^a-z0-9]/g, '')).filter(Boolean);
+    if (words.some((w) => /\d/.test(w) || parseNumberToken(w) !== null || ECHO_BREAKERS.has(w))) return false;
+    if (known.has(key(p))) hits++;
+  }
+  return hits / pieces.length >= ECHO_SHARE;
 }
 
 export class SttError extends Error {

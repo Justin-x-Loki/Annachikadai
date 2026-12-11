@@ -31,7 +31,7 @@ import { fastPathCalls } from './fastpath.ts';
 import { callLlm, LlmError, type LlmResult } from './llm.ts';
 import { systemPrompt, userPrompt } from './prompt.ts';
 import { buildSegments, catalogueDigest } from './segments.ts';
-import { buildKeyterms, SttError, transcribe, type SttResult } from './stt.ts';
+import { buildKeyterms, isKeytermEcho, SttError, transcribe, type SttResult } from './stt.ts';
 import { toolsFor } from './tools.ts';
 import type { SegmentInfo } from './types.ts';
 import { validateCalls } from './validate.ts';
@@ -295,7 +295,9 @@ export async function runPipeline(args: {
   // Scan-fix: speech from the open "Scan item" sheet is stock intake only (scan.ts).
   const scan = req.mode === 'owner' && req.context.mode === 'scan';
   const gtin = req.mode === 'owner' && req.barcode ? normalizeGtin(req.barcode) : null;
-  const built = buildSegments(transcript, shop, { mode: req.mode, today, scan });
+  // Speech-to-text echoed our keyterm hints back ("Parle-G, Gold Winner, Idhayam, …"): nothing was said.
+  const echoed = isKeytermEcho(transcript, [...buildKeyterms(warm?.brands ?? []), ...shop.brands]);
+  const built = buildSegments(echoed ? '' : transcript, shop, { mode: req.mode, today, scan });
   const prep = scan ? prepareScan(built.segments, shop, { hasCamera: Boolean(imageBase64 || gtin) }) : null;
   const segments: SegmentInfo[] = prep ? prep.segments : built.segments;
   const normalised = built.prenormalised.text;
@@ -440,6 +442,7 @@ export async function runPipeline(args: {
     }
   }
   let intents = validated.intents.map((p) => p.intent);
+  if (echoed) validated.notes.push('stt: transcript is the keyterm hint list, treated as nothing heard');
   if (scan) {
     intents = scanIntents(intents, validated.notes);
     // Nothing usable for stock intake (a bill command, noise): one short line, no chips.

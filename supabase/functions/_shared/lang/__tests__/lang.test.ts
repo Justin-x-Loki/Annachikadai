@@ -912,3 +912,39 @@ describe('sound tie-breaker (scan webcam test: "Britannia Milk Pickies" got a 5-
     expect(c.every((x) => !x.locked)).toBe(true);
   });
 });
+
+describe('scan sheet filler words (scan webcam test: "Indha barcode-ukku" became an unknown item)', () => {
+  const scanItems = (t: string) =>
+    items(segmentUtterance(prenormalise(t).text, { scan: true })).map((s) => ({ role: s.role, phrase: s.chunk.product_phrase, qty: s.chunk.quantity.explicit ? s.chunk.quantity.value : null, deictic: s.deictic === true }));
+
+  it('barcode phrases point at the scanned item and never form an item', () => {
+    expect(scanItems('Indha barcode-ukku pathu milk packets add pannikko.')).toEqual([{ role: 'receive_stock', phrase: 'milk', qty: 10, deictic: false }]);
+    for (const t of ['idhu barcode', 'indha barcode ku', 'indha barcode kku', 'this barcode', 'barcode', 'is barcode ko', 'is barcode pe', 'for this barcode']) {
+      expect(scanItems(t)).toEqual([{ role: 'receive_stock', phrase: '', qty: null, deictic: true }]);
+    }
+    expect(scanItems('is barcode mein das')).toEqual([{ role: 'receive_stock', phrase: '', qty: 10, deictic: true }]);
+  });
+
+  it('"new stock", "more", "add … to this barcode", "add those to" are filler; the number stays', () => {
+    expect(scanItems('Twenty five more new stock add to this barcode.')).toEqual([{ role: 'receive_stock', phrase: '', qty: 25, deictic: true }]);
+    expect(scanItems('Milk pickies twenty five more add to this barcode.')).toEqual([{ role: 'receive_stock', phrase: 'milk pickies', qty: 25, deictic: false }]);
+    expect(scanItems('Add those to Britannia Milk Biggies.')).toEqual([{ role: 'receive_stock', phrase: 'britannia milk biggies', qty: null, deictic: false }]);
+    expect(scanItems('these')).toEqual([{ role: 'receive_stock', phrase: '', qty: null, deictic: true }]);
+  });
+
+  it('"X new stock" / "X stock add" is a receipt of X in the scan sheet, a stock question at the counter', () => {
+    expect(scanItems("Milk Biki's new stock.")).toEqual([{ role: 'receive_stock', phrase: 'milk biki s', qty: null, deictic: false }]);
+    expect(scanItems('Surf stock add')).toEqual([{ role: 'receive_stock', phrase: 'surf', qty: null, deictic: false }]);
+    expect(items(segmentUtterance("Milk Biki's new stock.")).map((s) => s.role)).toEqual(['stock_query']);
+    // A real stock question still is one in the scan sheet.
+    expect(scanItems('Surf evlo irukku')).toEqual([{ role: 'stock_query', phrase: 'surf', qty: null, deictic: false }]);
+  });
+
+  it('a rate "for this barcode" stays a rate with no product (the scanned item); the counter is unchanged', () => {
+    const segs = segmentUtterance('ninety rupees for this barcode', { scan: true });
+    expect(segs).toMatchObject([{ type: 'item', role: 'set_price', price_paise: 9000, chunk: { product_phrase: '' } }]);
+    expect(items(segmentUtterance('idha add panniko, pathu vandhu iruku', { scan: true }))).toMatchObject([{ role: 'receive_stock', deictic: true, chunk: { quantity: { value: 10 } } }]);
+    // Counter: "barcode" is not special.
+    expect(items(segmentUtterance('indha barcode ukku pathu Maggi')).map((s) => s.chunk.product_phrase)).toContain('indha barcode ukku');
+  });
+});
