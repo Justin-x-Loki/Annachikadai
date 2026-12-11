@@ -83,10 +83,10 @@ export function OwnerScanSheet() {
         style={[styles.chip, known ? styles.chipKnown : null]}
         testID="scan-barcode"
       >
-        <Text style={styles.chipCode} numberOfLines={1} testID="scan-barcode-code">
+        <Text style={styles.chipCode} numberOfLines={2} testID="scan-barcode-code">
           {t('scan.barcodeCode', { code: groupGtin(barcode) })}
         </Text>
-        <Text style={styles.chipText} numberOfLines={known ? 2 : 4} testID={known ? 'scan-barcode-known' : 'scan-barcode-new'}>
+        <Text style={styles.chipText} numberOfLines={known ? 2 : 5} testID={known ? 'scan-barcode-known' : 'scan-barcode-new'}>
           {known ? t('scan.barcodeKnown', { name: itemLabel(known) }) : t('scan.barcodeNew')}
         </Text>
       </PressableScale>
@@ -182,7 +182,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(8,58,68,0.92)',
   },
   chipKnown: { backgroundColor: colors.ok },
-  chipCode: { fontFamily: fonts.body, fontSize: fontSize.base, fontWeight: '800', color: '#FFFFFF', letterSpacing: 0.5, fontVariant: ['tabular-nums'] },
+  chipCode: { fontFamily: fonts.body, fontSize: fontSize.small, fontWeight: '800', color: '#FFFFFF', letterSpacing: 0.5, fontVariant: ['tabular-nums'] },
   chipText: { fontFamily: fonts.body, fontSize: fontSize.small, fontWeight: '700', color: '#FFFFFF', textAlign: 'center', flexShrink: 1 },
   clarify: { gap: space.xs, alignItems: 'center' },
   reading: {

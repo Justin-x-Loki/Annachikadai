@@ -2,7 +2,7 @@
 // stock-only scan sheet as Stock -> Scan item and More -> Scan item: nothing scanned there ever goes
 // on a bill (scan mode on the server, scanSafeIntents on the client), and hands-free is paused while
 // the sheet is open (HandsFreeDock).
-import { StyleSheet, Text } from 'react-native';
+import { StyleSheet, Text, useWindowDimensions } from 'react-native';
 
 import { useT } from '@/lib/i18n';
 import { colors, fonts, fontSize, Icon, PressableScale, radius, space } from '@/ui';
@@ -11,18 +11,23 @@ import { useOwnerUi } from './ownerUi';
 
 export function ScanStockButton() {
   const t = useT();
+  // On a phone the word would squeeze the hands-free status next to it: the icon alone (it keeps
+  // its spoken label).
+  const narrow = useWindowDimensions().width < 480;
   return (
     <PressableScale
       accessibilityRole="button"
       accessibilityLabel={t('dock.scanA11y')}
       onPress={() => useOwnerUi.getState().openScan()}
-      style={styles.button}
+      style={[styles.button, narrow && styles.iconOnly]}
       testID="dock-scan-item"
     >
-      <Icon name="camera" size={20} color={colors.text} strokeWidth={2.5} />
-      <Text style={styles.text} numberOfLines={1}>
-        {t('dock.scan')}
-      </Text>
+      <Icon name="camera" size={narrow ? 24 : 20} color={colors.text} strokeWidth={2.5} />
+      {narrow ? null : (
+        <Text style={styles.text} numberOfLines={1}>
+          {t('dock.scan')}
+        </Text>
+      )}
     </PressableScale>
   );
 }
@@ -39,5 +44,6 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     backgroundColor: colors.surface,
   },
+  iconOnly: { width: 48, justifyContent: 'center', paddingHorizontal: 0 },
   text: { fontFamily: fonts.body, fontSize: fontSize.small, fontWeight: '800', color: colors.text },
 });
