@@ -9,7 +9,20 @@
 // captured still ("Capture photo").
 import { BARCODE_FORMATS, normalizeGtin, type BarcodeFormat } from '@shared/barcode.ts';
 
-import { attemptImage, CAPTURE_BUDGET_MS, DECODE_BUDGET_MS, decodePlan, planRegion, planWithin, rgbaToLuma, runAttempts, type Luma } from './barcodeFrames';
+import { BARCODE_AGREE_DECODER, BARCODE_AGREE_NATIVE, stillAgreement } from './barcodeDebounce';
+import {
+  attemptImage,
+  CAPTURE_BUDGET_MS,
+  centreCrop,
+  DECODE_BUDGET_MS,
+  decodePlan,
+  planRegion,
+  planWithin,
+  rgbaToLuma,
+  runAttempts,
+  runStillAttempts,
+  type Luma,
+} from './barcodeFrames';
 
 export interface DetectedBarcode {
   format: BarcodeFormat;
@@ -26,7 +39,8 @@ export interface BarcodeDetectorHandle {
   kind: BarcodeDetectorKind;
   /** One live detection (~120 ms budget for the fallbacks). */
   detect: BarcodeDetect;
-  /** A heavier pass over one still (~1.5 s budget for the fallbacks). */
+  /** A heavier pass over one still (~1.5 s budget for the fallbacks), read from at least two
+   *  crops / scales: null when nothing decoded or two reads disagree (scan UX). */
   detectStill(source: StillSource): Promise<DetectedBarcode | null>;
 }
 
@@ -43,11 +57,38 @@ type Injected = (video: HTMLVideoElement | StillSource) => Promise<{ format: str
 /** Test seam (e2e): `window.__annachiBarcodeEngine = 'zxing'` skips the wasm decoder. */
 type EngineChoice = 'zxing' | 'zxing-wasm' | undefined;
 
+/** Live loop: agreeing frames needed before a code is accepted, by decoder (scan UX). */
+export function liveAgreement(kind: BarcodeDetectorKind): number {
+  return kind === 'native' ? BARCODE_AGREE_NATIVE : BARCODE_AGREE_DECODER;
+}
+
 /** One raw detection -> a validated, canonical barcode, or null (QR, unknown format, bad check digit). */
 export function toDetected(format: string, rawValue: string): DetectedBarcode | null {
   if (!(BARCODE_FORMATS as readonly string[]).includes(format)) return null;
   const gtin = normalizeGtin(rawValue, format);
   return gtin ? { format: format as BarcodeFormat, gtin } : null;
+}
+
+/** Still decodes -> one barcode when they all agree, else null. */
+function agreeing(hits: readonly DetectedBarcode[]): DetectedBarcode | null {
+  const code = stillAgreement(hits.map((h) => h.gtin));
+  return code ? (hits.find((h) => h.gtin === code) ?? null) : null;
+}
+
+/** The centre of a still, upscaled 2x when the still is small (a second look for the native detector). */
+function stillCrop(src: StillSource): HTMLCanvasElement | null {
+  const w = src.width;
+  const h = src.height;
+  if (!w || !h) return null;
+  const r = centreCrop(w, h, 0.6, 0.5);
+  const k = Math.max(w, h) <= 2000 ? 2 : 1;
+  const c = document.createElement('canvas');
+  c.width = r.w * k;
+  c.height = r.h * k;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  ctx.drawImage(src, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
+  return c;
 }
 
 type Engine = (l: Luma) => Promise<{ format: BarcodeFormat; raw: string } | null> | { format: BarcodeFormat; raw: string } | null;
@@ -66,8 +107,14 @@ function planned(kind: BarcodeDetectorKind, engine: Engine): BarcodeDetectorHand
     const plan = decodePlan(w, h, { heavy });
     const region = planRegion(plan);
     const luma = rgbaToLuma(ctx.getImageData(region.x, region.y, region.w, region.h).data, region.w, region.h);
-    const r = await runAttempts(planWithin(plan, region), (a) => engine(attemptImage(luma, a)), heavy ? CAPTURE_BUDGET_MS : DECODE_BUDGET_MS);
-    return r ? toDetected(r.format, r.raw) : null;
+    const attempts = planWithin(plan, region);
+    // A decode whose check digit fails is a misread: it counts as nothing.
+    const tryOne = async (a: (typeof attempts)[number]) => {
+      const r = await engine(attemptImage(luma, a));
+      return r ? toDetected(r.format, r.raw) : null;
+    };
+    if (!heavy) return runAttempts(attempts, tryOne, DECODE_BUDGET_MS);
+    return agreeing(await runStillAttempts(attempts, tryOne, CAPTURE_BUDGET_MS));
   };
   return {
     kind,
@@ -101,7 +148,14 @@ export async function createBarcodeDetector(): Promise<BarcodeDetectorHandle | n
           }
           return null;
         };
-        return { kind: 'native', detect: one, detectStill: one };
+        // A still: the whole photo and a centre crop, which must agree when both decode.
+        const still = async (src: StillSource) => {
+          const whole = await one(src).catch(() => null);
+          const crop = stillCrop(src);
+          const part = crop ? await one(crop).catch(() => null) : null;
+          return agreeing([whole, part].filter((d): d is DetectedBarcode => d !== null));
+        };
+        return { kind: 'native', detect: one, detectStill: still };
       }
     } catch {
       // fall through to the bundled decoders

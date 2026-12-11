@@ -239,3 +239,45 @@ export async function runAttempts<T>(
   }
   return null;
 }
+
+/** Attempts on the same crop and scale share a key (rotation / filter variants of one area). */
+export function attemptArea(a: DecodeAttempt): string {
+  return `${a.rect.x},${a.rect.y},${a.rect.w},${a.rect.h}@${a.scale}`;
+}
+
+/** After the first hit on a still, at least this many attempts on OTHER areas still run, even past
+ *  the budget, so a still is always checked by a second crop / scale. */
+export const STILL_CHECK_ATTEMPTS = 2;
+
+/**
+ * Scan UX: a captured still is decoded from at least two different crops / scales. Runs `attempts`
+ * in order; after a hit, the rest of that area's attempts are skipped and the next different area
+ * is tried (the first STILL_CHECK_ATTEMPTS of those ignore the budget). Stops at `want` hits from
+ * different areas. Returns every hit in order; the caller decides whether they agree.
+ */
+export async function runStillAttempts<T>(
+  attempts: readonly DecodeAttempt[],
+  tryOne: (a: DecodeAttempt) => T | null | Promise<T | null>,
+  budgetMs: number,
+  now: () => number = () => Date.now(),
+  want = 2,
+): Promise<T[]> {
+  const t0 = now();
+  const hits: T[] = [];
+  const done = new Set<string>();
+  let checks = 0;
+  for (let i = 0; i < attempts.length && hits.length < want; i++) {
+    const a = attempts[i]!;
+    const area = attemptArea(a);
+    if (done.has(area)) continue;
+    const overBudget = i > 0 && now() - t0 >= budgetMs;
+    if (overBudget && (hits.length === 0 || checks >= STILL_CHECK_ATTEMPTS)) break;
+    if (hits.length > 0) checks++;
+    const r = await tryOne(a);
+    if (r !== null) {
+      hits.push(r);
+      done.add(area);
+    }
+  }
+  return hits;
+}

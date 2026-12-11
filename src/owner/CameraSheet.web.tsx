@@ -14,6 +14,7 @@ import { colors, fonts, fontSize, Icon, PressableScale, radius, space, useTalkTe
 import { BarcodeDebouncer } from '@/voice/barcodeDebounce';
 import {
   createBarcodeDetector,
+  liveAgreement,
   type BarcodeDetectorHandle,
   type StillSource,
 } from '@/voice/barcodeDetector';
@@ -150,8 +151,9 @@ function Live({
   }, [problem]);
 
   // Barcodes while the preview is live: one detection at a time, each result validated; a code
-  // counts after two reads in a row and is dropped once out of view for 8 s. The rate adapts to how
-  // long a detection takes (a slow laptop scans less often instead of freezing the preview).
+  // counts after 3 agreeing frames from the zxing decoders (2 from the platform detector) with no
+  // other code in between, and is dropped once out of view for 8 s. The rate adapts to how long a
+  // detection takes (a slow laptop scans less often instead of freezing the preview).
   useEffect(() => {
     if (!live || !scanning) return;
     let stopped = false;
@@ -161,6 +163,7 @@ function Live({
     void createBarcodeDetector().then((det) => {
       if (stopped || !det) return;
       detectorRef.current = det;
+      deb.setAgreement(liveAgreement(det.kind));
       const tick = async () => {
         if (stopped) return;
         const t0 = Date.now();

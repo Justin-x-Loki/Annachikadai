@@ -4,7 +4,7 @@ import type { VoiceResponse } from '@shared/contracts/voice.ts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setUiLanguage } from '@/lib/i18n.ts';
-import { toDetected } from '@/voice/barcodeDetector';
+import { liveAgreement, toDetected } from '@/voice/barcodeDetector';
 import { clearAttachedImage } from '@/voice/imageAttachment';
 
 import { useBillStore } from '../billStore.ts';
@@ -177,5 +177,11 @@ describe('detector results', () => {
     expect(toDetected('qr_code', 'upi://pay?pa=x@upi')).toBeNull();
     expect(toDetected('qr_code', '4006381333931')).toBeNull();
     expect(toDetected('ean_13', '4006381333932')).toBeNull();
+  });
+  it('scan UX: the zxing decoders need 3 agreeing frames, the platform detector 2', () => {
+    expect(liveAgreement('zxing-wasm')).toBe(3);
+    expect(liveAgreement('zxing')).toBe(3);
+    expect(liveAgreement('injected')).toBe(3);
+    expect(liveAgreement('native')).toBe(2);
   });
 });

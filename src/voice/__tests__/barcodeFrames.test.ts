@@ -22,6 +22,10 @@ import {
   rgbaToLuma,
   rotate180,
   runAttempts,
+  runStillAttempts,
+  attemptArea,
+  STILL_CHECK_ATTEMPTS,
+  CAPTURE_BUDGET_MS,
   sharpenAcrossBars,
   smoothAlongBars,
   upscale2x,
@@ -164,6 +168,44 @@ describe('time budget and adaptive rate', () => {
     expect(nextScanDelay(10)).toBe(MIN_SCAN_INTERVAL_MS);
     expect(nextScanDelay(100)).toBe(250);
     expect(nextScanDelay(5000)).toBe(MAX_SCAN_INTERVAL_MS);
+  });
+});
+
+describe('scan UX: a captured still is read from at least two crops / scales', () => {
+  const plan = decodePlan(1920, 1080, { heavy: true });
+  it('after a hit, the same area is skipped and a different one is tried; two hits from different areas', async () => {
+    const tried: string[] = [];
+    const hits = await runStillAttempts(plan, (a) => {
+      tried.push(attemptArea(a));
+      return 'X';
+    }, CAPTURE_BUDGET_MS);
+    expect(hits).toEqual(['X', 'X']);
+    expect(new Set(tried).size).toBe(2);
+    expect(tried).toEqual([attemptArea(plan[0]!), attemptArea(plan[2]!)]);
+  });
+  it('the second-area check runs even when the first hit used up the budget', async () => {
+    let t = 0;
+    const tried: number[] = [];
+    const hits = await runStillAttempts(plan, (a) => {
+      tried.push(plan.indexOf(a));
+      t += 2000; // every attempt is slow
+      return plan.indexOf(a) === 0 ? 'A' : null;
+    }, CAPTURE_BUDGET_MS, () => t);
+    expect(hits).toEqual(['A']);
+    expect(tried).toEqual([0, 2, 3]); // the two attempts of the next area, then the budget stops it
+    expect(tried.length - 1).toBe(STILL_CHECK_ATTEMPTS);
+  });
+  it('returns both codes when two areas read different numbers (the caller refuses them)', async () => {
+    const hits = await runStillAttempts(plan, (a) => (plan.indexOf(a) === 1 ? '6291007901085' : plan.indexOf(a) === 2 ? '2291001901085' : null), 1e9);
+    expect(hits).toEqual(['6291007901085', '2291001901085']);
+  });
+  it('nothing decoded: no hits, stops at the budget', async () => {
+    let t = 0;
+    const hits = await runStillAttempts(plan, () => {
+      t += 1000;
+      return null;
+    }, CAPTURE_BUDGET_MS, () => t);
+    expect(hits).toEqual([]);
   });
 });
 
