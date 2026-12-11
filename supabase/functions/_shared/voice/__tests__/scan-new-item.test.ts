@@ -119,6 +119,7 @@ describe('A: the phone-test transcripts, model answers', () => {
     expect(fm.llmCalls()).toBe(0);
     expect(res.timings.llm_ms).toBe(0);
     expect(debug.scan?.new_item).toBe('empty');
+    expect(res.echo_text).toBe('New item: say or type its name.');
   });
 
   it('5, older app (no scan_target): asks for the name as before, keeps the barcode', async () => {

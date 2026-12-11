@@ -41,6 +41,8 @@ interface Words {
   price_last: (amount: string) => string;
   expiry: (date: string) => string;
   new_item: (details: string) => string;
+  /** Scan to bill: the empty new-item card ("Add a new item for this barcode"). */
+  new_item_blank: string;
   is_this: (label: string) => string;
   packets: (n: number) => string;
   screen: Record<'counter' | 'orders' | 'stock' | 'settings', string>;
@@ -78,6 +80,7 @@ const WORDS: Record<Language, Words> = {
     price_last: (amt) => `Rate ${amt}`,
     expiry: (d) => `expiry ${d}`,
     new_item: (d) => `New item: ${d}. Please confirm`,
+    new_item_blank: 'New item: say or type its name.',
     is_this: (label) => `Is this ${label}?`,
     packets: (n) => `${n} ${n === 1 ? 'packet' : 'packets'}`,
     screen: { counter: 'Opening the counter', orders: 'Opening orders', stock: 'Opening stock', settings: 'Opening settings' },
@@ -113,6 +116,7 @@ const WORDS: Record<Language, Words> = {
     price_last: (amt) => `விலை ${amt}`,
     expiry: (d) => `காலாவதி ${d}`,
     new_item: (d) => `புது பொருள்: ${d}. உறுதி செய்யுங்க`,
+    new_item_blank: 'புது பொருள்: பெயரைச் சொல்லுங்க, இல்லை டைப் பண்ணுங்க.',
     is_this: (label) => `இது ${label} ஆ?`,
     packets: (n) => `${n} பாக்கெட்`,
     screen: { counter: 'பில் திரை திறக்கிறேன்', orders: 'ஆர்டர்கள் திறக்கிறேன்', stock: 'ஸ்டாக் திறக்கிறேன்', settings: 'செட்டிங்ஸ் திறக்கிறேன்' },
@@ -148,6 +152,7 @@ const WORDS: Record<Language, Words> = {
     price_last: (amt) => `रेट ${amt}`,
     expiry: (d) => `एक्सपायरी ${d}`,
     new_item: (d) => `नया आइटम: ${d}. कन्फर्म कीजिए`,
+    new_item_blank: 'नया आइटम: नाम बोलिए या टाइप कीजिए।',
     is_this: (label) => `क्या यह ${label} है?`,
     packets: (n) => `${n} पैकेट`,
     screen: { counter: 'बिल स्क्रीन खोल रहा हूँ', orders: 'ऑर्डर खोल रहा हूँ', stock: 'स्टॉक खोल रहा हूँ', settings: 'सेटिंग्स खोल रहा हूँ' },
@@ -393,6 +398,10 @@ export function buildEcho(input: EchoInput): string {
         break;
       }
       case 'add_product': {
+        if (!intent.name) {
+          put('new:', w.new_item_blank);
+          break;
+        }
         if (intent.alternatives?.length) {
           put(`new:${intent.name}`, w.is_this((intent.alternatives[0] as { label: string }).label));
           break;
