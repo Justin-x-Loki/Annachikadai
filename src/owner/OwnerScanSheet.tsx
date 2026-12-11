@@ -10,6 +10,11 @@
 // shop yet. Say the item name to link it, or tap to add a new item." (tap: the new-item card with the
 // barcode). The result line says which case happened ("Matched: …, +10. Stock 34." / "New item
 // added: …"). The purpose line "Receive stock" says the sheet never touches a bill.
+// Scan to bill: opened from the counter's camera button the sheet's target is 'bill': "Add to bill ·
+// Bill 1", the known chip reads "Matched: <item> · tap to add 1 to bill" (tap: +1 on the active bill,
+// with Undo), an unknown code "Not in your shop yet. Add it from Stock first." (no tap), "How many?"
+// offers +1 / +2 / +3 / +5 / +10 that add to the bill, and the result line says "Added to Bill 1:
+// 10 × <item>. ₹…".
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
@@ -26,7 +31,8 @@ import { setOwnerBarcodeSource, useOwnerVoice } from './ownerVoice';
 import { packText } from './productDraft';
 import { cleanName } from './transcript';
 import { groupGtin } from './scanText';
-import { RECEIVE_QTY_CHOICES } from './voiceActions';
+import { BILL_QTY_CHOICES, RECEIVE_QTY_CHOICES } from './voiceActions';
+import { useBillStore } from './billStore';
 import { VoiceConfirm } from './VoiceConfirm';
 
 /** "Parle-G Biscuits 130 g": the name, plus the pack when the name does not already end with it. */
@@ -40,6 +46,8 @@ function itemLabel(item: { name: string; pack_size: number | null; unit: Unit; i
 export function OwnerScanSheet() {
   const t = useT();
   const open = useOwnerUi((s) => s.scanOpen);
+  const toBill = useOwnerUi((s) => s.scanTarget === 'bill');
+  const activeBill = useBillStore((s) => s.active);
   const reading = useOwnerVoice((s) => s.readingImage && s.busy);
   const feedback = useOwnerVoice((s) => s.feedback);
   const scanResult = useOwnerVoice((s) => s.scanResult);
@@ -68,18 +76,46 @@ export function OwnerScanSheet() {
       // Scan questions ("How many came in?", "scanning stock") mean nothing on the counter, nor does
       // an empty new-item card opened from the barcode chip.
       const v = useOwnerVoice.getState();
-      useOwnerVoice.setState({ clarifications: [], scanResult: null, ...(v.proposal?.fromBarcode ? { proposal: null } : {}) });
+      useOwnerVoice.setState({ clarifications: [], scanResult: null, ...(v.proposal?.fromBarcode ? { proposal: null } : {}), ...(v.qtyPrompt?.bill ? { qtyPrompt: null } : {}) });
     };
   }, [open]);
 
+  // Hidden while a confirm card is open: the card shows the barcode itself, and the talk button
+  // must stay on a 360x740 screen.
+  const chipText = toBill
+    ? known
+      ? t('scan.barcodeKnownBill', { name: itemLabel(known) })
+      : t('scan.barcodeNewBill')
+    : known
+      ? t('scan.barcodeKnown', { name: itemLabel(known) })
+      : t('scan.barcodeNew');
+  const chipA11y = toBill
+    ? known
+      ? t('scan.barcodeTapBill', { name: itemLabel(known) })
+      : t('scan.barcodeNewBill')
+    : known
+      ? t('scan.barcodeTap', { name: itemLabel(known) })
+      : t('scan.barcodeNewTap', { code: barcode ?? '' });
+  const onChip = (): void => {
+    const v = useOwnerVoice.getState();
+    if (!barcode) return;
+    if (toBill) {
+      // An unknown code cannot go on a bill: the chip only says so.
+      if (known) void v.addScannedToBill(known.shop_product_id, barcode);
+      return;
+    }
+    if (known) v.askQty(known.shop_product_id);
+    else v.proposeBarcodeItem(barcode);
+  };
   // Hidden while a confirm card is open: the card shows the barcode itself, and the talk button
   // must stay on a 360x740 screen.
   const chip =
     barcode && !confirming ? (
       <PressableScale
         accessibilityRole="button"
-        accessibilityLabel={known ? t('scan.barcodeTap', { name: itemLabel(known) }) : t('scan.barcodeNewTap', { code: barcode })}
-        onPress={() => (known ? useOwnerVoice.getState().askQty(known.shop_product_id) : useOwnerVoice.getState().proposeBarcodeItem(barcode))}
+        accessibilityLabel={chipA11y}
+        disabled={toBill && !known}
+        onPress={onChip}
         style={[styles.chip, known ? styles.chipKnown : null]}
         testID="scan-barcode"
       >
@@ -87,7 +123,7 @@ export function OwnerScanSheet() {
           {t('scan.barcodeCode', { code: groupGtin(barcode) })}
         </Text>
         <Text style={styles.chipText} numberOfLines={known ? 2 : 5} testID={known ? 'scan-barcode-known' : 'scan-barcode-new'}>
-          {known ? t('scan.barcodeKnown', { name: itemLabel(known) }) : t('scan.barcodeNew')}
+          {chipText}
         </Text>
       </PressableScale>
     ) : null;
@@ -101,7 +137,7 @@ export function OwnerScanSheet() {
       hint={reading ? t('scan.reading') : undefined}
       onBarcode={setBarcode}
       hideTools={confirming}
-      purpose={t('scan.purpose')}
+      purpose={toBill ? (activeBill ? t('scan.purposeBillN', { n: activeBill }) : t('scan.purposeBill')) : t('scan.purpose')}
     >
       {chip}
       {reading ? (
@@ -110,9 +146,11 @@ export function OwnerScanSheet() {
         </View>
       ) : qtyPrompt ? (
         <View style={styles.reading} testID="scan-qty">
-          <Text style={styles.readingText}>{t('voice.howManyCame', { name: qtyPrompt.label }).replace(/\s+/g, ' ').trim()}</Text>
+          <Text style={styles.readingText}>
+            {(qtyPrompt.bill ? t('scan.howManyBill', { name: qtyPrompt.label }) : t('voice.howManyCame', { name: qtyPrompt.label })).replace(/\s+/g, ' ').trim()}
+          </Text>
           <ChoiceChips
-            options={RECEIVE_QTY_CHOICES.map((q) => ({ id: String(q), label: `+${q}` }))}
+            options={(qtyPrompt.bill ? BILL_QTY_CHOICES : RECEIVE_QTY_CHOICES).map((q) => ({ id: String(q), label: `+${q}` }))}
             onSelect={(id) => void useOwnerVoice.getState().pickQty(Number(id))}
           />
         </View>

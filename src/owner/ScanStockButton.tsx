@@ -1,7 +1,7 @@
-// Scan UX: the camera on the counter (bill) page, next to the talk button. It opens the same
-// stock-only scan sheet as Stock -> Scan item and More -> Scan item: nothing scanned there ever goes
-// on a bill (scan mode on the server, scanSafeIntents on the client), and hands-free is paused while
-// the sheet is open (HandsFreeDock).
+// Scan UX: the camera on the counter (bill) page, next to the talk button. Scan to bill: it opens
+// the scan sheet with target 'bill' ("Add to bill"): only the item whose barcode is in view can be
+// added to the bill (server scan-bill.ts, client scanSafeIntents). Stock -> Scan item and More ->
+// Scan item still open the stock sheet. Hands-free is paused while the sheet is open (HandsFreeDock).
 import { StyleSheet, Text, useWindowDimensions } from 'react-native';
 
 import { useT } from '@/lib/i18n';
@@ -18,7 +18,7 @@ export function ScanStockButton() {
     <PressableScale
       accessibilityRole="button"
       accessibilityLabel={t('dock.scanA11y')}
-      onPress={() => useOwnerUi.getState().openScan()}
+      onPress={() => useOwnerUi.getState().openScan('bill')}
       style={[styles.button, narrow && styles.iconOnly]}
       testID="dock-scan-item"
     >

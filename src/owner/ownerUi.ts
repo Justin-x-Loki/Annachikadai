@@ -4,14 +4,20 @@ import { create } from 'zustand';
 
 export type StockFilterRequest = 'all' | 'low' | 'out' | 'expiring';
 
+/** Scan to bill: what the open scan sheet is for. 'stock' (Stock / More -> Scan item): receive
+ *  stock. 'bill' (the counter's camera button): add the scanned item to the bill. */
+export type ScanTarget = 'stock' | 'bill';
+
 export interface OwnerUiState {
   /** The one camera sheet (owner layout) is open. */
   scanOpen: boolean;
+  /** What the open sheet is for (kept after close; only read while open). */
+  scanTarget: ScanTarget;
   /** Stock screen: switch to this filter. `n` changes on every request so a repeat still applies. */
   stockFilter: { filter: StockFilterRequest; n: number } | null;
   /** Changes whenever a voice action changed prices / products: screens with their own copy reload. */
   catalogueTick: number;
-  openScan(): void;
+  openScan(target?: ScanTarget): void;
   closeScan(): void;
   requestStockFilter(filter: StockFilterRequest): void;
   bumpCatalogue(): void;
@@ -19,9 +25,10 @@ export interface OwnerUiState {
 
 export const useOwnerUi = create<OwnerUiState>((set, get) => ({
   scanOpen: false,
+  scanTarget: 'stock',
   stockFilter: null,
   catalogueTick: 0,
-  openScan: () => set({ scanOpen: true }),
+  openScan: (target = 'stock') => set({ scanOpen: true, scanTarget: target }),
   closeScan: () => set({ scanOpen: false }),
   requestStockFilter: (filter) =>
     set({ stockFilter: { filter, n: (get().stockFilter?.n ?? 0) + 1 } }),

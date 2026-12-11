@@ -641,9 +641,35 @@ export const RECEIVE_QTY_CHOICES = [1, 5, 10, 25, 50] as const;
  * A clarification whose chip would add to a bill becomes a stock receipt chip.
  */
 const SCAN_SAFE = new Set<Intent['type']>(['receive_stock', 'set_price', 'add_product', 'ask_clarification', 'query_stock', 'query_expiring']);
-export function scanSafeIntents(intents: readonly Intent[]): { intents: Intent[]; blocked: Intent['type'][] } {
+/** Scan to bill: the bill-target sheet may add to a bill, but never writes stock. */
+const SCAN_BILL_SAFE = new Set<Intent['type']>(['add_items', 'switch_bill', 'ask_clarification', 'query_stock', 'query_expiring']);
+
+export interface ScanGuardOptions {
+  /** What the open sheet is for (default 'stock'). */
+  target?: 'stock' | 'bill';
+  /** Target 'bill': the item the scanned barcode maps to in this app's catalogue (or the item of the
+   *  "How many?" question asked about it); null when none. */
+  billItemId?: Uuid | null;
+}
+
+export function scanSafeIntents(intents: readonly Intent[], opts: ScanGuardOptions = {}): { intents: Intent[]; blocked: Intent['type'][] } {
   const out: Intent[] = [];
   const blocked: Intent['type'][] = [];
+  if (opts.target === 'bill') {
+    // A bill line is allowed ONLY for the scanned item: every add_items line must be that item,
+    // else every add_items / switch_bill of the reply is dropped.
+    const id = opts.billItemId ?? null;
+    const adds = intents.filter((i): i is IntentOf<'add_items'> => i.type === 'add_items');
+    const billOk = id !== null && adds.length > 0 && adds.every((a) => a.items.every((x) => x.shop_product_id === id));
+    for (const i of intents) {
+      if (!SCAN_BILL_SAFE.has(i.type) || ((i.type === 'add_items' || i.type === 'switch_bill') && !billOk)) {
+        blocked.push(i.type);
+        continue;
+      }
+      out.push(i);
+    }
+    return { intents: out, blocked };
+  }
   for (const i of intents) {
     if (!SCAN_SAFE.has(i.type)) {
       blocked.push(i.type);
@@ -659,12 +685,21 @@ export function scanSafeIntents(intents: readonly Intent[]): { intents: Intent[]
   return { intents: out, blocked };
 }
 
-/** A scan-mode reply that only asks "How many came in?" about one item: the app shows its quantity
- *  chips (+1 / +5 / …) for that item straight away instead of a one-chip question. */
-export function scanQtyQuestion(intents: readonly Intent[]): { shop_product_id: Uuid; expiry?: string | null; gtin?: string } | null {
+/** A scan-mode reply that only asks "How many came in?" (stock) / "How many?" (bill) about one item:
+ *  the app shows its quantity chips (+1 / +5 / … or +1 / +2 / …) for that item straight away instead
+ *  of a one-chip question. `bill`: the question is about adding to a bill (then 'add_items'). */
+export function scanQtyQuestion(
+  intents: readonly Intent[],
+  target: 'stock' | 'bill' = 'stock',
+): { shop_product_id: Uuid; expiry?: string | null; gtin?: string; bill?: { bill_no?: BillNo } } | null {
   const asks = intents.filter((x) => x.type === 'ask_clarification');
   if (asks.length !== 1) return null;
   const i = asks[0]!;
-  if (i.type !== 'ask_clarification' || i.then !== 'receive_stock' || i.qty !== undefined || i.options.length !== 1) return null;
+  const then = target === 'bill' ? 'add_items' : 'receive_stock';
+  if (i.type !== 'ask_clarification' || i.then !== then || i.qty !== undefined || i.options.length !== 1) return null;
+  if (target === 'bill') return { shop_product_id: i.options[0]!.shop_product_id, bill: i.bill_no ? { bill_no: i.bill_no as BillNo } : {} };
   return { shop_product_id: i.options[0]!.shop_product_id, ...(i.expiry ? { expiry: i.expiry } : {}), ...(i.gtin ? { gtin: i.gtin } : {}) };
 }
+
+/** Quantities offered by the bill-target sheet's "How many?" (a sale is small). */
+export const BILL_QTY_CHOICES = [1, 2, 3, 5, 10] as const;

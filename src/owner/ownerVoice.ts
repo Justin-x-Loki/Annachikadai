@@ -2,7 +2,8 @@
 // The dock sends audio / text here; the counter reads the feedback line, clarifications and Undo.
 // Effects are wired to the real stores and RPCs in `liveDeps`; the step logic is voiceActions.ts.
 import type { Intent } from '@shared/contracts/intents.ts';
-import type { Language, Uuid } from '@shared/contracts/types.ts';
+import type { BillNo, Language, Uuid } from '@shared/contracts/types.ts';
+import { formatINR } from '@shared/money.ts';
 import type { VoiceRequest, VoiceResponse } from '@shared/contracts/voice.ts';
 import { create } from 'zustand';
 
@@ -71,7 +72,7 @@ export interface OwnerVoiceState {
   undo: UndoAction | null;
   /** A stock receipt was picked without a number: ask how many (with the heard expiry, if any).
    *  `gtin`: a barcode the camera saw, saved on the item once the receipt is written. */
-  qtyPrompt: { shop_product_id: Uuid; label: string; expiry?: string | null; gtin?: string } | null;
+  qtyPrompt: { shop_product_id: Uuid; label: string; expiry?: string | null; gtin?: string; bill?: { bill_no?: BillNo } } | null;
   /** The photo picked an item that has no barcode while the camera saw one: one tap saves it. */
   learnBarcode: { shop_product_id: Uuid; name: string; gtin: string } | null;
   /** add_product waiting on the confirm card. `key` changes when the draft is refilled by voice. */
@@ -100,6 +101,9 @@ export interface OwnerVoiceState {
   pickQty(qty: number): Promise<void>;
   /** Barcode chip of a known item tapped: ask "How many came in?" (no speech needed). */
   askQty(shopProductId: Uuid): void;
+  /** Scan to bill: the bill-target sheet's chip tapped: add 1 of the scanned item to the active bill
+   *  (with Undo). Only the item the barcode in view names. */
+  addScannedToBill(shopProductId: Uuid, gtin: string): Promise<void>;
   /** Save the barcode offered in learnBarcode (set_product_gtin). */
   saveBarcode(): Promise<void>;
   /** Scan UX: the "not linked" barcode chip tapped: the new-item card, empty, with this barcode. */
@@ -250,9 +254,19 @@ export function scanPending(): ScanPending | null {
   const v = useOwnerVoice.getState();
   const p = v.qtyPrompt;
   const c = v.clarifications.find((x) => x.then === 'receive_stock' && x.options.length > 0);
+  const bill = useOwnerUi.getState().scanTarget === 'bill';
   const out: ScanPending = {
-    ...(p ? { qty_for: { shop_product_id: p.shop_product_id, ...(p.gtin ? { gtin: p.gtin } : {}), ...(p.expiry ? { expiry: p.expiry } : {}) } } : {}),
-    ...(c
+    ...(p
+      ? {
+          qty_for: {
+            shop_product_id: p.shop_product_id,
+            ...(p.gtin ? { gtin: p.gtin } : {}),
+            ...(p.expiry ? { expiry: p.expiry } : {}),
+            ...(p.bill?.bill_no ? { bill_no: p.bill.bill_no } : {}),
+          },
+        }
+      : {}),
+    ...(c && !bill
       ? {
           which: {
             options: c.options.slice(0, 5).map((o) => o.shop_product_id),
@@ -264,6 +278,30 @@ export function scanPending(): ScanPending | null {
       : {}),
   };
   return out.qty_for || out.which ? out : null;
+}
+
+/** Scan to bill: the item a bill line may be added for: the one the barcode in view maps to in this
+ *  app's catalogue, else the item of the "How many?" question when its own barcode maps to it. */
+export function scanBillItemId(barcode: string | null | undefined, qtyFor: { shop_product_id: Uuid; gtin?: string } | null | undefined, index: CatalogueIndex): Uuid | null {
+  const byCode = (g: string): Uuid | null => {
+    for (const item of index.values()) if (item.gtin === g) return item.shop_product_id;
+    return null;
+  };
+  if (barcode) {
+    const id = byCode(barcode);
+    if (id) return id;
+  }
+  if (qtyFor?.gtin && byCode(qtyFor.gtin) === qtyFor.shop_product_id) return qtyFor.shop_product_id;
+  return null;
+}
+
+/** "Added to Bill 1: 10 × Parle-G. ₹412" after a bill-target add (the bill's new total). */
+export function billResultText(state: BillsState, adds: readonly { shop_product_id: Uuid; qty: number }[], index: CatalogueIndex): string | null {
+  const n = state.active;
+  if (n === null || adds.length === 0) return null;
+  const bill = state.bills[n];
+  const total = formatINR(billTotalPaise(bill));
+  return adds.map((a) => t('scan.resultBill', { n, qty: String(a.qty), name: cleanName(index.get(a.shop_product_id)?.name ?? ''), total })).join(' ');
 }
 
 export function ownerVoiceRequest(): Omit<VoiceRequest, 'audio_base64' | 'audio_mime' | 'text'> {
@@ -282,7 +320,9 @@ export function ownerVoiceRequest(): Omit<VoiceRequest, 'audio_base64' | 'audio_
     ui_language: getUiLanguage(),
     today: istToday(),
     context: {
-      ...(scan ? { mode: 'scan' as const } : {}),
+      // Scan to bill: always sent with scan mode (also tells the server this app opens an empty
+      // new-item card).
+      ...(scan ? { mode: 'scan' as const, scan_target: useOwnerUi.getState().scanTarget } : {}),
       ...(pending ? { pending } : {}),
       active_bill: s.active,
       open_bills: open,
@@ -387,11 +427,13 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
     return true;
   };
 
-  const handle = async (raw: VoiceResponse, index: CatalogueIndex, scan: boolean) => {
+  const handle = async (raw: VoiceResponse, index: CatalogueIndex, scan: boolean, billItemId: Uuid | null, sentBarcode: string | null) => {
     replyLang = raw.reply_language ?? ttsLanguage(raw.language);
     // Scan-fix, defence in depth: while the camera sheet is open nothing may touch a bill, whatever
-    // the server sent (an older deployed function has no scan mode).
-    const guard = scan ? scanSafeIntents(raw.intents) : null;
+    // the server sent (an older deployed function has no scan mode). Scan to bill: the bill-target
+    // sheet may add only the scanned item.
+    const target = scan ? useOwnerUi.getState().scanTarget : 'stock';
+    const guard = scan ? scanSafeIntents(raw.intents, { target, billItemId }) : null;
     const blocked = guard !== null && guard.blocked.length > 0;
     const resp: VoiceResponse = guard ? { ...raw, intents: guard.intents, ...(blocked ? { echo_text: '' } : {}) } : raw;
     if (await answerPending(resp.transcript)) {
@@ -404,15 +446,16 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
       set({ heard: { summary: null, raw: resp.transcript } });
       return true;
     }
+    const blockedText = target === 'bill' ? t('scan.billOnlyScanned') : t('scan.billBlocked');
     if (blocked && resp.intents.length === 0) {
-      const text = t('scan.billBlocked');
+      const text = blockedText;
       set({ heard: { summary: null, raw: resp.transcript }, feedback: { text, kind: 'ask', key: ++seq } });
       say(text, true);
       return true;
     }
     const before = snap();
     const ran = await runIntents(resp, liveDeps(index));
-    const outcome = blocked ? { ...ran, text: [ran.text, t('scan.billBlocked')].filter(Boolean).join(' '), speak: [ran.speak, t('scan.billBlocked')].filter(Boolean).join(' '), speakEnglish: true } : ran;
+    const outcome = blocked ? { ...ran, text: [ran.text, blockedText].filter(Boolean).join(' '), speak: [ran.speak, blockedText].filter(Boolean).join(' '), speakEnglish: true } : ran;
     const last = lastActionOf(resp.intents, index);
     // A photo-matched receipt of an item without a barcode, while the camera saw one: offer to save it.
     const offers = resp.intents.flatMap((i) => (i.type === 'receive_stock' ? i.items.filter((x) => x.gtin) : []));
@@ -426,26 +469,31 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
       ...(last && !outcome.proposal && last.type !== 'add_product' && outcome.fillPrice === undefined ? { proposal: null } : {}),
       ...(outcome.priceConfirm ? {} : { priceConfirm: null }),
     });
-    show(outcome);
+    const billAdds = target === 'bill' && outcome.kind !== 'error' ? resp.intents.flatMap((i) => (i.type === 'add_items' ? i.items : [])) : [];
+    show(outcome, billAdds.length ? { scanResult: billResultText(snap(), billAdds, index) } : {});
     // "How many came in?" about one item in the scan sheet: its +1 / +5 / … chips right away.
-    const q = scan ? scanQtyQuestion(resp.intents) : null;
+    // Scan to bill: "How many?" for the scanned item: +1 / +2 / … chips that add to the bill.
+    const q = scan ? scanQtyQuestion(resp.intents, target) : null;
     const qItem = q ? index.get(q.shop_product_id) : undefined;
     if (q && qItem) {
+      const then = q.bill ? 'add_items' : 'receive_stock';
+      // The bill prompt carries the item's own barcode, so a spoken "ten" after it is re-checked.
+      const gtin = q.bill ? (qItem.gtin ?? sentBarcode ?? undefined) : q.gtin;
       set({
-        qtyPrompt: { shop_product_id: q.shop_product_id, label: cleanName(qItem.name), ...(q.expiry ? { expiry: q.expiry } : {}), ...(q.gtin ? { gtin: q.gtin } : {}) },
-        clarifications: get().clarifications.filter((c) => !(c.then === 'receive_stock' && c.options.length === 1 && c.options[0]?.shop_product_id === q.shop_product_id)),
+        qtyPrompt: { shop_product_id: q.shop_product_id, label: cleanName(qItem.name), ...(q.expiry ? { expiry: q.expiry } : {}), ...(gtin ? { gtin } : {}), ...(q.bill ? { bill: q.bill } : {}) },
+        clarifications: get().clarifications.filter((c) => !(c.then === then && c.options.length === 1 && c.options[0]?.shop_product_id === q.shop_product_id)),
       });
     }
     return outcome.kind !== 'error';
   };
 
-  const run = async (call: () => Promise<VoiceResponse>, opts: { image?: boolean; scan?: boolean } = {}) => {
+  const run = async (call: () => Promise<VoiceResponse>, opts: { image?: boolean; scan?: boolean; barcode?: string | null; qtyFor?: { shop_product_id: Uuid; gtin?: string } } = {}) => {
     const shopId = useSession.getState().shop?.id;
     if (!shopId || get().busy) return;
     set({ busy: true, readingImage: opts.image === true, scanResult: null });
     try {
       const [resp, index] = await Promise.all([call(), withTimeout(useOwnerCatalogue.getState().ready)]);
-      const ok = await handle(resp, index, opts.scan === true || useOwnerUi.getState().scanOpen);
+      const ok = await handle(resp, index, opts.scan === true || useOwnerUi.getState().scanOpen, scanBillItemId(opts.barcode, opts.qtyFor, index), opts.barcode ?? null);
       finished(ok, get().feedback?.text ?? '');
     } catch (e) {
       const text = voiceErrorText(e);
@@ -479,13 +527,13 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
       const body = withAttachedImage({ ...ownerVoiceRequest(), text });
       const image = 'image_base64' in body && !!body.image_base64;
       const scan = body.context?.mode === 'scan';
-      return run(() => invokeVoice(body, image ? VOICE_IMAGE_TIMEOUT_MS : VOICE_PLAIN_TIMEOUT_MS), { image, scan });
+      return run(() => invokeVoice(body, image ? VOICE_IMAGE_TIMEOUT_MS : VOICE_PLAIN_TIMEOUT_MS), { image, scan, barcode: body.barcode ?? null, qtyFor: body.context?.pending?.qty_for });
     },
     sendAudio(wav) {
       const rest = withAttachedImage(ownerVoiceRequest());
       const image = 'image_base64' in rest && !!rest.image_base64;
       const scan = rest.context?.mode === 'scan';
-      return run(() => (image ? invokeVoiceAudio(wav, rest, VOICE_IMAGE_TIMEOUT_MS) : invokeVoiceAudio(wav, rest)), { image, scan });
+      return run(() => (image ? invokeVoiceAudio(wav, rest, VOICE_IMAGE_TIMEOUT_MS) : invokeVoiceAudio(wav, rest)), { image, scan, barcode: rest.barcode ?? null, qtyFor: rest.context?.pending?.qty_for });
     },
 
     async pickChip(i, choiceId) {
@@ -533,6 +581,16 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
       if (!p || !(qty > 0)) return;
       set({ qtyPrompt: null });
       const index = useOwnerCatalogue.getState().index;
+      if (p.bill) {
+        // Scan to bill: the chip adds to the bill the question was about (else the active bill).
+        const item = index.get(p.shop_product_id);
+        if (!item) return;
+        const add: Intent = { type: 'add_items', ...(p.bill.bill_no ? { bill_no: p.bill.bill_no } : {}), items: [{ shop_product_id: p.shop_product_id, qty, unit: item.is_loose ? item.unit : 'pcs', spoken: p.label, confidence: 1 }] };
+        const outcome = await runSteps([{ kind: 'bills', intents: [add] }], liveDeps(index), null);
+        if (outcome.kind !== 'error') set({ lastAction: { type: 'add_items', items: [{ shop_product_id: p.shop_product_id, name: p.label }] } });
+        show(outcome, { keepClarifications: true, scanResult: outcome.kind === 'error' ? null : billResultText(snap(), [{ shop_product_id: p.shop_product_id, qty }], index) });
+        return;
+      }
       const outcome = await runSteps(
         [{ kind: 'receive', items: [{ shop_product_id: p.shop_product_id, qty, ...(p.expiry ? { expiry: p.expiry } : {}) }] }],
         liveDeps(index),
@@ -551,6 +609,18 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
       if (!item) return;
       const label = cleanName(item.name);
       set({ qtyPrompt: { shop_product_id: shopProductId, label }, clarifications: [] });
+    },
+
+    async addScannedToBill(shopProductId, gtin) {
+      const index = useOwnerCatalogue.getState().index;
+      const item = index.get(shopProductId);
+      // Only the item this barcode maps to in the catalogue, and never while something is waiting.
+      if (!item || item.gtin !== gtin || get().busy || get().proposal || get().priceConfirm) return;
+      const add: Intent = { type: 'add_items', items: [{ shop_product_id: shopProductId, qty: 1, unit: item.is_loose ? item.unit : 'pcs', spoken: cleanName(item.name), confidence: 1 }] };
+      set({ qtyPrompt: null, clarifications: [] });
+      const outcome = await runSteps([{ kind: 'bills', intents: [add] }], liveDeps(index), null);
+      if (outcome.kind !== 'error') set({ lastAction: { type: 'add_items', items: [{ shop_product_id: shopProductId, name: cleanName(item.name) }] } });
+      show(outcome, { scanResult: outcome.kind === 'error' ? null : billResultText(snap(), [{ shop_product_id: shopProductId, qty: 1 }], index) });
     },
 
     async saveBarcode() {
