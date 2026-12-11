@@ -147,7 +147,7 @@ stored on this device). Web only. Details: `docs/hands-free.md`.
 
 ## Scan an item
 
-"Scan item" (Stock, or More on the counter) opens the rear camera. Hold the talk button while
+"Scan item" (Stock, More on the counter, or the camera button next to the talk button on the counter) opens the rear camera. Hold the talk button while
 showing the pack and say what to do, for example `idha add panniko, pathu vandhu iruku` ("add this,
 ten came in"). The frame at the moment you start talking goes with that one voice request; the
 `voice` function reads the pack with `LLM_VISION_MODEL`. A known item becomes a stock receipt with
@@ -157,13 +157,21 @@ The camera needs HTTPS or `localhost`.
 
 **Barcodes.** While the camera is open it also reads EAN-13, EAN-8, UPC-A and UPC-E barcodes (QR
 codes are ignored), with the browser's built-in detector where there is one and a bundled decoder
-otherwise (loaded only when the camera opens). A chip shows what it saw: "Barcode 8901063… ✓ Parle-G
-Biscuits 130 g" when the shop sells that item, "Barcode 8901063… · new item" when not. Tap the chip of
-a known item for "How many came in?" and a quantity: scan and tap, no speech needed. When you speak
+otherwise (loaded only when the camera opens). A code counts only when the same number is read in 3
+separate frames with no other number in between (2 with the built-in detector; a captured photo is
+read from two crops that must agree; a typed code is taken at once), because noisy webcam frames can
+decode to a wrong number whose check digit still passes. The chip shows every digit ("Barcode 6 291007
+901085") and what to do next: "Matched: Parle-G Biscuits 130 g · tap to add stock" when the shop sells
+that item (tap for "How many came in?" and a quantity: scan and tap, no speech needed), or "Not linked
+to any item in your shop yet. Say the item name to link it, or tap to add a new item." when not (tap
+opens the new-item card with the barcode on it). After a receipt or a new item the sheet says which
+case happened ("Matched: …, +10. Stock 34." / "New item added: … Barcode saved."). When you speak
 while a barcode is in view, the code goes with the request: a known item is received straight away
 (the photo is not read, so it is faster), and for an unknown code the photo is read as before and
 the code rides along, so confirming the new item, picking a "did you mean" chip, or tapping "Save
-barcode" after a photo match teaches it. From then on that pack is recognised instantly. An item's
+barcode" after a photo match teaches it. Naming one item while an unknown code is in view links it
+too: a new item said by voice (`pudhu item Britannia 50-50, pathu packet, pathu rubai`) is created
+with the barcode, an existing item said by name offers "Save barcode". From then on that pack is recognised instantly. An item's
 barcode is never overwritten. Barcodes are shared by all shops (products are global). The seed
 carries no barcodes; every shop learns them on first confirm.
 
