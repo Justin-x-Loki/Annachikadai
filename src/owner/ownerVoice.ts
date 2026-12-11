@@ -236,6 +236,30 @@ export function liveDeps(index: CatalogueIndex): OwnerVoiceDeps {
   };
 }
 
+type ScanPending = NonNullable<NonNullable<VoiceRequest['context']>['pending']>;
+
+/** Scan follow-up: the question on screen in the scan sheet, so a spoken answer finishes it
+ *  ("twenty five", "the first one", "Britannia Milk Bikis"). Null when nothing is asked. */
+export function scanPending(): ScanPending | null {
+  const v = useOwnerVoice.getState();
+  const p = v.qtyPrompt;
+  const c = v.clarifications.find((x) => x.then === 'receive_stock' && x.options.length > 0);
+  const out: ScanPending = {
+    ...(p ? { qty_for: { shop_product_id: p.shop_product_id, ...(p.gtin ? { gtin: p.gtin } : {}), ...(p.expiry ? { expiry: p.expiry } : {}) } } : {}),
+    ...(c
+      ? {
+          which: {
+            options: c.options.slice(0, 5).map((o) => o.shop_product_id),
+            ...(c.qty !== undefined && c.qty > 0 ? { qty: c.qty } : {}),
+            ...(c.gtin ? { gtin: c.gtin } : {}),
+            ...(c.expiry ? { expiry: c.expiry } : {}),
+          },
+        }
+      : {}),
+  };
+  return out.qty_for || out.which ? out : null;
+}
+
 export function ownerVoiceRequest(): Omit<VoiceRequest, 'audio_base64' | 'audio_mime' | 'text'> {
   const s = useBillStore.getState();
   const open = openBillNos(s);
@@ -243,6 +267,7 @@ export function ownerVoiceRequest(): Omit<VoiceRequest, 'audio_base64' | 'audio_
   const barcode = barcodeSource?.() ?? null;
   // Scan-fix: the open "Scan item" sheet makes every request stock intake only (server scan mode).
   const scan = useOwnerUi.getState().scanOpen;
+  const pending = scan ? scanPending() : null;
   return {
     ...(barcode ? { barcode } : {}),
     mode: 'owner',
@@ -252,6 +277,7 @@ export function ownerVoiceRequest(): Omit<VoiceRequest, 'audio_base64' | 'audio_
     today: istToday(),
     context: {
       ...(scan ? { mode: 'scan' as const } : {}),
+      ...(pending ? { pending } : {}),
       active_bill: s.active,
       open_bills: open,
       bill_lines: open.map((n) => ({

@@ -98,6 +98,56 @@ describe('client guard: an old server answers the real transcripts with add_item
   });
 });
 
+describe('scan follow-up: the question on screen rides along as context.pending', () => {
+  const GTIN = '4291261907085';
+  const which = { type: 'ask_clarification' as const, question: 'Which item is it?', options: [{ shop_product_id: 'surf', label: 'Surf' }, { shop_product_id: 'parle', label: 'Parle-G' }], spoken_phrase: 'Ten', then: 'receive_stock' as const, qty: 10, gtin: GTIN };
+
+  it('qtyPrompt -> pending.qty_for; first receive question -> pending.which (ids in chip order, qty, gtin); only in the sheet', () => {
+    useOwnerVoice.setState({ qtyPrompt: { shop_product_id: 'parle', label: 'Parle-G', expiry: '2027-01-31', gtin: GTIN }, clarifications: [which] });
+    expect(ownerVoiceRequest().context?.pending).toBeUndefined();
+    useOwnerUi.setState({ scanOpen: true });
+    expect(ownerVoiceRequest().context?.pending).toEqual({
+      qty_for: { shop_product_id: 'parle', gtin: GTIN, expiry: '2027-01-31' },
+      which: { options: ['surf', 'parle'], qty: 10, gtin: GTIN },
+    });
+    useOwnerVoice.setState({ qtyPrompt: null, clarifications: [{ ...which, then: 'query_stock' }] });
+    expect(ownerVoiceRequest().context?.pending).toBeUndefined();
+  });
+
+  it('the spoken answer is sent with pending, and the receipt clears the question; the barcode is offered to save', async () => {
+    useOwnerUi.setState({ scanOpen: true });
+    useOwnerVoice.setState({ clarifications: [which] });
+    receiveStock.mockResolvedValue({ shop_product_id: 'parle', name: parle.name, stock: 30, delta: 10, type: 'receipt', movement_id: 'm' });
+    invokeVoice.mockResolvedValue(reply([{ type: 'receive_stock', items: [{ shop_product_id: 'parle', qty: 10, gtin: GTIN }] }], 'Parle-G.', 'Stock in: 10 × Parle-G'));
+    await useOwnerVoice.getState().sendText('Parle-G.');
+    expect(invokeVoice.mock.calls[0]![0].context.pending).toEqual({ which: { options: ['surf', 'parle'], qty: 10, gtin: GTIN } });
+    expect(receiveStock).toHaveBeenCalledWith('parle', 10, expect.any(String), undefined);
+    expect(useOwnerVoice.getState().clarifications).toEqual([]);
+    expect(useOwnerVoice.getState().qtyPrompt).toBeNull();
+    expect(useOwnerVoice.getState().learnBarcode).toMatchObject({ shop_product_id: 'parle', gtin: GTIN });
+  });
+
+  it('answering "How many came in?" by voice clears the quantity chips', async () => {
+    useOwnerUi.setState({ scanOpen: true });
+    useOwnerVoice.setState({ qtyPrompt: { shop_product_id: 'parle', label: 'Parle-G' } });
+    receiveStock.mockResolvedValue({ shop_product_id: 'parle', name: parle.name, stock: 45, delta: 25, type: 'receipt', movement_id: 'm' });
+    invokeVoice.mockResolvedValue(reply([{ type: 'receive_stock', items: [{ shop_product_id: 'parle', qty: 25 }] }], 'Twenty five.', 'Stock in: 25 × Parle-G'));
+    await useOwnerVoice.getState().sendText('Twenty five.');
+    expect(invokeVoice.mock.calls[0]![0].context.pending).toEqual({ qty_for: { shop_product_id: 'parle' } });
+    expect(receiveStock).toHaveBeenCalledWith('parle', 25, expect.any(String), undefined);
+    expect(useOwnerVoice.getState().qtyPrompt).toBeNull();
+  });
+
+  it('chips still work as before (a tapped chip with the question\'s qty receives it)', async () => {
+    useOwnerUi.setState({ scanOpen: true });
+    useOwnerVoice.setState({ clarifications: [which] });
+    receiveStock.mockResolvedValue({ shop_product_id: 'surf', name: surf.name, stock: 30, delta: 10, type: 'receipt', movement_id: 'm' });
+    await useOwnerVoice.getState().pickChip(0, 'surf');
+    expect(receiveStock).toHaveBeenCalledWith('surf', 10, expect.any(String), undefined);
+    expect(useOwnerVoice.getState().clarifications).toEqual([]);
+  });
+});
+
 describe('pure pieces', () => {
   it('scanSafeIntents', () => {
     const r = scanSafeIntents([
