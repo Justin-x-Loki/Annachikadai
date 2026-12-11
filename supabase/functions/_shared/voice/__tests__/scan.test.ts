@@ -228,6 +228,10 @@ describe('scan helpers', () => {
     expect(repeatedNumber('50-50 biscuit')).toBe(50);
     expect(repeatedNumber('Parle-G fifty')).toBeNull();
     expect(repeatedNumber('rendu kilo')).toBeNull();
+    // Compound numbers are one number, never a doubt; the same compound twice is.
+    expect(repeatedNumber('Milk Bikis twenty five')).toBeNull();
+    expect(repeatedNumber('twenty five twenty five')).toBe(25);
+    expect(repeatedNumber('twenty twenty five')).toBeNull();
   });
 
   it('scanIntents drops every bill intent and turns add_items chips into receipts', () => {

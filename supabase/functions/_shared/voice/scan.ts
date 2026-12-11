@@ -21,8 +21,7 @@
 import type { Choice, Intent, IntentType } from '../contracts/intents.ts';
 import type { CatalogueItem } from '../contracts/types.ts';
 import { labelOf } from '../lang/match.ts';
-import { isDeicticWord } from '../lang/owner-phrases.ts';
-import { parseNumberToken } from '../lang/numbers.ts';
+import { isDeicticWord, readNumberAt } from '../lang/owner-phrases.ts';
 import type { ShopLang } from './segments.ts';
 import type { CandidateLine, ItemSegmentInfo, SegmentInfo } from './types.ts';
 
@@ -45,13 +44,21 @@ const named = (s: ItemSegmentInfo): boolean => !s.deictic && (s.product_phrase ?
 const bareQty = (s: ItemSegmentInfo): boolean =>
   !named(s) && s.quantity.explicit && !words(s.raw).some(isDeicticWord) && !s.new_product;
 
-/** The same number said twice in a row ("fifty fifty", "50 50", "50-50"); null when not. */
+/** The same number said twice in a row ("fifty fifty", "50 50", "50-50", "twenty five twenty five");
+ *  null when not. Compound numbers count as one ("twenty five" = 25, never a doubt). */
 export function repeatedNumber(raw: string): number | null {
   const w = words(raw);
-  for (let i = 1; i < w.length; i++) {
-    const a = parseNumberToken(w[i - 1] as string);
-    const b = parseNumberToken(w[i] as string);
-    if (a !== null && a === b) return a;
+  let prev: { value: number; end: number } | null = null;
+  for (let i = 0; i < w.length; ) {
+    const n = readNumberAt(w, i);
+    if (!n) {
+      prev = null;
+      i++;
+      continue;
+    }
+    if (prev && prev.end === i && prev.value === n.value) return n.value;
+    prev = { value: n.value, end: i + n.len };
+    i += n.len;
   }
   return null;
 }

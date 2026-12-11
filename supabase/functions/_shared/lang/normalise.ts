@@ -110,10 +110,34 @@ function nextMeaningful(raw: string[], from: number): string | undefined {
   return undefined;
 }
 
+/** Tens words ("twenty", "irupathu", "bees") whose value a following 1..9 word adds to. */
+const isTensWord = (w: string): boolean => {
+  const v = parseNumberToken(w);
+  return v !== null && !/^\d/.test(w) && v >= 20 && v <= 90 && v % 10 === 0;
+};
+/** Unit words ("five", "anju", "paanch") that complete a tens word: "twenty five" = 25. */
+const isOneToNineWord = (w: string): boolean => {
+  const v = parseNumberToken(w);
+  return v !== null && !/^\d/.test(w) && Number.isInteger(v) && v >= 1 && v <= 9;
+};
+
+/** Tokens of a phrase plus the indices that start a new comma / semicolon part ("twenty, five"). */
+function tokenizeParts(text: string): { raw: string[]; starts: Set<number> } {
+  const raw: string[] = [];
+  const starts = new Set<number>();
+  for (const part of text.replace(/(\d),(?=\d{3}(?!\d))/g, '$1').split(/[,;]+/)) {
+    starts.add(raw.length);
+    raw.push(...tokenize(part));
+  }
+  return { raw, starts };
+}
+
 /** Tokenise and classify a phrase. Idempotent: analyse(format(analyse(x))) gives the same tokens. */
 export function analyse(text: string): Tok[] {
-  const raw = tokenize(text);
+  const { raw, starts } = tokenizeParts(text);
   const out: Tok[] = [];
+  /** Index in `raw` of the tens word that made the last number token, or -1. */
+  let tensAt = -1;
   for (let i = 0; i < raw.length; i++) {
     const w = raw[i] as string;
     const prev = out[out.length - 1];
@@ -129,10 +153,19 @@ export function analyse(text: string): Tok[] {
       }
     }
     if (n !== null) {
-      if (prev && prev.k === 'num' && n < 1 && Number.isInteger(prev.v)) prev.v += n;
-      else out.push({ k: 'num', v: n });
+      // Compound number: a tens word right before a 1..9 word ("twenty five", "irupathu anju") is
+      // their sum. Not across a comma ("twenty, five"), and "fifty fifty" stays two numbers.
+      const compound = prev && prev.k === 'num' && tensAt === i - 1 && !starts.has(i) && isOneToNineWord(w);
+      tensAt = -1;
+      if (compound) prev.v += n;
+      else if (prev && prev.k === 'num' && n < 1 && Number.isInteger(prev.v)) prev.v += n;
+      else {
+        out.push({ k: 'num', v: n });
+        if (isTensWord(w)) tensAt = i;
+      }
       continue;
     }
+    tensAt = -1;
 
     const u = UNIT_WORDS[w] ?? (prev?.k === 'num' ? AFTER_NUMBER_UNITS[w] : undefined);
     if (u) {

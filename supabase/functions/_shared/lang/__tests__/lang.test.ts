@@ -845,3 +845,31 @@ describe('"do it" verb endings never become items (live test: "Bill close pannir
   });
 });
 
+
+describe('compound numbers (scan webcam test: "Twenty five more" was read as 20)', () => {
+  it('a tens word followed by a 1..9 word is their sum', () => {
+    expect(parseChunk('twenty five').quantity).toEqual({ value: 25, unit: null, explicit: true });
+    expect(parseChunk('thirty two Maggi').quantity.value).toBe(32);
+    expect(parseChunk('irupathu anju packet').quantity).toEqual({ value: 25, unit: 'pcs', explicit: true });
+    expect(parseChunk('Milk pickies twenty five more').quantity.value).toBe(25);
+    expect(normalisePhrase('ninety nine')).toBe('99');
+  });
+
+  it('never merges across a comma, a filler or digits; "fifty fifty" stays two numbers', () => {
+    expect(parseChunk('twenty, five').normalised).toBe('20 5');
+    expect(parseChunk('twenty and five').normalised).toBe('20 5');
+    expect(parseChunk('20 5').normalised).toBe('20 5');
+    expect(parseChunk('fifty fifty').normalised).toBe('50 50');
+    expect(parseChunk('twenty twenty').normalised).toBe('20 20');
+    expect(parseChunk('ten five').normalised).toBe('10 5');
+  });
+
+  it('both the counter and scan segmenters get the compound quantity', () => {
+    const counter = items(segmentUtterance('Maggi twenty five'));
+    expect(counter.map((s) => s.chunk.quantity.value)).toEqual([25]);
+    const scan = items(segmentUtterance('twenty five Parle-G', { scan: true }));
+    expect(scan.map((s) => [s.role, s.chunk.quantity.value])).toEqual([['receive_stock', 25]]);
+    // Across a piece boundary they are two numbers.
+    expect(items(segmentUtterance('Maggi twenty, five')).map((s) => s.chunk.quantity.value)).toEqual([20, 5]);
+  });
+});
