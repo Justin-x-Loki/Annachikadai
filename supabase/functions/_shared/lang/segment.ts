@@ -120,7 +120,9 @@ const RECEIVE_DROP = new Set([
 ]);
 const CLOSE_SINGLE = new Set(['close', 'closed', 'clos', 'mudinjathu', 'mudinjadhu', 'mudinchu', 'mudinjidhu', 'mudinchathu']);
 const CANCEL_SINGLE = new Set(['cancel', 'cancelled', 'canceled', 'raddu', 'radhu', 'ratthu', 'raddhu']);
-const COMMAND_TAIL = new Set(['karo', 'kardo', 'pannunga', 'pannu', 'pannungo', 'kijiye', 'please', 'pls']);
+// "do it" verb endings after a command: "Bill close panniru", "close pannidu", "band kar do".
+// They must never be read as an item ("panniru" was matched to Paneer in a live test).
+const COMMAND_TAIL = new Set(['pannu', 'pannunga', 'pannungo', 'panniru', 'pannirunga', 'pannidu', 'pannidunga', 'pannidungo', 'pannikko', 'pannikka', 'pannikkavo', 'pannikonga', 'panniko', 'pannirukken', 'panniten', 'pannitten', 'panniyachu', 'pannirlam', 'pannalam', 'seyyu', 'seiyu', 'karo', 'kardo', 'kar', 'karna', 'kariye', 'kijiye', 'kijie', 'kardijiye', 'do', 'please', 'pls']);
 
 const clean = (w: string): string => w.toLowerCase().replace(/^[^a-z0-9ऀ-෿]+|[^a-z0-9ऀ-෿]+$/g, '');
 

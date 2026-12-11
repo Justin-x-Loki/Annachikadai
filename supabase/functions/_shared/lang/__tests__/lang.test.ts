@@ -828,3 +828,20 @@ describe('native-script aliases', () => {
     expect(c?.score ?? 0).toBeLessThan(0.9);
   });
 });
+
+describe('"do it" verb endings never become items (live test: "Bill close panniru" added Paneer)', () => {
+  const phrases = ['Bill close panniru', 'Bill 1 close panniru', 'Bill one close pannidu', 'Bill 1 close pannunga', 'bill 2 close kar do', 'Bill 1 close pannikko', 'close panniru'];
+  for (const p of phrases) {
+    it(`"${p}" is only a close`, () => {
+      const segs = segmentUtterance(prenormalise(p).text);
+      expect(segs.filter((s) => s.type === 'item')).toEqual([]);
+      const cmds = segs.filter((s) => s.type === 'command').map((s) => (s as Extract<Segment, { type: 'command' }>).command.kind);
+      expect(cmds).toContain('close_bill');
+    });
+  }
+  it('"Parle-G rendu add pannikkavo" keeps one item and no stray word', () => {
+    const items = segmentUtterance(prenormalise("Parle-G rendu add pannikkavo").text).filter((s) => s.type === 'item');
+    expect(items).toHaveLength(1);
+  });
+});
+

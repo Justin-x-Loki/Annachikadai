@@ -49,6 +49,8 @@ const FILLER_LIST = [
   // give/want verbs ("do" is only a filler when it is not a number)
   'do', 'kudunga', 'kodunga', 'kodu', 'kudu', 'koduthu', 'dena', 'dijiye', 'dijie', 'deejiye', 'de', 'give', 'me',
   'i', 'want', 'need', 'get', 'venum', 'venumaa', 'vendum', 'chahiye', 'add', 'some',
+  // "do it" verb endings ("add pannikko", "close panniru", "kar do"): never part of a product name
+  'pannu', 'pannunga', 'pannungo', 'panniru', 'pannirunga', 'pannidu', 'pannidunga', 'pannidungo', 'pannikko', 'pannikka', 'pannikkavo', 'pannikonga', 'panniko', 'pannirukken', 'panniten', 'pannitten', 'panniyachu', 'pannirlam', 'pannalam', 'seyyu', 'seiyu', 'karo', 'kardo', 'kariye', 'kijiye', 'kijie', 'kardijiye',
   // customer questions: "Fortune oil irukka?", "Surf hai kya", "how much is Surf"
   'irukka', 'irukkaa', 'iruka', 'irukku', 'iruku', 'irika', 'irikka', 'irukkuma', 'hai', 'hain', 'kya', 'kaya',
   'how', 'much', 'price', 'rate', 'enna', 'evlo', 'evvalavu', 'kitna', 'kitne', 'available', 'is', 'there', 'any',
