@@ -245,6 +245,7 @@ export const hi: Messages = {
   // --- camera / product confirm ---
   'scan.title': 'आइटम दिखाइए और बोलिए',
   'scan.hint': 'नाम, रेट और गिनती बोलिए: “Amul पनीर, 90 रुपये, 10”',
+  'scan.allowOrType': 'ब्राउज़र में कैमरा चालू करने दीजिए, या बारकोड नंबर टाइप कीजिए।',
   'scan.starting': 'कैमरा खुल रहा है…',
   'scan.noCamera': 'इस फ़ोन में कैमरा नहीं मिला।',
   'scan.denied': 'कैमरा बंद है। ब्राउज़र सेटिंग में इजाज़त दीजिए।',

@@ -3,6 +3,8 @@
 // and sends it with the audio. The server call is not part of the sheet.
 import type { ReactNode, Ref } from 'react';
 
+import type { MsgKey } from '@/lib/i18n.ts';
+
 export interface CameraSheetHandle {
   /** The current frame as a base64 JPEG (no `data:` prefix), longest side at most 1024 px.
    *  Rejects when the camera is not live. */
@@ -53,6 +55,28 @@ export function cameraProblem(env: {
   if (env.isSecureContext === false && !local) return 'insecure';
   if (!env.hasGetUserMedia) return 'unsupported';
   return null;
+}
+
+const PROBLEM_TEXT: Record<CameraProblem, MsgKey> = {
+  insecure: 'scan.insecure',
+  unsupported: 'scan.unsupported',
+  denied: 'scan.denied',
+  no_camera: 'scan.noCamera',
+  failed: 'scan.failed',
+};
+
+/** How long "Starting camera…" may stand alone: after this the permission prompt is likely unanswered. */
+export const CAMERA_WAIT_MS = 4000;
+
+/**
+ * The line in the middle of the sheet while there is no picture; null once the camera is live.
+ * Denied at once, or no stream after CAMERA_WAIT_MS (an unanswered permission prompt gives no event):
+ * allow the camera, or type the barcode.
+ */
+export function cameraStatus(s: { problem: CameraProblem | null; live: boolean; waited: boolean; scanning: boolean }): MsgKey | null {
+  if (s.problem) return s.problem === 'denied' && s.scanning ? 'scan.allowOrType' : PROBLEM_TEXT[s.problem];
+  if (s.live) return null;
+  return s.waited && s.scanning ? 'scan.allowOrType' : 'scan.starting';
 }
 
 /** getUserMedia error -> problem. */

@@ -244,6 +244,7 @@ export const en = {
   // --- camera / product confirm ---
   'scan.title': 'Point at the item and speak',
   'scan.hint': 'Say the name, rate and quantity, like “Aavin paneer, 90 rupees, 10”',
+  'scan.allowOrType': 'Allow the camera in the browser, or type the barcode.',
   'scan.starting': 'Starting camera…',
   'scan.noCamera': 'No camera found on this device.',
   'scan.denied': 'Camera is blocked. Allow it in the browser settings.',

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { normalizeGtin } from '@shared/barcode.ts';
 
-import { cameraErrorProblem, cameraProblem, fitWithin, focusConstraints, supportsTorch, torchConstraints, typedGtin, videoConstraints } from '../cameraTypes.ts';
+import { CAMERA_WAIT_MS, cameraStatus, cameraErrorProblem, cameraProblem, fitWithin, focusConstraints, supportsTorch, torchConstraints, typedGtin, videoConstraints } from '../cameraTypes.ts';
 
 describe('camera helpers', () => {
   it('needs HTTPS or localhost, then getUserMedia', () => {
@@ -43,5 +43,20 @@ describe('scan-fix: camera constraints and typed barcodes', () => {
     expect(typedGtin('12345', n)).toBeNull();
     expect(typedGtin('abc', n)).toBeNull();
     expect(typedGtin('036000291452', n)).toBe('0036000291452'); // UPC-A -> 13 digits
+  });
+});
+
+describe('live fix 7: the sheet without a camera picture', () => {
+  const at = (o: Partial<Parameters<typeof cameraStatus>[0]>) => cameraStatus({ problem: null, live: false, waited: false, scanning: true, ...o });
+  it('an unanswered permission prompt: after 4 s, allow the camera or type the barcode', () => {
+    expect(CAMERA_WAIT_MS).toBe(4000);
+    expect(at({})).toBe('scan.starting');
+    expect(at({ waited: true })).toBe('scan.allowOrType');
+    expect(at({ waited: true, live: true })).toBeNull();
+  });
+  it('a denied permission says the same at once; other problems keep their own line', () => {
+    expect(at({ problem: 'denied' })).toBe('scan.allowOrType');
+    expect(at({ problem: 'no_camera', waited: true })).toBe('scan.noCamera');
+    expect(at({ problem: 'denied', scanning: false })).toBe('scan.denied');
   });
 });

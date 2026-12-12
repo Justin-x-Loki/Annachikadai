@@ -9,8 +9,18 @@ import { Modal, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { normalizeGtin } from '@shared/barcode.ts';
 
-import { useT, type MsgKey } from '@/lib/i18n';
-import { colors, fonts, fontSize, Icon, PressableScale, radius, space, useTalkTexts, ms } from '@/ui';
+import { useT } from '@/lib/i18n';
+import {
+  colors,
+  fonts,
+  fontSize,
+  Icon,
+  PressableScale,
+  radius,
+  space,
+  useTalkTexts,
+  ms,
+} from '@/ui';
 import { BarcodeDebouncer } from '@/voice/barcodeDebounce';
 import {
   createBarcodeDetector,
@@ -22,8 +32,10 @@ import { nextScanDelay } from '@/voice/barcodeFrames';
 import { TalkButton } from '@/voice/TalkButton';
 
 import {
+  CAMERA_WAIT_MS,
   cameraErrorProblem,
   cameraProblem,
+  cameraStatus,
   fitWithin,
   focusConstraints,
   supportsTorch,
@@ -37,14 +49,6 @@ import {
 import { useOwnerVoice } from './ownerVoice';
 
 export type { CameraSheetHandle, CameraSheetProps } from './cameraTypes';
-
-const PROBLEM_TEXT: Record<CameraProblem, MsgKey> = {
-  insecure: 'scan.insecure',
-  unsupported: 'scan.unsupported',
-  denied: 'scan.denied',
-  no_camera: 'scan.noCamera',
-  failed: 'scan.failed',
-};
 
 export function CameraSheet(props: CameraSheetProps) {
   return (
@@ -81,6 +85,7 @@ function Live({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [problem, setProblem] = useState<CameraProblem | null>(initialProblem);
   const [live, setLive] = useState(false);
+  const [waited, setWaited] = useState(false);
   const debouncer = useRef(new BarcodeDebouncer());
   const onBarcodeRef = useRef(onBarcode);
   useEffect(() => {
@@ -151,6 +156,13 @@ function Live({
     };
   }, [problem]);
 
+  // A permission prompt nobody answers gives no event at all: say so after a few seconds.
+  useEffect(() => {
+    if (live || problem) return;
+    const timer = setTimeout(() => setWaited(true), CAMERA_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [live, problem]);
+
   // Barcodes while the preview is live: one detection at a time, each result validated; a code
   // counts after 3 agreeing frames from the zxing decoders (2 from the platform detector) with no
   // other code in between, and is dropped once out of view for 8 s. The rate adapts to how long a
@@ -161,6 +173,8 @@ function Live({
     let timer: ReturnType<typeof setTimeout> | null = null;
     const deb = debouncer.current;
     deb.reset();
+    // A barcode typed while the camera was still waiting for permission stays.
+    if (shownRef.current) deb.force(shownRef.current, Date.now());
     void createBarcodeDetector().then((det) => {
       if (stopped || !det) return;
       detectorRef.current = det;
@@ -280,6 +294,8 @@ function Live({
     [live, scanning, t],
   );
 
+  const status = cameraStatus({ problem, live, waited, scanning });
+
   return (
     <View style={styles.root} testID="camera-sheet">
       {problem ? null : (
@@ -320,19 +336,19 @@ function Live({
         </PressableScale>
       </View>
       {/* Barcode tools live under the title, not in the bottom panel, so a confirm card never pushes
-          the talk button off a phone screen. */}
-      {scanning && live && !hideTools ? (
+          the talk button off a phone screen. "Type barcode" needs no camera: there from the start. */}
+      {scanning && !hideTools ? (
         <View style={styles.toolBar}>
-          {scanning && live ? (
-            <View style={styles.tools}>
-              <PressableScale
-                accessibilityRole="button"
-                onPress={() => setTyping((x) => !x)}
-                style={styles.tool}
-                testID="scan-type"
-              >
-                <Text style={styles.toolText}>{t('scan.typeBarcode')}</Text>
-              </PressableScale>
+          <View style={styles.tools}>
+            <PressableScale
+              accessibilityRole="button"
+              onPress={() => setTyping((x) => !x)}
+              style={styles.tool}
+              testID="scan-type"
+            >
+              <Text style={styles.toolText}>{t('scan.typeBarcode')}</Text>
+            </PressableScale>
+            {live ? (
               <PressableScale
                 accessibilityRole="button"
                 accessibilityState={{ busy: capturing }}
@@ -343,21 +359,21 @@ function Live({
                 <Icon name="camera" size={18} color="#FFFFFF" />
                 <Text style={styles.toolText}>{t('scan.capture')}</Text>
               </PressableScale>
-              {torch !== 'none' ? (
-                <PressableScale
-                  accessibilityRole="switch"
-                  aria-checked={torch === 'on'}
-                  onPress={() => void toggleTorch()}
-                  style={[styles.tool, torch === 'on' && styles.toolOn]}
-                  testID="scan-torch"
-                >
-                  <Text style={styles.toolText}>
-                    {t(torch === 'on' ? 'scan.torchOff' : 'scan.torchOn')}
-                  </Text>
-                </PressableScale>
-              ) : null}
-            </View>
-          ) : null}
+            ) : null}
+            {live && torch !== 'none' ? (
+              <PressableScale
+                accessibilityRole="switch"
+                aria-checked={torch === 'on'}
+                onPress={() => void toggleTorch()}
+                style={[styles.tool, torch === 'on' && styles.toolOn]}
+                testID="scan-torch"
+              >
+                <Text style={styles.toolText}>
+                  {t(torch === 'on' ? 'scan.torchOff' : 'scan.torchOn')}
+                </Text>
+              </PressableScale>
+            ) : null}
+          </View>
           {typing ? (
             <View style={styles.typeRow}>
               <TextInput
@@ -392,13 +408,13 @@ function Live({
       ) : null}
 
       <View style={styles.middle} pointerEvents="box-none">
-        {problem ? (
+        {status && status !== 'scan.starting' ? (
           <View style={styles.problem} testID="camera-problem">
             <Icon name="camera" size={40} color="#FFFFFF" />
-            <Text style={styles.problemText}>{t(PROBLEM_TEXT[problem])}</Text>
+            <Text style={styles.problemText}>{t(status)}</Text>
           </View>
-        ) : !live ? (
-          <Text style={styles.starting}>{t('scan.starting')}</Text>
+        ) : status ? (
+          <Text style={styles.starting}>{t(status)}</Text>
         ) : scanning ? (
           <View style={styles.guideWrap} pointerEvents="none">
             <View style={styles.guide} testID="scan-guide" />
