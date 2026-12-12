@@ -248,13 +248,12 @@ describe('pipeline: deterministic fast path', () => {
     expect(Object.keys(slow.response).sort()).toEqual(Object.keys(fast.response).sort());
   });
 
-  it('makes exactly one LLM call for "Surf hatao"', async () => {
+  it('"Surf hatao" takes the Surf line off without the LLM (live fix 1)', async () => {
     const context = { active_bill: 1, open_bills: [1], bill_lines: [{ bill_no: 1, lines: [{ shop_product_id: 'sp-surf500', name: 'Surf Excel 500 g', qty: 1 }] }] };
     const mock = fetchMock({ llm: () => [{ name: 'remove_item', args: { target: 'sp-surf500' } }] });
     const { response } = await run({ text: 'Surf hatao', context }, mock);
-    expect(mock.llmCalls()).toBe(1);
-    expect(response.fast_path).toBe(false);
-    expect(response.model).toBe('anthropic/claude-haiku-5.5');
+    expect(mock.llmCalls()).toBe(0);
+    expect(response.fast_path).toBe(true);
     expect(response.intents).toEqual([{ type: 'remove_item', target: 'sp-surf500' }]);
   });
 
@@ -288,7 +287,8 @@ describe('pipeline: deterministic fast path', () => {
   });
 
   it('still asks the LLM for every context-dependent word', async () => {
-    for (const word of ['hatao', 'remove', 'aakku', 'karo', 'last', 'illa', 'nahi', 'change']) {
+    // "hatao" / "remove" after an item are settled without it since live fix 1 (live-fixes.test.ts).
+    for (const word of ['aakku', 'karo', 'last', 'illa', 'nahi', 'change']) {
       expect(CONTEXT_WORDS.has(word)).toBe(true);
       clearCatalogueCache();
       const mock = fetchMock({ llm: () => [] });

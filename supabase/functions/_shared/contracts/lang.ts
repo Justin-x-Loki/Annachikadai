@@ -40,6 +40,10 @@ export type Command =
   | { kind: 'switch_bill'; bill_no: BillNo }
   | { kind: 'close_bill'; bill_no: BillNo | null }
   | { kind: 'cancel_bill'; bill_no: BillNo | null }
+  /** Owner: "last item cancel", "kadaisi item venaam", "adha venaam": the bill's last line. */
+  | { kind: 'remove_last'; bill_no: BillNo | null }
+  /** Owner: a remove word with nothing clear to remove ("cancel", "ellaam venaam"): ask, change nothing. */
+  | { kind: 'remove_unclear' }
   | { kind: 'order_ready'; order_code: string }
   | { kind: 'order_pickup'; order_code: string }
   /** `inferred`: the speaker said only "paid" / "payment done", no mode. */
@@ -54,9 +58,10 @@ export type Command =
  * What an item chunk is for, when the words around it say so (owner mode only; ignored for customers):
  *  - stock_query:   "Surf evlo irukku?", "Surf kitna bacha?", "how many Surf"
  *  - receive_stock: "maal aaya, pathu Surf", "10 Surf aaya", "stock vandhachu 5 Fortune"
+ *  - remove:        "Maggi venaam", "Surf remove pannu", "Parle-G cancel": take that line off the bill
  * Absent = an ordinary item to add to the bill / cart.
  */
-export type ItemRole = 'stock_query' | 'receive_stock' | 'set_price' | 'add_product';
+export type ItemRole = 'stock_query' | 'receive_stock' | 'set_price' | 'add_product' | 'remove';
 
 /**
  * Round 4: a new item as spoken ("pudhu item add pannu: Tiger biscuit, anju rubai, irupadhu packet").
@@ -94,6 +99,8 @@ export type Segment =
       new_product?: NewProductDraft;
       /** receive_stock / add_product: only "idha" / "ye" / "this" named the product (camera path). */
       deictic?: boolean;
+      /** role 'remove': the bill named with it ("Bill 2 Maggi cancel"); absent = the active bill. */
+      bill_no?: BillNo;
     };
 
 export type MatchSource = 'alias_exact' | 'alias_prefix' | 'fuzzy';

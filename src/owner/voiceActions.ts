@@ -651,6 +651,8 @@ export function clarificationChoice(c: Clarification, choiceId: Uuid, deps: Pick
       return {
         steps: [{ kind: 'bills', intents: [{ type: 'set_qty', ...(c.bill_no ? { bill_no: c.bill_no } : {}), shop_product_id: choiceId, qty: c.qty ?? 1 }] }],
       };
+    case 'remove_item':
+      return { steps: [{ kind: 'bills', intents: [{ type: 'remove_item', ...(c.bill_no ? { bill_no: c.bill_no } : {}), target: choiceId }] }] };
     case 'set_price':
       // The chip is the confirmation: no second "confirm?" for the price.
       return c.price_paise ? { steps: [{ kind: 'set_price', intent: { type: 'set_price', shop_product_id: choiceId, price_paise: c.price_paise } }] } : { askAgain: true };
@@ -701,7 +703,7 @@ export function lastActionOf(
  *  "close" -> no; anything longer -> null. The server's card words (new-item.ts cardAnswer) are a
  *  subset of these. */
 const YES = new Set(['seri', 'sari', 'sariya', 'seriya', 'ok', 'okay', 'okey', 'haan', 'han', 'haa', 'ha', 'haanji', 'ji', 'yes', 'yeah', 'yep', 'confirm', 'confirmed', 'save', 'add', 'aama', 'aamaa', 'aam', 'theek', 'thik', 'done', 'podu', 'சரி', 'ஆமா', 'ஆமாம்', 'ஓகே', 'हाँ', 'हां', 'हा', 'ठीक', 'ओके', 'जी']);
-const NO = new Set(['venda', 'vendaam', 'vendam', 'vendaa', 'nahi', 'nahin', 'nai', 'na', 'no', 'nope', 'cancel', 'illa', 'illai', 'rehne', 'close', 'வேண்டாம்', 'வேணாம்', 'இல்லை', 'नहीं', 'नही', 'ना', 'रद्द']);
+const NO = new Set(['venda', 'vendaam', 'vendam', 'vendaa', 'venaam', 'venam', 'nahi', 'nahin', 'nai', 'na', 'no', 'nope', 'cancel', 'illa', 'illai', 'rehne', 'close', 'வேண்டாம்', 'வேணாம்', 'இல்லை', 'नहीं', 'नही', 'ना', 'रद्द']);
 const FILLER = new Set(['hai', 'pannu', 'pannunga', 'pannidu', 'pannikko', 'karo', 'kar', 'do', 'it', 'please', 'sir', 'anna', 'bhai', 'है', 'करो', 'பண்ணு']);
 export function yesNo(text: string): 'yes' | 'no' | null {
   const words = text

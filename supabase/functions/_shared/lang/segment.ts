@@ -36,6 +36,7 @@ import type { BillNo, PaymentMode } from '../contracts/types.ts';
 import { isFillerWord, isSizeWord, isUnitWord, parseChunk } from './normalise.ts';
 import { isAmbiguousNumberWord, parseNumber, parseNumberToken } from './numbers.ts';
 import { indiaToday, parseSpokenDate } from './dates.ts';
+import { hasRemoveWord, isOnlyRemoveWords, isRefusal, parseRemovePiece } from './remove-phrases.ts';
 import {
   findExpiryMarker,
   isDeicticWord,
@@ -490,6 +491,21 @@ export interface SegmentOptions {
   scan?: boolean;
 }
 
+/** Speech-to-text puts stops where it likes: "Last item. Cancel.", "Bill 2, cancel", "rendu Maggi,
+ *  venaam". A piece that is only a remove word belongs to the piece before it. */
+function joinRemoveWords(pieces: string[]): string[] {
+  const out: string[] = [];
+  for (const p of pieces) {
+    const prev = out[out.length - 1];
+    const words = (t: string): string[] => t.split(/\s+/).map(clean).filter(Boolean);
+    if (prev !== undefined && isOnlyRemoveWords(words(p)) && !hasRemoveWord(words(prev))) out[out.length - 1] = `${prev} ${p}`;
+    // "no, Surf hatao": the "no" before it names nothing.
+    else if (prev !== undefined && hasRemoveWord(words(p)) && isRefusal(words(prev))) out[out.length - 1] = p;
+    else out.push(p);
+  }
+  return out;
+}
+
 const isCommandWord = (cl: string[], i: number): boolean =>
   !!(tryOrderReady(cl, i) ?? tryOrderPickup(cl, i) ?? (BILL_WORDS.has(cl[i] ?? '') ? tryBill(cl, i) : null) ?? tryBareClose(cl, i));
 
@@ -532,7 +548,8 @@ export function segmentUtterance(text: string, opts: SegmentOptions = {}): Segme
     if (deictic) seg.deictic = true;
     draft = null;
   };
-  for (const rawPiece of splitPieces(text)) {
+  const pieces = splitPieces(text);
+  for (const rawPiece of owner && !scan ? joinRemoveWords(pieces) : pieces) {
     const piece = scan ? rawPiece.replace(SCAN_BARCODE_RE, ' idha ').replace(SCAN_THIS_ONE_RE, ' $1 ').replace(SCAN_ON_BILL_RE, ' ').trim() : rawPiece;
     if (!piece) continue;
     let words = piece.split(/\s+/).filter(Boolean);
@@ -590,6 +607,20 @@ export function segmentUtterance(text: string, opts: SegmentOptions = {}): Segme
           cl.push('idha');
         }
         if (words.length === 0) continue;
+      }
+      // Live bug: "last item cancel" cancelled the whole bill. Remove words are read here, before any
+      // bill command (remove-phrases.ts): the bill, its last line, the named line, or a question.
+      const removals = !scan && !isStockQueryPiece(cl) && !isReceivePiece(cl) ? parseRemovePiece(words, cl) : null;
+      if (removals) {
+        finishDraft();
+        const raw = words.join(' ');
+        for (const r of removals) {
+          if (r.kind === 'cancel_bill') out.push({ type: 'command', raw, command: { kind: 'cancel_bill', bill_no: r.bill_no } });
+          else if (r.kind === 'remove_last') out.push({ type: 'command', raw, command: { kind: 'remove_last', bill_no: r.bill_no } });
+          else if (r.kind === 'unclear') out.push({ type: 'command', raw, command: { kind: 'remove_unclear' } });
+          else out.push({ type: 'item', raw, chunk: parseChunk(r.words.join(' ')), role: 'remove', ...(r.bill_no ? { bill_no: r.bill_no } : {}) });
+        }
+        continue;
       }
       const price = cl.length && !isStockQueryPiece(cl) ? parsePricePiece(words, cl) : null;
       if (price) {
@@ -650,6 +681,8 @@ export function segmentUtterance(text: string, opts: SegmentOptions = {}): Segme
         (buf.length === 0 ? (tryPay(cl, i) ?? tryBriefing(cl, i)) : null);
       if (m) {
         flush();
+        // A cancel word that does not name the bill never cancels it (see remove-phrases.ts).
+        if (m.command?.kind === 'cancel_bill' && owner && !scan && !cl.some((w) => BILL_WORDS.has(w))) m.command = { kind: 'remove_unclear' };
         if (m.command) {
           finishDraft();
           out.push({ type: 'command', raw: words.slice(i, i + m.len).join(' '), command: m.command });

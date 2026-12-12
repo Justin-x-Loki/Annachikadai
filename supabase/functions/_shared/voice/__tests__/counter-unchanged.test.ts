@@ -82,6 +82,12 @@ const ask = (intents: readonly Intent[]) => intents.find((i): i is Extract<Inten
 /** Reliability fixes: counter utterances whose result changed on purpose, each with its new check.
  *  Before -> after (and why) is listed in /home/claude/repo/handoff-reliability.md. */
 const RELIABILITY_CHANGED: Record<string, (intents: Intent[], key: string) => void> = {
+  // Live fix 1: no Surf on the (empty) bill: one line saying so, without the model (was: "Which one
+  // did you mean?" with Surf chips that would ADD it).
+  'no, Surf hatao': (intents, k) => {
+    expect(types(intents), k).toEqual(['ask_clarification']);
+    expect(ask(intents), k).toMatchObject({ question: 'Bill 1 is empty. Nothing to remove.', options: [] });
+  },
   // Fix 1: a doubled number is never a quantity. Main catalogue: same question, the text model is no
   // longer asked (llm 1 -> 0). Scan catalogue: was add_items 50 x Good Day (the production bug).
   'Britannia fifty fifty': (intents, k) => {

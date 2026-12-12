@@ -181,7 +181,8 @@ const WORDS: Record<Language, Words> = {
 export type ClarifyKind =
   | 'which' | 'repeat' | 'quantity' | 'price' | 'name' | 'scan_qty' | 'scan_big' | 'scan_which' | 'scan_only' | 'scan_one'
   | 'scan_which_new' | 'scan_hint' | 'scan_bill_qty' | 'scan_bill_point' | 'scan_bill_unknown' | 'scan_bill_only'
-  | 'scan_linked' | 'scan_stock_bill' | 'voice_expiry' | 'voice_offer';
+  | 'scan_linked' | 'scan_stock_bill' | 'voice_expiry' | 'voice_offer'
+  | 'remove_what' | 'remove_which' | 'remove_qty' | 'remove_absent' | 'remove_empty';
 
 const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
   en: {
@@ -205,6 +206,11 @@ const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
     scan_stock_bill: 'This camera is for receiving stock. To add to a bill, open the camera from the bill page.',
     voice_expiry: 'To set an expiry date, say it when stock comes in, or use the Stock screen.',
     voice_offer: 'Discounts, offers and damaged stock are not supported by voice yet. Nothing was added.',
+    remove_what: 'Remove what? Say the item name, “last item cancel” or “bill cancel”. Nothing was changed.',
+    remove_which: 'Which one should I remove?',
+    remove_qty: 'Bill {n} has {qty} × {item}. Tap it to remove the whole line.',
+    remove_absent: '{item} is not on Bill {n}. Nothing was removed.',
+    remove_empty: 'Bill {n} is empty. Nothing to remove.',
   },
   ta: {
     which: 'எது வேணும்?',
@@ -227,6 +233,11 @@ const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
     scan_stock_bill: 'இந்த கேமரா ஸ்டாக் வரவுக்கு. பில்லில் சேர்க்க, பில் பக்கத்திலிருந்து கேமராவைத் திறங்க.',
     voice_expiry: 'காலாவதி தேதியை ஸ்டாக் வரும்போதே சொல்லுங்க, இல்லை ஸ்டாக் திரையில போடுங்க.',
     voice_offer: 'தள்ளுபடி, ஆஃபர், சேதமான ஸ்டாக் இன்னும் குரல் வழியா செய்ய முடியாது. எதுவும் சேர்க்கல.',
+    remove_what: 'எதை எடுக்கணும்? பொருளின் பெயர், “last item cancel” இல்லை “bill cancel”னு சொல்லுங்க. எதுவும் மாறல.',
+    remove_which: 'எதை எடுக்கணும்?',
+    remove_qty: 'பில் {n}-ல {item} {qty} இருக்கு. முழுசா எடுக்க அதைத் தொடுங்க.',
+    remove_absent: '{item} பில் {n}-ல இல்லை. எதுவும் எடுக்கல.',
+    remove_empty: 'பில் {n} காலியா இருக்கு. எடுக்க எதுவும் இல்லை.',
   },
   hi: {
     which: 'कौन सा चाहिए?',
@@ -249,11 +260,17 @@ const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
     scan_stock_bill: 'यह कैमरा स्टॉक आने के लिए है। बिल में जोड़ने के लिए बिल पेज से कैमरा खोलिए।',
     voice_expiry: 'एक्सपायरी डेट स्टॉक आते समय बोलिए, या स्टॉक स्क्रीन पर डालिए।',
     voice_offer: 'छूट, ऑफ़र और खराब माल अभी आवाज़ से नहीं होता। कुछ नहीं जोड़ा।',
+    remove_what: 'क्या हटाना है? आइटम का नाम, “last item cancel” या “bill cancel” बोलिए। कुछ नहीं बदला।',
+    remove_which: 'कौन सा हटाना है?',
+    remove_qty: 'बिल {n} में {item} {qty} है। पूरा हटाने के लिए उसे दबाइए।',
+    remove_absent: '{item} बिल {n} में नहीं है। कुछ नहीं हटाया।',
+    remove_empty: 'बिल {n} खाली है। हटाने को कुछ नहीं।',
   },
 };
 
-export function clarifyText(language: Language, kind: ClarifyKind): string {
-  return CLARIFY[language][kind];
+/** `vars` fill the {item} / {n} / {qty} of the texts that name an item or a bill. */
+export function clarifyText(language: Language, kind: ClarifyKind, vars: Readonly<Record<string, string | number>> = {}): string {
+  return CLARIFY[language][kind].replace(/\{(\w+)\}/g, (all, k: string) => (vars[k] === undefined ? all : String(vars[k])));
 }
 
 /** Every string a clarification question can be, for tests and for clients that want to map them. */

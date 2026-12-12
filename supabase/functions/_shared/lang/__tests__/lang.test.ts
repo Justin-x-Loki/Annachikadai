@@ -108,7 +108,9 @@ describe('segment', () => {
     expect(cmd('mudinjathu')).toEqual({ kind: 'close_bill', bill_no: null });
     expect(cmd('band karo')).toEqual({ kind: 'close_bill', bill_no: null });
     expect(cmd('Bill 2 cancel')).toEqual({ kind: 'cancel_bill', bill_no: 2 });
-    expect(cmd('cancel')).toEqual({ kind: 'cancel_bill', bill_no: null });
+    expect(cmd('bill cancel')).toEqual({ kind: 'cancel_bill', bill_no: null });
+    // Live fix 1: "cancel" alone names no bill: it is asked about, never a cancel.
+    expect(cmd('cancel')).toEqual({ kind: 'remove_unclear' });
     expect(cmd('bill rendu')).toEqual({ kind: 'switch_bill', bill_no: 2 });
     expect(cmd('bill do')).toEqual({ kind: 'switch_bill', bill_no: 2 });
     expect(cmd('bill number 3')).toEqual({ kind: 'switch_bill', bill_no: 3 });

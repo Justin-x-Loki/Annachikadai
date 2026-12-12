@@ -94,6 +94,8 @@ export interface ValidateInput {
   brands?: readonly string[];
   /** Scan-fix: the "Scan item" sheet is open (stock intake only; see scan.ts). */
   scan?: boolean;
+  /** The words said (normalised): a cancel the model proposes must be named in them. */
+  transcript?: string;
   /** The counter heard "new item" (pipeline.ts): an add_product never turns into a receipt. */
   keepNewItems?: boolean;
 }
@@ -246,7 +248,7 @@ interface ClarifyArgs {
   first?: Choice;
   kind?: ClarifyKind;
   /** What the chip does when tapped (default add_items). */
-  then?: 'add_items' | 'set_qty' | 'query_stock' | 'receive_stock' | 'set_price';
+  then?: 'add_items' | 'set_qty' | 'query_stock' | 'receive_stock' | 'set_price' | 'remove_item';
   /** Quantity heard, applied to the chosen option. */
   qty?: number;
   /** Rate heard (then 'set_price'). */
@@ -257,6 +259,10 @@ interface ClarifyArgs {
   options?: Choice[];
   /** Do not pad with common items. */
   noPad?: boolean;
+  /** Words for the {item} / {n} / {qty} of the question. */
+  vars?: Readonly<Record<string, string | number>>;
+  /** The bill the chip acts on. */
+  billNo?: number;
 }
 
 /** Clarification with a fixed localised question; options = best candidates of the segment, padded. */
@@ -274,13 +280,14 @@ function clarification(pool: Pool, a: ClarifyArgs = {}): PositionedIntent {
     position: list?.index ?? Number.MAX_SAFE_INTEGER,
     intent: {
       type: 'ask_clarification',
-      question: clarifyText(pool.language, a.kind ?? (own.length ? 'which' : 'repeat')),
+      question: clarifyText(pool.language, a.kind ?? (own.length ? 'which' : 'repeat'), a.vars),
       options,
       spoken_phrase: spoken,
       then: a.then ?? 'add_items',
       ...(a.qty !== undefined && a.qty > 0 ? { qty: a.qty } : {}),
       ...(a.price !== undefined && PriceSchema.safeParse(a.price).success ? { price_paise: a.price } : {}),
       ...(a.expiry ? { expiry: a.expiry } : {}),
+      ...(validBillNo(a.billNo) ? { bill_no: a.billNo } : {}),
     },
   };
 }
@@ -554,6 +561,13 @@ function validateCall(call: ProposedCall, input: ValidateInput, pool: Pool, note
     return null;
   }
   const intent = parsed.data;
+  if (intent.type === 'cancel_bill' && !namesBillToCancel(input)) {
+    // Live bug: "last item cancel" came back as cancel_bill and took 6 lines with it. Only words that
+    // name the bill cancel it (segment.ts reads those itself); anything else is asked.
+    notes.push('cancel_bill: the bill was not named, dropped');
+    const asked = input.segments.some((s) => (s.type === 'item' ? s.role === 'remove' : s.command.kind === 'remove_last' || s.command.kind === 'remove_unclear'));
+    return asked ? [] : [clarification(pool, { kind: 'remove_what', options: [], noPad: true, then: 'remove_item', phrase: input.transcript })];
+  }
   if (mode === 'customer' && 'bill_no' in intent) delete (intent as { bill_no?: number }).bill_no;
   if (intent.type === 'remove_item' && intent.target !== 'last' && !pool.labels.has(intent.target)) {
     notes.push(`remove_item: unknown id ${intent.target}`);
@@ -570,6 +584,86 @@ function validateCall(call: ProposedCall, input: ValidateInput, pool: Pool, note
   }
   const ids = intent.type === 'remove_item' && intent.target !== 'last' ? [intent.target] : intent.type === 'set_qty' ? [intent.shop_product_id] : [];
   return [{ intent, position: ids.length ? positionOf(pool, ids) : Number.MAX_SAFE_INTEGER }];
+}
+
+/** Do the words name the bill itself ("bill", not "bill-la …") and no item? */
+function namesBillToCancel(input: ValidateInput): boolean {
+  const text = (input.transcript ?? input.segments.map((s) => s.raw).join(' ')).toLowerCase();
+  if (!/\b(bill|bil|bills|beel)\b(?![\s-]*(?:\d[\s-]*)?(?:la|le|il|ile|lendhu|lerndhu|irundhu|irunthu|mein|me|se)\b)/.test(text)) return false;
+  if (/\b(last|kadaisi|kadasi|pichla|pichhla|aakhri|akhri|item)\b/.test(text)) return false;
+  return !input.segments.some((s) => s.type === 'item' && (s.candidates[0]?.score ?? 0) >= WEAK_SCORE);
+}
+
+/**
+ * "Take it off" at the counter, settled without the model: the last line, the line the words name, or
+ * a question. Only a line that is on the bill (or was added earlier in the same sentence) is removed.
+ */
+function removeIntents(input: ValidateInput, pool: Pool, notes: string[]): PositionedIntent[] {
+  const ctx = input.context;
+  const out: PositionedIntent[] = [];
+  let active = ctx.active_bill ?? (ctx.open_bills.length === 1 ? ctx.open_bills[0] : undefined) ?? 1;
+  const bills = new Map<number, { shop_product_id: string; name: string; qty: number }[]>();
+  for (const b of ctx.bill_lines ?? []) bills.set(b.bill_no, [...b.lines]);
+  const linesOf = (n: number): { shop_product_id: string; name: string; qty: number }[] => {
+    const cur = bills.get(n) ?? [];
+    bills.set(n, cur);
+    return cur;
+  };
+  const ask = (index: number, raw: string, n: number, a: Omit<ClarifyArgs, 'index' | 'phrase'>): void => {
+    const c = clarification(pool, { options: [], ...a, noPad: true, then: 'remove_item', phrase: raw, billNo: n });
+    out.push({ ...c, position: index });
+  };
+  for (const s of input.segments) {
+    if (s.type === 'command') {
+      const c = s.command;
+      if (c.kind === 'switch_bill') active = c.bill_no;
+      else if (c.kind === 'remove_unclear') ask(s.index, s.raw, active, { kind: 'remove_what' });
+      else if (c.kind === 'remove_last') {
+        const n = c.bill_no ?? active;
+        const lines = linesOf(n);
+        if (lines.length === 0) ask(s.index, s.raw, n, { kind: 'remove_empty', vars: { n } });
+        else {
+          lines.pop();
+          out.push({ position: s.index, intent: { type: 'remove_item', ...(c.bill_no ? { bill_no: c.bill_no } : {}), target: 'last' } });
+        }
+      }
+      continue;
+    }
+    const best = s.candidates[0];
+    if (s.role !== 'remove') {
+      // Added earlier in this sentence: it can be taken off again.
+      if (!s.role && best && !linesOf(active).some((l) => l.shop_product_id === best.shop_product_id)) linesOf(active).push({ shop_product_id: best.shop_product_id, name: best.label, qty: best.qty });
+      continue;
+    }
+    const n = s.remove_bill ?? active;
+    const lines = linesOf(n);
+    const spoken = s.product_phrase || s.raw;
+    if (lines.length === 0) {
+      ask(s.index, s.raw, n, { kind: 'remove_empty', vars: { n } });
+      continue;
+    }
+    const chip = (l: { shop_product_id: string; name: string }): Choice => ({ shop_product_id: l.shop_product_id, label: pool.labels.get(l.shop_product_id) ?? l.name });
+    const isSure = (id: string): boolean => (s.on_bill?.sure.includes(id) ?? false) || (best?.shop_product_id === id && best.score >= LOW_CONFIDENCE);
+    const sure = lines.filter((l) => isSure(l.shop_product_id));
+    const maybe = sure.length ? [] : lines.filter((l) => s.on_bill?.maybe.includes(l.shop_product_id));
+    if (sure.length !== 1) {
+      const options = (sure.length ? sure : maybe).map(chip);
+      notes.push(`remove "${s.raw}": ${sure.length || maybe.length} lines could be meant`);
+      if (options.length) ask(s.index, s.raw, n, { kind: 'remove_which', options });
+      else ask(s.index, s.raw, n, { kind: 'remove_absent', vars: { item: best && best.score >= LOW_CONFIDENCE && best.locked ? best.label : spoken, n } });
+      continue;
+    }
+    const line = sure[0] as { shop_product_id: string; name: string; qty: number };
+    // "rendu Maggi cancel" with five on the bill: the whole line, or two of them? Ask.
+    const heard = s.quantity.explicit ? (s.candidates.find((c) => c.shop_product_id === line.shop_product_id)?.qty ?? s.quantity.value) : null;
+    if (heard !== null && !(s.quantity.unit !== null && MEASURE.has(s.quantity.unit) && best?.unit === 'pcs') && heard !== line.qty) {
+      ask(s.index, s.raw, n, { kind: 'remove_qty', options: [chip(line)], vars: { item: chip(line).label, n, qty: line.qty } });
+      continue;
+    }
+    lines.splice(lines.indexOf(line), 1);
+    out.push({ position: s.index, intent: { type: 'remove_item', ...(s.remove_bill ? { bill_no: s.remove_bill } : {}), target: line.shop_product_id } });
+  }
+  return out;
 }
 
 /** Bill commands that segment.ts recognised deterministically, as intents in spoken order (owner only). */
@@ -650,7 +744,7 @@ export function roleIntents(pool: Pool, notes: string[]): PositionedIntent[] {
   };
   for (const l of pool.lists) {
     if (l.role !== 'receive_stock') flush();
-    if (!l.role) continue;
+    if (!l.role || l.role === 'remove') continue;
     const best = l.candidates[0];
     const usable = best !== undefined && best.score >= WEAK_SCORE;
     if (l.role === 'stock_query') {
@@ -911,7 +1005,7 @@ export function validateCalls(input: ValidateInput): ValidateResult {
   const pool = buildPool(input);
   const deterministic = input.mode === 'owner' ? commandIntents(input.segments, input.context) : [];
   const handled = new Set<IntentType>(deterministic.map((d) => d.intent.type));
-  const out: PositionedIntent[] = input.mode === 'owner' ? roleIntents(pool, notes) : [];
+  const out: PositionedIntent[] = input.mode === 'owner' ? [...roleIntents(pool, notes), ...removeIntents(input, pool, notes)] : [];
 
   for (const call of input.calls) {
     const result = validateCall(call, input, pool, notes);

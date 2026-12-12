@@ -132,6 +132,17 @@ export function labelOf(item: CatalogueItem): string {
 
 const stripPack = (name: string): string => name.replace(/\s*\d+(\.\d+)?\s*(kg|g|gm|l|ltr|litre|liter|ml|pcs)\s*$/i, '').trim();
 
+/** Packs of one product share this key ("Surf Excel 500 g" and "Surf Excel 1 kg"). */
+export function familyKey(item: CatalogueItem): string {
+  return item.pack_size === null ? `loose:${item.product_id}` : `${(item.brand ?? '').toLowerCase()}|${stripPack(item.name).toLowerCase()}`;
+}
+
+/** Is this item's pack exactly the size said ("500 g", "half kilo")? */
+export function packMatches(item: CatalogueItem, size: { value: number; unit: Unit }): boolean {
+  if (item.pack_size === null || !dimOf(size.unit) || dimOf(size.unit) !== dimOf(item.unit)) return false;
+  return Math.abs(baseOf(item.pack_size, item.unit) - baseOf(size.value, size.unit)) < 1e-6;
+}
+
 interface Entry {
   item: CatalogueItem;
   idx: number;
@@ -158,10 +169,7 @@ const FIELD_WEIGHT = { name: 1, brand: 1, alias: 0.95, category: 0.8 } as const;
 
 export function buildMatcher(catalogue: CatalogueItem[], aliases: Alias[]): Matcher {
   const entries: Entry[] = catalogue.map((item, idx) => {
-    const base = stripPack(item.name);
-    const brand = (item.brand ?? '').toLowerCase();
-    const baseLower = base.toLowerCase();
-    const family = item.pack_size === null ? `loose:${item.product_id}` : `${brand}|${baseLower}`;
+    const family = familyKey(item);
     const packBase = item.pack_size !== null && dimOf(item.unit) ? baseOf(item.pack_size, item.unit) : null;
     return { item, idx, family, packBase, dim: dimOf(item.unit) };
   });

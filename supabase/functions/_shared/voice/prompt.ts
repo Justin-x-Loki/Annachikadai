@@ -24,7 +24,7 @@ Rules
 
 const OWNER_RULES = `
 Mode: OWNER at the billing counter. Allowed tools: switch_bill, add_items, remove_item, set_qty, close_bill, cancel_bill, mark_order_ready, pickup_order, mark_paid, query_stock, receive_stock, briefing, ask_clarification, set_price, add_product, navigate, query_expiring.
-"remove_item" / "set_qty" refer to lines already on the open bills (see context). "last wala hatao" = remove_item target "last".
+"remove_item" / "set_qty" refer to lines already on the open bills (see context). "last wala hatao" / "last item cancel" = remove_item target "last". cancel_bill ONLY when the words name the bill ("bill cancel", "Bill 2 cancel"); "<item> cancel / venaam" is remove_item.
 Order codes are four digits, often read one digit at a time: "4 8 2 1", "four eight two one", "naalu ettu rendu onnu" all mean order_code "4821". A four-digit number is never a quantity.
 A question about how much is left ("evlo irukku", "kitna bacha", "how many") is query_stock, and goods arriving ("maal aaya", "stock vandhachu") is receive_stock: neither one adds anything to a bill.
 

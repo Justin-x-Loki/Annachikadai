@@ -9,6 +9,7 @@ import { parseChunk } from '../lang/normalise.ts';
 import { prenormalise, type PrenormaliseResult } from '../lang/prenormalise.ts';
 import { segmentUtterance } from '../lang/segment.ts';
 import { findNumberNamed, hasDoubledNumber } from './number-names.ts';
+import { matchBillLines } from './remove-lines.ts';
 import type { SegmentInfo } from './types.ts';
 import { isSuspectQuantity, MAX_ITEM_QTY, MAX_RECEIVE_QTY, WEAK_SCORE } from './validate.ts';
 
@@ -58,6 +59,8 @@ export interface BuildOptions {
   today?: string;
   /** Scan-fix: the camera sheet is open (stock intake only; see scan.ts). */
   scan?: boolean;
+  /** Items on the open bills (context.bill_lines): what "Maggi venaam" can take off. */
+  billItemIds?: readonly string[];
 }
 
 export function buildSegments(transcript: string, shop: ShopLang, opts: BuildOptions = {}): BuiltSegments {
@@ -67,6 +70,7 @@ export function buildSegments(transcript: string, shop: ShopLang, opts: BuildOpt
   const loose: Choice[] = [];
   const chunkLanguages: Language[] = [];
 
+  const onBills = [...new Set(opts.billItemIds ?? [])].flatMap((id) => shop.byId.get(id) ?? []);
   const segments = raw.map((s, index): SegmentInfo => {
     if (s.type === 'command') return { type: 'command', index, raw: s.raw, command: s.command };
     if (s.chunk.language) chunkLanguages.push(s.chunk.language);
@@ -117,9 +121,9 @@ export function buildSegments(transcript: string, shop: ShopLang, opts: BuildOpt
     // A stock question has no quantity to doubt; a receipt may be larger than any sale.
     const qty_suspect =
       ((doubled || nn?.doubt === true) && !opts.scan) ||
-      (s.role !== 'stock_query' && s.role !== 'set_price' && s.role !== 'add_product' && isSuspectQuantity(chunk.quantity, s.role === 'receive_stock' ? MAX_RECEIVE_QTY : MAX_ITEM_QTY));
+      (s.role !== 'stock_query' && s.role !== 'remove' && s.role !== 'set_price' && s.role !== 'add_product' && isSuspectQuantity(chunk.quantity, s.role === 'receive_stock' ? MAX_RECEIVE_QTY : MAX_ITEM_QTY));
     const weak = !qty_suspect && chunk.product_phrase.length > 0 && (candidates[0]?.score ?? 0) < WEAK_SCORE;
-    if (candidates.length === 0 && chunk.product_phrase && s.role !== 'add_product') {
+    if (candidates.length === 0 && chunk.product_phrase && s.role !== 'add_product' && s.role !== 'remove') {
       // Nothing above the normal floor: keep whatever faint matches exist as chips of last resort.
       for (const c of matchSegment(chunk, shop.catalogue, shop.aliases, { limit: 3, minScore: 0.05 })) {
         if (!loose.some((o) => o.shop_product_id === c.shop_product_id)) loose.push({ shop_product_id: c.shop_product_id, label: c.label });
@@ -142,6 +146,7 @@ export function buildSegments(transcript: string, shop: ShopLang, opts: BuildOpt
       ...(s.expiry ? { expiry: s.expiry } : {}),
       ...(s.new_product ? { new_product: s.new_product } : {}),
       ...(s.deictic ? { deictic: true } : {}),
+      ...(s.role === 'remove' ? { on_bill: matchBillLines(chunk, candidates, onBills, shop.byId), ...(s.bill_no ? { remove_bill: s.bill_no } : {}) } : {}),
     };
   });
 

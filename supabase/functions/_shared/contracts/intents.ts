@@ -203,8 +203,8 @@ export const AskClarificationIntent = z.object({
   question: z.string(),
   options: z.array(ChoiceSchema).max(5),
   spoken_phrase: z.string(),
-  /** What to do with the option the user picks. 'query_stock' / 'receive_stock' are owner-only. */
-  then: z.enum(['add_items', 'set_qty', 'query_stock', 'receive_stock', 'set_price']),
+  /** What to do with the option the user picks ('remove_item': take that line off the bill). 'query_stock' / 'receive_stock' are owner-only. */
+  then: z.enum(['add_items', 'set_qty', 'query_stock', 'receive_stock', 'set_price', 'remove_item']),
   /** Quantity heard, if any, applied once the user picks an option. */
   qty: z.number().positive().optional(),
   /** then 'set_price': the rate heard, applied to the option picked. */

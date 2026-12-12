@@ -1,6 +1,7 @@
 // Types shared by the voice pipeline modules (prompt, validate, echo-text, pipeline).
 import type { Candidate, Command, ItemRole, NewProductDraft, ParsedQuantity, SizeHint } from '../contracts/lang.ts';
-import type { Unit } from '../contracts/types.ts';
+import type { BillNo, Unit } from '../contracts/types.ts';
+import type { LineMatches } from './remove-lines.ts';
 
 /** A matcher candidate plus what the LLM needs to pick it: the line quantity and the shop's rate. */
 export interface CandidateLine extends Candidate {
@@ -52,6 +53,9 @@ export interface ItemSegmentInfo {
   /** Reliability fix 1: the words named an item whose NAME holds numbers ("Britannia fifty fifty" =
    *  "Britannia 50-50"); those numbers are the name, `quantity` is only the separate number said. */
   number_named?: true;
+  /** Role 'remove': the bill lines the words name (remove-lines.ts) and the bill said with them. */
+  on_bill?: LineMatches;
+  remove_bill?: BillNo;
 }
 
 export interface CommandSegmentInfo {

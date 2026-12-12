@@ -586,7 +586,7 @@ export async function runPipeline(args: {
       replyLanguage: earlyLanguage,
     });
   }
-  const built = buildSegments(echoed ? '' : ord.text, shop, { mode: req.mode, today, scan });
+  const built = buildSegments(echoed ? '' : ord.text, shop, { mode: req.mode, today, scan, billItemIds: (req.context.bill_lines ?? []).flatMap((b) => b.lines.map((l) => l.shop_product_id)) });
   const prep = scan ? prepareScan(built.segments, shop, { hasCamera: Boolean(imageBase64 || gtin), pending, ordinal: ord.ordinal }) : null;
   const segments: SegmentInfo[] = prep ? prep.segments : built.segments;
   const normalised = built.prenormalised.text;
@@ -709,7 +709,11 @@ export async function runPipeline(args: {
   // A bill item named only by "idhu" / "this" is asked about by validate.ts (nothing to match).
   const forLlm = usable.filter((s) => s.type !== 'item' || (!s.qty_suspect && !s.role && !s.deictic));
   // Deterministic fast path: every item locked by the matcher and nothing context-dependent said.
-  const fastCalls = fastPathCalls(req.mode, normalised, forLlm);
+  // The words of a line being taken off ("last item cancel, oru Maggi") are settled already: they do
+  // not make the rest of the sentence depend on the bill.
+  const removing = usable.some((s) => (s.type === 'item' ? s.role === 'remove' : s.command.kind === 'remove_last' || s.command.kind === 'remove_unclear'));
+  const openText = removing ? forLlm.filter((s) => s.type === 'item').map((s) => s.raw).join(' ') : normalised;
+  const fastCalls = fastPathCalls(req.mode, openText, forLlm);
   // Scan mode never asks the text LLM: every item is a receipt / rate / new item, resolved by validate.ts.
   const needLlm = !scan && fastCalls === null && forLlm.some((s) => s.type === 'item');
   // Rescue path: only when a segment is weak does the request carry the catalogue digest.
@@ -744,6 +748,7 @@ export async function runPipeline(args: {
     digest,
     brands: shop.brands,
     scan,
+    transcript: normalised,
     // Two or more new items at the counter take the segment path: none becomes a receipt either.
     keepNewItems: counterNew !== null,
   });

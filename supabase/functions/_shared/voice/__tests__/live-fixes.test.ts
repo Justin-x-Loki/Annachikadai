@@ -1,0 +1,85 @@
+// Bugs found in a live end-to-end run at the Mylapore shop (12 Dec). Every sentence below was said
+// there. Rule for all of them: what is not clear is asked, never written.
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import type { Intent } from '../../contracts/intents.ts';
+import { segmentUtterance } from '../../lang/segment.ts';
+import { clearCatalogueCache } from '../catalogue-cache.ts';
+import { clarifyText } from '../echo-text.ts';
+import { liveShop, run as runShop } from './live-shop.ts';
+import type { ToolCall } from './fake-backend.ts';
+
+beforeEach(() => clearCatalogueCache());
+
+const asks = (intents: readonly Intent[]) => intents.filter((i): i is Extract<Intent, { type: 'ask_clarification' }> => i.type === 'ask_clarification');
+const line = (shop_product_id: string, qty: number) => ({ shop_product_id, name: liveShop().find((c) => c.shop_product_id === shop_product_id)!.name, qty });
+const THREE = [line('surf500', 1), line('parle130', 3), line('maggi4', 2)];
+const onBill = (lines = THREE, more: Record<string, unknown> = {}) => ({ open_bills: [1], active_bill: 1, bill_lines: [{ bill_no: 1, lines }], ...more });
+
+describe('1: only a sentence that names the bill cancels the bill', () => {
+  /** What the model answered live: the whole bill. */
+  const badModel = (): ToolCall[] => [{ name: 'cancel_bill', args: { bill_no: 1 } }];
+  const run = (text: string, ctx: Record<string, unknown> = onBill()) => runShop(text, { ctx, llm: badModel });
+
+  for (const t of ['last item cancel', 'last item remove', 'kadaisi item venaam', 'last wala hatao', 'adha venaam', 'Last item. Cancel.', 'கடைசி ஐட்டம் வேணாம்', 'लास्ट वाला हटाओ'])
+    it(`"${t}" takes the last line off, without the model`, async () => {
+      const { res, fm } = await run(t);
+      expect(res.intents).toEqual([{ type: 'remove_item', target: 'last' }]);
+      expect(fm.llmCalls()).toBe(0);
+      expect(res.fast_path).toBe(true);
+      expect(res.echo_text).toContain('2 items');
+    });
+
+  for (const t of ['Maggi venaam', 'Maggi remove pannu', 'Maggi hatao', 'Maggi cancel', 'cancel Maggi', 'no, Maggi hatao', 'மேகி வேண்டாம்', 'bill-la irundhu Maggi hatao', 'rendu Maggi cancel'])
+    it(`"${t}" takes that line off, without the model`, async () => {
+      const { res, fm } = await run(t);
+      expect(res.intents).toEqual([{ type: 'remove_item', target: 'maggi4' }]);
+      expect(fm.llmCalls()).toBe(0);
+    });
+
+  it('"bill cancel", "Bill 2 cancel", "bill-a cancel pannu" still cancel the bill', async () => {
+    const two = onBill(THREE, { open_bills: [1, 2] });
+    for (const [t, n] of [['bill cancel', 1], ['Bill 2 cancel', 2], ['bill-a cancel pannu', 1], ['Bill 1, cancel', 1], ['cancel bill 2', 2], ['indha bill cancel', 1], ['பில்லை கேன்சல் பண்ணு', 1]] as const)
+      expect((await runShop(t, { ctx: two })).res.intents, t).toEqual([{ type: 'cancel_bill', bill_no: n }]);
+  });
+
+  it('nothing clear to remove: one line, no chips, nothing changes', async () => {
+    for (const t of ['cancel', 'venaam', 'ellaam cancel', 'last bill cancel', 'rendu cancel', 'last rendu item cancel', 'Bill 1 close venaam', 'Maggi cancel rendu Surf', 'order 4821 cancel']) {
+      const { res } = await run(t);
+      expect(res.intents, t).toHaveLength(1);
+      expect(res.intents[0], t).toMatchObject({ type: 'ask_clarification', question: clarifyText('en', 'remove_what'), options: [] });
+    }
+  });
+
+  it('a model cancel_bill is dropped when the words did not name the bill', async () => {
+    for (const t of ['Maggi illa', 'rendu Maggi aur Surf hatao', 'adhu thappu, maathu']) {
+      const { res, fm } = await run(t);
+      expect(fm.llmCalls(), t).toBe(1);
+      expect(res.intents.map((i) => i.type), t).not.toContain('cancel_bill');
+      expect(res.intents.length, t).toBeGreaterThan(0);
+    }
+  });
+
+  it('an item that is not on the bill, an empty bill, two lines that fit, another quantity: asked', async () => {
+    expect(asks((await run('Colgate venaam')).res.intents)[0]).toMatchObject({ question: 'Colgate Strong Teeth 100 g is not on Bill 1. Nothing was removed.', options: [] });
+    expect(asks((await run('Surf 1 kg venaam')).res.intents)[0]!.question).toContain('is not on Bill 1');
+    expect(asks((await run('last item cancel', onBill([]))).res.intents)[0]).toMatchObject({ question: 'Bill 1 is empty. Nothing to remove.', options: [] });
+    const both = (await run('Maggi venaam', onBill([line('maggi70', 1), line('maggi4', 2)]))).res.intents;
+    expect(asks(both)[0]).toMatchObject({ question: clarifyText('en', 'remove_which'), then: 'remove_item', bill_no: 1 });
+    expect(asks(both)[0]!.options.map((o) => o.shop_product_id)).toEqual(['maggi70', 'maggi4']);
+    expect(asks((await run('oru Parle-G cancel')).res.intents)[0]).toMatchObject({ then: 'remove_item', options: [{ shop_product_id: 'parle130' }] });
+  });
+
+  it('names its own bill, and leaves the rest of the sentence alone', async () => {
+    const ctx = { open_bills: [1, 2], active_bill: 1, bill_lines: [{ bill_no: 1, lines: THREE }, { bill_no: 2, lines: [line('maggi70', 1)] }] };
+    expect((await run('Bill 2 Maggi cancel', ctx)).res.intents).toEqual([{ type: 'remove_item', bill_no: 2, target: 'maggi70' }]);
+    const { res, fm } = await run('last item cancel pannu, oru Maggi');
+    expect(res.intents.map((i) => i.type)).toEqual(['remove_item', 'add_items']);
+    expect(fm.llmCalls()).toBe(0);
+  });
+
+  it('customers and the scan sheet read the words as before', () => {
+    expect(segmentUtterance('Maggi venaam', { owner: false }).some((s) => s.type === 'item' && s.role)).toBe(false);
+    expect(segmentUtterance('Maggi venaam', { scan: true }).some((s) => s.type === 'item' && s.role === 'remove')).toBe(false);
+  });
+});
