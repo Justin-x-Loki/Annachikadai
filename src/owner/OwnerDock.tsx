@@ -35,20 +35,26 @@ export function OwnerDock({ typed = false }: OwnerDockProps) {
   return (
     <View style={[styles.dock, shadow.lg]} testID="owner-dock">
       <View style={styles.inner}>
-        <HandsFreeToggle compact={short} extra={counter && shopId ? <ScanStockButton /> : null} />
-        <TalkButton
-          onAudio={sendOwnerAudio}
-          onText={typed ? (text) => useOwnerVoice.getState().sendText(text) : undefined}
-          onPressStart={() => useOwnerVoice.getState().silence()}
-          busy={busy}
-          disabled={!shopId}
-          texts={talkTexts}
-          label={t('common.holdToTalk')}
-          prewarm
-          compact={short}
-          handsFree={handsFree === 'armed' && !wakeWord ? 'listening' : handsFree}
-          handsFreeLevel={handsFreeLevel}
-        />
+        <HandsFreeToggle compact={short} />
+        <View style={styles.talkRow}>
+          <View style={styles.talk}>
+            <TalkButton
+              onAudio={sendOwnerAudio}
+              onText={typed ? (text) => useOwnerVoice.getState().sendText(text) : undefined}
+              onPressStart={() => useOwnerVoice.getState().silence()}
+              busy={busy}
+              disabled={!shopId}
+              texts={talkTexts}
+              label={t('common.holdToTalk')}
+              prewarm
+              compact={short}
+              handsFree={handsFree === 'armed' && !wakeWord ? 'listening' : handsFree}
+              handsFreeLevel={handsFreeLevel}
+            />
+          </View>
+          {/* Reliability fix 6: the camera is a labelled button beside the talk button on the bill page. */}
+          {counter && shopId ? <ScanStockButton beside compact={short} /> : null}
+        </View>
       </View>
     </View>
   );
@@ -62,4 +68,6 @@ const styles = StyleSheet.create({
     borderTopRightRadius: radius.lg + 4,
   },
   inner: { width: '100%', maxWidth: 900, alignSelf: 'center' },
+  talkRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
+  talk: { flex: 1, minWidth: 0 },
 });

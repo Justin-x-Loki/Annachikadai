@@ -495,7 +495,7 @@ export default function Counter() {
             icon="camera"
             variant="secondary"
             size="compact"
-            onPress={() => useOwnerUi.getState().openScan()}
+            onPress={() => useOwnerUi.getState().openScan('bill')}
             testID="counter-scan-item"
           />
           {openNos.length > 0 ? (

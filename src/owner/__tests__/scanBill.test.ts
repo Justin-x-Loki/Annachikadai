@@ -119,11 +119,19 @@ describe('request', () => {
     expect(ownerVoiceRequest().context).not.toHaveProperty('scan_target');
   });
 
-  it('openScan: the counter button opens "bill", Stock / More open "stock"', () => {
+  it('openScan: the bill page (camera button and More -> Scan item) opens "bill", the Stock page opens "stock"', async () => {
     useOwnerUi.getState().openScan('bill');
     expect(useOwnerUi.getState().scanTarget).toBe('bill');
     useOwnerUi.getState().openScan();
     expect(useOwnerUi.getState().scanTarget).toBe('stock');
+    // Reliability fix 6: every scan entry on the bill page asks for 'bill' (was: More -> Scan item
+    // opened the stock sheet from the bill page); the Stock page's stays the default 'stock'.
+    const { readFileSync } = await import('node:fs');
+    const src = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
+    const counter = src('../../../app/owner/counter.tsx');
+    expect(counter.match(/openScan\(([^)]*)\)/g)).toEqual(["openScan('bill')"]);
+    expect(src('../ScanStockButton.tsx').match(/openScan\(([^)]*)\)/g)?.every((m) => m === "openScan('bill')")).toBe(true);
+    expect(src('../../../app/owner/stock.tsx').match(/openScan\(([^)]*)\)/g)).toEqual(['openScan()']);
   });
 });
 
