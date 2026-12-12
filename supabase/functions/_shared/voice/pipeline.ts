@@ -31,7 +31,7 @@ import { cardAnswer, cardValuesOnly, resolveCardUpdate, resolveNewItem, resolveN
 import { sameName } from './alt-rank.ts';
 import { scanBillIntents, scanBillSafe } from './scan-bill.ts';
 import { applyScanBarcode, bindScanPrices, capScanQuestions, isScanChatter, extractOrdinal, prepareScan, scanIntents } from './scan.ts';
-import { fastPathCalls, unsupportedKind } from './fastpath.ts';
+import { fastPathCalls, unsupportedKind, unsupportedReply } from './fastpath.ts';
 import { callLlm, LlmError, type LlmResult } from './llm.ts';
 import { systemPrompt, userPrompt } from './prompt.ts';
 import { buildSegments, catalogueDigest } from './segments.ts';
@@ -599,6 +599,36 @@ export async function runPipeline(args: {
         });
   timings.match_ms = ms(tMatch);
 
+  const language: Language =
+    languageOf(stt?.value.language) ?? req.language_hint ?? mostCommon(built.chunkLanguages) ?? 'en';
+  // What the reply is written in: the owner's UI language when the client sent it.
+  const replyLanguage: Language = req.ui_language ?? language;
+
+  // ---- "Maggi expire aagiduchu", "Surf 5 rupees discount" at the counter: one fixed line, no model.
+  // A bill named in the sentence still becomes the active one; nothing else is done.
+  const cannot = req.mode === 'owner' && !scan ? unsupportedReply(transcript, usable) : null;
+  if (cannot) {
+    const bills = usable.filter((s) => s.type === 'command' && s.command.kind === 'switch_bill');
+    const switched = bills.length ? validateCalls({ mode: req.mode, calls: [], segments: bills, context: req.context, language: replyLanguage, fallbackOptions: [] }).intents.map((p) => p.intent) : [];
+    return finish({
+      intents: [
+        ...switched.filter((i) => i.type === 'switch_bill'),
+        { type: 'ask_clarification', question: clarifyText(replyLanguage, cannot === 'expiry' ? 'voice_expiry' : 'voice_offer'), options: [], spoken_phrase: transcript, then: 'add_items' },
+      ],
+      notes: [`unsupported by voice (${cannot}): answered without the model`],
+      normalised,
+      prenormalise: built.prenormalised.changes,
+      model: null,
+      fastPath: true,
+      attempts: [],
+      rescue: false,
+      barcode: req.barcode ? { status: gtin ? 'unused' : 'invalid', ...(gtin ? { gtin } : {}) } : undefined,
+      scanDebug: undefined,
+      vision: undefined,
+      replyLanguage,
+    });
+  }
+
   // ---- barcode (owner only, finale): a barcode of an item THIS shop sells locks the photo segment
   // to that item and the photo is not read at all; an unknown barcode rides along with whatever the
   // photo path proposes, so confirming it teaches the catalogue.
@@ -670,11 +700,6 @@ export async function runPipeline(args: {
   }
 
   if (scan) bindScanPrices(usable);
-
-  const language: Language =
-    languageOf(stt?.value.language) ?? req.language_hint ?? mostCommon(built.chunkLanguages) ?? 'en';
-  // What the reply is written in: the owner's UI language when the client sent it.
-  const replyLanguage: Language = req.ui_language ?? language;
 
   // ---- LLM (skipped when there is nothing for it to decide)
   // A segment whose number cannot be a quantity ("4821") is never shown to the LLM: validate.ts asks about it.

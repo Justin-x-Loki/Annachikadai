@@ -367,6 +367,43 @@ describe('expiry / damage / discount talk never adds a bill line (audit addendum
     }
   }
 
+  // Finale item 7: in production Maggi is out of stock and the model answered this with a stock
+  // question, so the reply was "Maggi …: out of stock" after 4 s.
+  describe('answered without the model, also when the item is out of stock', () => {
+    const none = { ...maggi, stock: 0 };
+    const stockAnswer: Llm = () => [{ name: 'query_stock', args: { shop_product_ids: ['sp-maggi'] } }];
+    it.each(cases)('"%s"', async (said, q) => {
+      const { res, fm } = await run(said, { extra: [none, { ...surf, stock: 0 }], llm: stockAnswer });
+      expect(fm.llmCalls()).toBe(0);
+      expect(res).toMatchObject({ fast_path: true, model: null, echo_text: q });
+      expect(res.intents).toEqual([expect.objectContaining({ type: 'ask_clarification', question: q, options: [] })]);
+    });
+
+    it.each([['ta', 'காலாவதி தேதியை'], ['hi', 'एक्सपायरी डेट']] as const)('%s', async (language, words) => {
+      const { res, fm } = await run('Maggi expire aagiduchu', { extra: [none], llm: stockAnswer, language });
+      expect(fm.llmCalls()).toBe(0);
+      expect(res.echo_text).toContain(words);
+    });
+
+    it('a bill named in it becomes the active one; a close said with a discount is not done', async () => {
+      const a = await run('Bill 2, Maggi expire aagiduchu', { extra: [none], llm: stockAnswer });
+      expect(a.res.intents).toEqual([{ type: 'switch_bill', bill_no: 2 }, expect.objectContaining({ question: EXP })]);
+      const b = await run('Surf 5 rupees discount, bill close', { extra: [surf], llm: stockAnswer });
+      expect(types(b.res.intents)).toEqual(['ask_clarification']);
+    });
+
+    it('not touched: stock questions, the expiring list, receipts with or without their date', async () => {
+      const opts = { extra: [none], llm: stockAnswer };
+      expect(types((await run('Maggi Noodles evlo iruku', opts)).res.intents)).toEqual(['query_stock']);
+      expect((await run('Maggi Noodles stock kammi-ya irukka', opts)).res.echo_text).not.toContain(OFF);
+      expect(types((await run('enna expire aagudhu', opts)).res.intents)).toEqual(['query_expiring']);
+      expect((await run('pathu Maggi Noodles vandhuruku, expiry March', opts)).res.intents).toEqual([
+        { type: 'receive_stock', items: [{ shop_product_id: 'sp-maggi', qty: 10, expiry: expect.stringMatching(/^2027-03-/) }] },
+      ]);
+      expect((await run('pathu Maggi Noodles vandhuruku, expiry theriyala', opts)).res.echo_text).not.toContain(EXP);
+    });
+  });
+
   it('scan bill sheet: "Maggi damage rendu" with the Maggi barcode adds nothing', async () => {
     const { res } = await run('Maggi damage rendu', { ctx: BILL, barcode: '8901058000016', extra: [maggi] });
     expect(types(res.intents)).not.toContain('add_items');

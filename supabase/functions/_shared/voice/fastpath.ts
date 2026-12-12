@@ -39,6 +39,28 @@ export function unsupportedKind(text: string): 'expiry' | 'offer' | null {
   return null;
 }
 
+/**
+ * The line that answers such a sentence at the counter without the model, or null when it is read as
+ * usual: the expiring-items question, and a stock receipt or new item said with its expiry. Before
+ * this, "Maggi expire aagiduchu" went to the model, which answered with Maggi's stock count.
+ */
+export function unsupportedReply(text: string, segments: readonly SegmentInfo[]): 'expiry' | 'offer' | null {
+  const kind = unsupportedKind(text);
+  if (!kind) return null;
+  // "kammi" (less) is also said about stock ("Maggi stock kammi-ya irukka"): read as usual then.
+  const asksStock = /\bstock\b/i.test(text) || segments.some((s) => s.type === 'item' && s.role === 'stock_query');
+  if (asksStock && unsupportedKind(text.replace(/\bkamm?i\b/gi, ' ')) === null) return null;
+  for (const s of segments) {
+    if (s.type === 'command') {
+      if (s.command.kind === 'query_expiring') return null;
+    } else if (s.role === 'receive_stock' || s.role === 'add_product') {
+      // "pathu Maggi aaya, expiry theriyala": still a receipt, only its date is missing.
+      if (s.expiry || kind === 'expiry') return null;
+    } else if (s.expiry) return null;
+  }
+  return kind;
+}
+
 export function hasContextWord(text: string): boolean {
   return text
     .toLowerCase()
