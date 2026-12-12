@@ -440,7 +440,7 @@ export const en = {
   'voice.cardQty': 'quantity {v}',
   'voice.cardExpiry': 'expiry {v}',
   'voice.whichItemRate': 'Which item is this rate for? Please say the item name.',
-  'voice.confirmRate': '{name}: rate {price}? Say “seri” or tap Yes.',
+  'voice.confirmRate': 'Change {name} from {old} to {price}? Say “seri” or tap Yes.',
   'voice.rateSet': '{name}: rate {price}',
   'voice.undoRate': 'Undo rate',
   'voice.aboveMrp': 'Careful: above the MRP of {mrp}.',

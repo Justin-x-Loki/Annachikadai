@@ -441,7 +441,7 @@ export const ta: Messages = {
   'voice.cardQty': 'அளவு {v}',
   'voice.cardExpiry': 'காலாவதி {v}',
   'voice.whichItemRate': 'இந்த விலை எந்தப் பொருளுக்கு? பொருளின் பெயரைச் சொல்லுங்கள்.',
-  'voice.confirmRate': '{name}: விலை {price}? “சரி” சொல்லுங்கள் அல்லது ஆமா தட்டுங்கள்.',
+  'voice.confirmRate': '{name} விலையை {old}-ல் இருந்து {price}-க்கு மாற்றவா? “சரி” சொல்லுங்கள் அல்லது ஆமா தட்டுங்கள்.',
   'voice.rateSet': '{name}: விலை {price}',
   'voice.undoRate': 'விலையைத் திரும்பப் பெறு',
   'voice.aboveMrp': 'கவனம்: MRP {mrp}-ஐ விட அதிகம்.',

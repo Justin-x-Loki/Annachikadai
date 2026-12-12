@@ -53,6 +53,10 @@ export interface ItemSegmentInfo {
   /** Reliability fix 1: the words named an item whose NAME holds numbers ("Britannia fifty fifty" =
    *  "Britannia 50-50"); those numbers are the name, `quantity` is only the separate number said. */
   number_named?: true;
+  /** Live fix 3 / 5: a pack size was said ("Idhayam 1 litre") and the best match is not sold in it. */
+  other_pack?: true;
+  /** Role 'set_price', loose item: the rate was said for something other than one kilo / litre. */
+  part_rate?: true;
   /** Role 'remove': the bill lines the words name (remove-lines.ts) and the bill said with them. */
   on_bill?: LineMatches;
   remove_bill?: BillNo;

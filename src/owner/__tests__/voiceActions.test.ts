@@ -461,7 +461,7 @@ describe('set_price', () => {
     const out = await runIntents(reply([{ type: 'set_price', shop_product_id: 'surf-s', price_paise: 6200, needs_confirm: true }], 'Surf 500 g: ₹62? Please confirm'), h.deps);
     expect(h.deps.setPrice).not.toHaveBeenCalled();
     expect(out.kind).toBe('ask');
-    expect(out.priceConfirm).toEqual({ shop_product_id: 'surf-s', name: 'Surf Excel Easy Wash 500 g', price_paise: 6200 });
+    expect(out.priceConfirm).toEqual({ shop_product_id: 'surf-s', name: 'Surf Excel Easy Wash 500 g', old_price_paise: 6000, price_paise: 6200 });
     expect(out.text).toContain('₹62');
   });
 
@@ -520,7 +520,7 @@ describe('review r4: price writes that need a confirm', () => {
     const h = harness();
     const out = await runIntents(reply([{ type: 'set_price', shop_product_id: 'surf-s', price_paise: 25000 }], 'Surf: rate ₹250'), h.deps);
     expect(h.deps.setPrice).not.toHaveBeenCalled();
-    expect(out.priceConfirm).toEqual({ shop_product_id: 'surf-s', name: 'Surf Excel Easy Wash 500 g', price_paise: 25000 });
+    expect(out.priceConfirm).toEqual({ shop_product_id: 'surf-s', name: 'Surf Excel Easy Wash 500 g', old_price_paise: 6000, price_paise: 25000 });
   });
 
   it('"rendu 20 rupees" right after billing an item does not change its rate silently', async () => {

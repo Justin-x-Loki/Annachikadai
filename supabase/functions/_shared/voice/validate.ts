@@ -140,6 +140,8 @@ interface SegList {
   /** True when a number was actually spoken in the chunk. */
   explicitQty: boolean;
   price: number | null;
+  otherPack: boolean;
+  partRate: boolean;
   expiry: string | null;
   newProduct: NewProductDraft | null;
   deictic: boolean;
@@ -173,6 +175,8 @@ function buildPool(input: ValidateInput): Pool {
       role: s.role ?? null,
       explicitQty: s.quantity.explicit,
       price: s.price_paise ?? null,
+      otherPack: s.other_pack === true,
+      partRate: s.part_rate === true,
       expiry: s.expiry ?? null,
       newProduct: s.new_product ?? null,
       deictic: s.deictic === true,
@@ -916,10 +920,15 @@ function priceIntents(
     return [clarification(pool, { index: l.index, then: 'set_price', price, options, kind: 'which' })];
   }
   const best = l.candidates[0];
+  if (best && l.otherPack) {
+    // "Surf Excel 3 kg rate 300": no such pack. Never the rate of another pack.
+    notes.push(`set_price "${l.raw}": no pack of that size`);
+    return [clarification(pool, { index: l.index, then: 'set_price', price })];
+  }
   if (best && best.locked && best.score >= LOW_CONFIDENCE) {
     const ratio = best.price_paise > 0 ? price / best.price_paise : 1;
     const jump = ratio > PRICE_JUMP_FACTOR || ratio < 1 / PRICE_JUMP_FACTOR;
-    return [{ position: l.index, intent: { type: 'set_price', shop_product_id: best.shop_product_id, price_paise: price, ...(jump ? { needs_confirm: true } : {}) } }];
+    return [{ position: l.index, intent: { type: 'set_price', shop_product_id: best.shop_product_id, price_paise: price, ...(jump || l.partRate ? { needs_confirm: true } : {}) } }];
   }
   if (best && best.score >= WEAK_SCORE) {
     const tied = l.candidates.filter((c) => c.score >= best.score - QUERY_TIE_WINDOW);

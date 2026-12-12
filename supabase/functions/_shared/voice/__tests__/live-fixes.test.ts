@@ -107,3 +107,45 @@ describe('2: the khata words put the closed bill on credit, never item chips', (
     for (const t of ['kanakku', 'apparam', 'apparam rendu Maggi']) expect((await runShop(t)).res.intents.map((i) => i.type), t).not.toContain('mark_paid');
   });
 });
+
+describe('3: a pack size said with a rate picks that pack', () => {
+  const rate = async (t: string) => {
+    const { res, fm } = await runShop(t);
+    expect(fm.llmCalls(), t).toBe(0);
+    return res;
+  };
+  for (const [t, id, paise] of [
+    ['Surf Excel 1 kg rate 115', 'surf1000', 11500],
+    ['Surf Excel 500 g rate 60', 'surf500', 6000],
+    ['Surf Excel 1kg rate 115', 'surf1000', 11500],
+    ['Surf Excel rate 1 kg 115', 'surf1000', 11500],
+    ['Surf Excel rate 115 1 kg', 'surf1000', 11500],
+    ['Surf Excel 1 kilo vilai nooru pathinanju', 'surf1000', 11500],
+    ['Surf Excel 1 kilo nooru pathinanju rubai vilai', 'surf1000', 11500],
+    ['சர்ப் எக்செல் 1 கிலோ விலை 115', 'surf1000', 11500],
+    ['Fortune oil 5 litre rate 840', 'fortune5', 84000],
+    ['Parle-G 130 g rate 11', 'parle130', 1100],
+  ] as const)
+    it(`"${t}"`, async () => expect((await rate(t)).intents).toEqual([{ type: 'set_price', shop_product_id: id, price_paise: paise }]));
+
+  it('"Parle-G 130 g rate 500" asks about that pack, with the old and the new rate', async () => {
+    const res = await rate('Parle-G 130 g rate 500');
+    expect(res.intents).toEqual([{ type: 'set_price', shop_product_id: 'parle130', price_paise: 50000, needs_confirm: true }]);
+    expect(res.echo_text).toMatch(/^Change Parle-G.* 130 g from ₹10 to ₹500\?$/);
+  });
+
+  it('no size, or a size no pack has: asked, with the rate kept for the chip', async () => {
+    for (const t of ['Surf Excel rate 115', 'Surf Excel 3 kg rate 300', 'Idhayam 1 litre rate 500']) {
+      const res = await rate(t);
+      expect(asks(res.intents), t).toHaveLength(1);
+      expect(asks(res.intents)[0], t).toMatchObject({ then: 'set_price' });
+      expect(res.intents.some((i) => i.type === 'set_price'), t).toBe(false);
+    }
+  });
+
+  it('a loose item keeps its per-kilo rate; a part-kilo rate is asked', async () => {
+    expect((await rate('sugar rate 46')).intents).toEqual([{ type: 'set_price', shop_product_id: 'sugar', price_paise: 4600 }]);
+    expect((await rate('sugar 1 kilo rate 46')).intents).toEqual([{ type: 'set_price', shop_product_id: 'sugar', price_paise: 4600 }]);
+    expect((await rate('sugar rate half kilo 25')).intents).toMatchObject([{ type: 'set_price', needs_confirm: true }]);
+  });
+});

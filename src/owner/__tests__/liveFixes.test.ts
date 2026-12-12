@@ -100,3 +100,16 @@ describe('2: khata after "Bill 1 close"', () => {
     expect(lines()).toEqual(['surf']);
   });
 });
+
+describe('3: "Parle-G 130 g rate 500"', () => {
+  it('asks "Change … from ₹10 to ₹500?", and writes only after Yes', async () => {
+    setPrice.mockResolvedValue({ shop_product_id: 'parle', price_paise: 50000, old_price_paise: 1000, mrp_paise: 1000, above_mrp: true });
+    await say([{ type: 'set_price', shop_product_id: 'parle', price_paise: 50000, needs_confirm: true }], 'Change Parle-G Biscuits 130 g from ₹10 to ₹500?');
+    expect(setPrice).not.toHaveBeenCalled();
+    expect(voice().priceConfirm).toMatchObject({ shop_product_id: 'parle', old_price_paise: 1000, price_paise: 50000 });
+    expect(voice().feedback?.text).toContain('Change Parle-G Biscuits 130 g from ₹10 to ₹500?');
+    await voice().answerPrice(true);
+    expect(setPrice).toHaveBeenCalledTimes(1);
+    expect(voice().feedback?.text).toContain('MRP');
+  });
+});

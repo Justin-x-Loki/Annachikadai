@@ -441,7 +441,7 @@ export const hi: Messages = {
   'voice.cardQty': 'मात्रा {v}',
   'voice.cardExpiry': 'एक्सपायरी {v}',
   'voice.whichItemRate': 'यह रेट किस आइटम का है? आइटम का नाम बोलिए।',
-  'voice.confirmRate': '{name}: रेट {price}? “हाँ” बोलिए या हाँ दबाइए।',
+  'voice.confirmRate': '{name} का रेट {old} से {price} कर दूँ? “हाँ” बोलिए या हाँ दबाइए।',
   'voice.rateSet': '{name}: रेट {price}',
   'voice.undoRate': 'रेट वापस लो',
   'voice.aboveMrp': 'ध्यान दें: MRP {mrp} से ज़्यादा है।',

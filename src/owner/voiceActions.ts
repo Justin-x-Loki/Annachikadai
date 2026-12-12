@@ -204,6 +204,8 @@ export function newItemReadyText(d: ProductDraft): string {
 export interface PriceConfirm {
   shop_product_id: Uuid;
   name: string;
+  /** The rate now, so the question can say what changes ("from ₹10 to ₹500?"). */
+  old_price_paise: number;
   price_paise: number;
 }
 
@@ -507,8 +509,8 @@ export async function runSteps(
         const jump = ratio > PRICE_JUMP_FACTOR || ratio < 1 / PRICE_JUMP_FACTOR;
         const afterBillLine = intent.applies_to === 'last_item' && deps.lastActionType?.() === 'add_items';
         if (intent.needs_confirm || jump || afterBillLine) {
-          priceConfirm = { shop_product_id: id, name: nameOf(id), price_paise: intent.price_paise };
-          asks.push(t('voice.confirmRate', { name: nameOf(id), price: formatINR(intent.price_paise) }));
+          priceConfirm = { shop_product_id: id, name: nameOf(id), old_price_paise: target.price_paise, price_paise: intent.price_paise };
+          asks.push(t('voice.confirmRate', { name: nameOf(id), old: formatINR(target.price_paise), price: formatINR(intent.price_paise) }));
           break;
         }
         const r = await applyPrice(deps, id, intent.price_paise, nameOf(id));

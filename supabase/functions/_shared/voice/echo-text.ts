@@ -37,7 +37,7 @@ interface Words {
   briefing_stop: string;
   /** Round 4. */
   price_set: (name: string, amount: string) => string;
-  price_confirm: (name: string, amount: string) => string;
+  price_confirm: (name: string, old: string, amount: string) => string;
   /** "Rate ₹50" for the last item when the server does not know its name. */
   price_last: (amount: string) => string;
   expiry: (date: string) => string;
@@ -79,7 +79,7 @@ const WORDS: Record<Language, Words> = {
     briefing_play: "Today's briefing",
     briefing_stop: 'Briefing stopped',
     price_set: (name, amt) => `${name}: rate ${amt}`,
-    price_confirm: (name, amt) => `${name} rate ${amt}? Please confirm`,
+    price_confirm: (name, old, amt) => `Change ${name} from ${old} to ${amt}?`,
     price_last: (amt) => `Rate ${amt}`,
     expiry: (d) => `expiry ${d}`,
     new_item: (d) => `New item: ${d}. Please confirm`,
@@ -116,7 +116,7 @@ const WORDS: Record<Language, Words> = {
     briefing_play: 'இன்றைய நிலவரம்',
     briefing_stop: 'நிறுத்திட்டேன்',
     price_set: (name, amt) => `${name} விலை ${amt}`,
-    price_confirm: (name, amt) => `${name} விலை ${amt}? உறுதி செய்யுங்க`,
+    price_confirm: (name, old, amt) => `${name} விலையை ${old}-ல இருந்து ${amt}-க்கு மாத்தவா?`,
     price_last: (amt) => `விலை ${amt}`,
     expiry: (d) => `காலாவதி ${d}`,
     new_item: (d) => `புது பொருள்: ${d}. உறுதி செய்யுங்க`,
@@ -153,7 +153,7 @@ const WORDS: Record<Language, Words> = {
     briefing_play: 'आज का हिसाब',
     briefing_stop: 'रोक दिया',
     price_set: (name, amt) => `${name} का रेट ${amt}`,
-    price_confirm: (name, amt) => `${name} का रेट ${amt}? कन्फर्म कीजिए`,
+    price_confirm: (name, old, amt) => `${name} का रेट ${old} से ${amt} कर दूँ?`,
     price_last: (amt) => `रेट ${amt}`,
     expiry: (d) => `एक्सपायरी ${d}`,
     new_item: (d) => `नया आइटम: ${d}. कन्फर्म कीजिए`,
@@ -429,7 +429,7 @@ export function buildEcho(input: EchoInput): string {
         const item = intent.shop_product_id ? byId.get(intent.shop_product_id) : undefined;
         const amt = formatINR(intent.price_paise);
         const name = item ? labelOf(item) : null;
-        const text = name ? (intent.needs_confirm ? w.price_confirm(name, amt) : w.price_set(name, amt)) : w.price_last(amt);
+        const text = name && item ? (intent.needs_confirm ? w.price_confirm(name, formatINR(item.price_paise), amt) : w.price_set(name, amt)) : w.price_last(amt);
         put(`price:${intent.shop_product_id ?? 'last'}`, text);
         break;
       }

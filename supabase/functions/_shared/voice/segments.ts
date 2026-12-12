@@ -4,7 +4,7 @@
 //   + flags: qty_suspect (the number heard cannot be a quantity), weak (rescue path).
 import type { Choice } from '../contracts/intents.ts';
 import type { Alias, CatalogueItem, Language } from '../contracts/types.ts';
-import { labelOf, matchSegment, resolveLineQuantity } from '../lang/match.ts';
+import { labelOf, matchSegment, packMatches, resolveLineQuantity } from '../lang/match.ts';
 import { parseChunk } from '../lang/normalise.ts';
 import { prenormalise, type PrenormaliseResult } from '../lang/prenormalise.ts';
 import { segmentUtterance } from '../lang/segment.ts';
@@ -129,6 +129,10 @@ export function buildSegments(transcript: string, shop: ShopLang, opts: BuildOpt
         if (!loose.some((o) => o.shop_product_id === c.shop_product_id)) loose.push({ shop_product_id: c.shop_product_id, label: c.label });
       }
     }
+    const bestItem = candidates[0] ? shop.byId.get(candidates[0].shop_product_id) : undefined;
+    const other_pack = s.role === 'set_price' && chunk.pack_size !== null && bestItem !== undefined && !bestItem.is_loose && !packMatches(bestItem, chunk.pack_size);
+    /** "sugar rate half kilo 25": a loose rate is per kilo / litre, so this number needs a look. */
+    const part_rate = s.role === 'set_price' && bestItem?.is_loose === true && chunk.pack_size !== null && resolveLineQuantity(chunk, bestItem).qty !== 1;
     return {
       type: 'item',
       index,
@@ -142,6 +146,8 @@ export function buildSegments(transcript: string, shop: ShopLang, opts: BuildOpt
       ...(nn ? { number_named: true as const } : {}),
       ...(weak ? { weak } : {}),
       ...(s.role ? { role: s.role } : {}),
+      ...(other_pack ? { other_pack: true as const } : {}),
+      ...(part_rate ? { part_rate: true as const } : {}),
       ...(s.price_paise !== undefined ? { price_paise: s.price_paise } : {}),
       ...(s.expiry ? { expiry: s.expiry } : {}),
       ...(s.new_product ? { new_product: s.new_product } : {}),

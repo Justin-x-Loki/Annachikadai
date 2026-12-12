@@ -321,7 +321,7 @@ describe('echo strings (ta / hi / en)', () => {
     expect(echo([sp])).toBe('Surf Excel 500 g: rate ₹62');
     expect(echo([sp], 'ta')).toBe('Surf Excel 500 g விலை ₹62');
     expect(echo([sp], 'hi')).toBe('Surf Excel 500 g का रेट ₹62');
-    expect(echo([{ ...sp, needs_confirm: true } as Intent])).toBe('Surf Excel 500 g rate ₹62? Please confirm');
+    expect(echo([{ ...sp, needs_confirm: true } as Intent])).toBe('Change Surf Excel 500 g from ₹110 to ₹62?');
     expect(echo([{ type: 'set_price', price_paise: 5000, applies_to: 'last_item' }], 'ta')).toBe('விலை ₹50');
   });
 

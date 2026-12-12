@@ -26,6 +26,7 @@ export function VoiceConfirm({ maxHeightRatio = 0.62 }: { maxHeightRatio?: numbe
         <Text style={styles.priceText}>
           {t('voice.confirmRate', {
             name: priceConfirm.name,
+            old: formatINR(priceConfirm.old_price_paise),
             price: formatINR(priceConfirm.price_paise),
           })}
         </Text>

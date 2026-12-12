@@ -126,6 +126,9 @@ export interface PriceParse {
   productWords: string[];
 }
 
+/** "130g", "1kg", "500ml" written as one word. */
+const GLUED_SIZE = /^\d+(?:\.\d+)?(?:g|gm|gms|kg|kgs|ml|l|ltr)$/;
+
 const isCurrencyRaw = (raw: string | undefined): boolean => raw !== undefined && /^₹/.test(raw);
 
 /**
@@ -138,8 +141,11 @@ export function parsePricePiece(words: readonly string[], cl: readonly string[])
   for (let i = 0; i < cl.length; ) {
     const n = readNumberAt(cl, i);
     if (n) {
-      nums.push({ at: i, ...n });
-      i += n.len;
+      // "nooru pathinanju", "ek sau das", "one hundred fifteen" = 115 / 110 / 115, never 100.
+      const tail = !/^\d/.test(cl[i] as string) && n.value >= 100 && n.value < 1000 && n.value % 100 === 0 && !/^\d/.test(cl[i + n.len] ?? '') ? readNumberAt(cl, i + n.len) : null;
+      const whole = tail && Number.isInteger(tail.value) && tail.value >= 1 && tail.value < 100 ? { value: n.value + tail.value, len: n.len + tail.len } : n;
+      nums.push({ at: i, ...whole });
+      i += whole.len;
     } else i++;
   }
   if (nums.length === 0) return null;
@@ -147,17 +153,32 @@ export function parsePricePiece(words: readonly string[], cl: readonly string[])
   const hasCurrency = nums.some(followedByCurrency);
   if (!hasPriceWord && !hasCurrency) return null;
 
+  // Live fix 3: "Surf Excel 1 kg rate 115", "Surf rate 500 g 60": a number with a measure is the pack
+  // size, never the rate (unless it is the only number: "sugar rate 46 kilo").
+  const isSize = (n: { at: number; len: number }): boolean => MEASURE_UNITS[cl[n.at + n.len] ?? ''] !== undefined;
   let pick = nums.find(followedByCurrency);
   if (!pick) {
     const pw = cl.findIndex((w) => PRICE_WORDS.has(w));
-    pick = nums.find((n) => n.at > pw && cl.slice(pw + 1, n.at).every((w) => PRICE_LINK.has(w))) ?? nums[nums.length - 1];
+    const rates = nums.some((n) => !isSize(n)) ? nums.filter((n) => !isSize(n)) : nums;
+    const skip = new Set(nums.filter((n) => !rates.includes(n)).flatMap((n) => Array.from({ length: n.len + 1 }, (_, k) => n.at + k)));
+    pick = rates.find((n) => n.at > pw && cl.slice(pw + 1, n.at).every((w, k) => PRICE_LINK.has(w) || skip.has(pw + 1 + k))) ?? rates[rates.length - 1];
   }
   if (!pick) return null;
   const used = new Set<number>();
   for (let k = 0; k < pick.len; k++) used.add(pick.at + k);
   if (CURRENCY_WORDS.has(cl[pick.at + pick.len] ?? '')) used.add(pick.at + pick.len);
-  const rest: string[] = [];
+  const size = new Set<number>();
+  for (const n of nums) if (n !== pick && isSize(n)) for (let k = 0; k <= n.len; k++) size.add(n.at + k);
   cl.forEach((w, i) => {
+    if (!used.has(i) && GLUED_SIZE.test(w)) size.add(i);
+  });
+  const rest: string[] = [];
+  const sized: { at: number; word: string }[] = [];
+  cl.forEach((w, i) => {
+    if (size.has(i)) {
+      sized.push({ at: i, word: words[i] as string });
+      return;
+    }
     if (used.has(i) || PRICE_WORDS.has(w) || CURRENCY_WORDS.has(w) || PRICE_LINK.has(w) || PRICE_VERB.has(w)) return;
     rest.push(words[i] as string);
   });
@@ -168,7 +189,8 @@ export function parsePricePiece(words: readonly string[], cl: readonly string[])
   // Currency alone ("onnu 50 rs") is a price only when nothing names a product; with a product and
   // no price word ("10 rupees wala Parle-G") it is an ordinary bill item.
   if (!hasPriceWord && naming.length > 0) return null;
-  return { price_paise: Math.round(pick.value * 100), productWords: naming };
+  // The pack size goes with the name ("Surf Excel 1 kg"), so the matcher picks that pack.
+  return { price_paise: Math.round(pick.value * 100), productWords: naming.length ? [...naming, ...sized.map((x) => x.word)] : naming };
 }
 
 // ---- add_product --------------------------------------------------------------------------------
