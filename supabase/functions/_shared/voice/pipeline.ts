@@ -431,7 +431,12 @@ export async function runPipeline(args: {
   // whatever aliases match (bug 1: "britannia" -> Good Day turned a new item into a receipt).
   // Two or more new items in one sentence ("pudhu item A, …. pudhu item B, …") keep the segment
   // path (one add_product each, never turned into a receipt in scan mode: validate.ts).
-  const newItem = scanTarget === 'stock' && !echoed ? detectNewItem(ord.text) : null;
+  // The counter (no scan sheet): the same rule (new-item reply fix, case 3). "pudhu item Britannia
+  // 50-50, …" is a new-item card, never a receipt / rate of whatever an alias names. Strict phrases
+  // only ("new bill", "naya bill", "new customer", "pudhusa bill" stay counter chat); a photo keeps
+  // the photo path (vision.ts reads the pack).
+  const counterNew = req.mode === 'owner' && !scan && !echoed && !imageBase64 ? detectNewItem(transcript, { strict: true }) : null;
+  const newItem = scanTarget === 'stock' && !echoed ? detectNewItem(ord.text) : counterNew;
   if (newItem && newItem.count === 1) {
     const r = await resolveNewItem({
       transcript: ord.text,
@@ -444,6 +449,7 @@ export async function runPipeline(args: {
     timings.vision_ms = 0;
     timings.llm_ms = r.llm_ms;
     const notes = [...r.notes];
+    if (!scan) notes.push('counter: new item said, new-item card');
     let intent: Intent = r.intent;
     let barcode: PipelineResult['debug']['barcode'] = req.barcode && !gtin ? { status: 'invalid' } : undefined;
     if (r.intent.name === '' && req.context.scan_target === undefined) {
@@ -451,7 +457,10 @@ export async function runPipeline(args: {
       intent = { type: 'ask_clarification', question: clarifyText(earlyLanguage, 'name'), options: [], spoken_phrase: transcript, then: 'receive_stock' };
       notes.push('new item: no name and an older app, asked for the name');
     }
-    if (gtin) {
+    if (gtin && !scan) {
+      // The counter never attaches a barcode to a new item (unchanged).
+      barcode = { status: 'unused', gtin };
+    } else if (gtin) {
       // The barcode in view goes with the new item, server-set (never from the model), only when no
       // item of this shop has it.
       const owner = await findByGtin(client, req.shop_id, gtin, shop);
@@ -475,7 +484,7 @@ export async function runPipeline(args: {
       attempts: r.llm?.attempts ?? [],
       rescue: false,
       barcode,
-      scanDebug: { dropped: [], target: 'stock', new_item: r.via },
+      scanDebug: scan ? { dropped: [], target: 'stock', new_item: r.via } : undefined,
       vision: undefined,
       replyLanguage: earlyLanguage,
     });
@@ -612,6 +621,8 @@ export async function runPipeline(args: {
     digest,
     brands: shop.brands,
     scan,
+    // Two or more new items at the counter take the segment path: none becomes a receipt either.
+    keepNewItems: counterNew !== null,
   });
   // Unknown barcode: whatever the photo segment became carries it, so the owner's confirm teaches
   // the catalogue (new item -> create_product p_gtin; existing item -> set_product_gtin).

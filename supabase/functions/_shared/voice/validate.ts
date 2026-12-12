@@ -93,6 +93,8 @@ export interface ValidateInput {
   brands?: readonly string[];
   /** Scan-fix: the "Scan item" sheet is open (stock intake only; see scan.ts). */
   scan?: boolean;
+  /** The counter heard "new item" (pipeline.ts): an add_product never turns into a receipt. */
+  keepNewItems?: boolean;
 }
 
 export interface ValidateResult {
@@ -120,6 +122,7 @@ export interface Pool {
   context: VoiceContext;
   brands: readonly string[];
   scan: boolean;
+  keepNewItems: boolean;
 }
 
 interface SegList {
@@ -195,6 +198,7 @@ function buildPool(input: ValidateInput): Pool {
     context: ctx,
     brands: input.brands ?? [],
     scan: input.scan === true,
+    keepNewItems: input.keepNewItems === true,
   };
 }
 
@@ -798,7 +802,7 @@ function newProductIntents(
   const qty = d.qty !== null && !qtyTooLarge(d.qty, null, MAX_RECEIVE_QTY) ? d.qty : undefined;
   // Bug 1: in the scan sheet a NEW item stays a new item whatever alias matches ("britannia" ->
   // Good Day): look-alikes are only offered as alternatives below.
-  if (best && best.locked && best.score >= EXISTING_MATCH_SCORE && !pool.scan) {
+  if (best && best.locked && best.score >= EXISTING_MATCH_SCORE && !pool.scan && !pool.keepNewItems) {
     // Already stocked: this is a receipt (and maybe a new rate), not a new product.
     notes.push(`add_product "${d.name}": matches ${best.label}`);
     const intents: PositionedIntent[] = [];

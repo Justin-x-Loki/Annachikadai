@@ -48,12 +48,19 @@ const NEW_ITEM_RE = new RegExp(
   'gi',
 );
 
+/** The counter (no scan sheet): only "<new word> <item word>" ("pudhu item", "naya saman", "new
+ *  product", "as a new item"). "pudhusa" / "as new" alone are counter chat ("pudhusa bill podu",
+ *  "idhu pudhusa?") and "new bill", "naya bill", "new customer", "new stock", "naya maal" never count. */
+const NEW_ITEM_STRICT_RE = new RegExp(`\\b(?:as\\s+(?:an?\\s+)?)?(?:${NEW_W})\\s+(?:${ITEM_W})\\b`, 'gi');
+
 /** The sentence asks for a new item (anywhere in it). `rest`: the sentence without that phrase;
- *  `count`: how many new-item phrases (two or more = several new items, see pipeline.ts). */
-export function detectNewItem(text: string): { rest: string; count: number } | null {
-  const count = text.match(NEW_ITEM_RE)?.length ?? 0;
+ *  `count`: how many new-item phrases (two or more = several new items, see pipeline.ts).
+ *  `strict` (the counter): only the "<new word> <item word>" phrases. */
+export function detectNewItem(text: string, opts: { strict?: boolean } = {}): { rest: string; count: number } | null {
+  const re = opts.strict ? NEW_ITEM_STRICT_RE : NEW_ITEM_RE;
+  const count = text.match(re)?.length ?? 0;
   if (count === 0) return null;
-  const rest = text.replace(NEW_ITEM_RE, ' , ').replace(/\s+/g, ' ').trim();
+  const rest = text.replace(re, ' , ').replace(/\s+/g, ' ').trim();
   return { rest, count };
 }
 
@@ -114,6 +121,9 @@ export function parseNewItem(rest: string, today: string): NewProductDraft & { e
     const own: string[] = [];
     let numbers = false;
     let pendingMoney: 'price' | 'mrp' | null = null;
+    // A currency word already read as the suffix of a number ("5 rupaye") is not the prefix of the
+    // next one ("… rupaye 20 packet" is a quantity, not an MRP of ₹20).
+    const suffix = new Set<number>();
     for (let i = 0; i < cl.length; ) {
       const c = cl[i] as string;
       if (!c) {
@@ -154,13 +164,14 @@ export function parseNewItem(rest: string, today: string): NewProductDraft & { e
         numbers = true;
         const next = cl[after] ?? '';
         const prev = cl[i - 1] ?? '';
-        const money = MONEY.has(next) || MONEY.has(prev) || rupeeSign.has(i) || pendingMoney !== null;
+        const money = MONEY.has(next) || (MONEY.has(prev) && !suffix.has(i - 1)) || rupeeSign.has(i) || pendingMoney !== null;
         if (money) {
           const paise = Math.round(n.value * 100);
           if (pendingMoney === 'mrp') draft.mrp_paise = paise;
           else if (draft.price_paise === null) draft.price_paise = paise;
           else draft.mrp_paise ??= paise;
           pendingMoney = null;
+          if (MONEY.has(next)) suffix.add(after);
           i = after + (MONEY.has(next) ? 1 : 0);
           continue;
         }

@@ -375,7 +375,6 @@ describe('pipeline: every new phrase needs no LLM', () => {
 
   it.each([
     'Surf rate 62', 'Parle-G vilai pathu rubai', 'sugar ka rate 46 karo', 'onnu 50 rs',
-    'pudhu item add pannu: Tiger biscuit, anju rubai, irupadhu packet', 'naya item Tiger biscuit 5 rupaye 20 packet',
     'pathu Aavin paal vandhuruku, expiry naalaikku', '10 bread aaya, expiry 15 December', 'maal aaya, pathu Maggi, best before March',
     'stock kaattu', 'orders dikhao', 'open settings', 'bill screen', 'enna expire aagudhu', 'kya expire ho raha hai', 'what is expiring',
   ])('"%s"', async (text) => {
@@ -383,6 +382,15 @@ describe('pipeline: every new phrase needs no LLM', () => {
     expect(llm).toBe(0);
     expect(res.fast_path).toBe(true);
     expect(res.intents.length).toBeGreaterThan(0);
+  });
+
+  // New-item reply fix (case 3): at the counter "new item" goes through the new-item path (one text
+  // model call, deterministic fallback), so these two are no longer model-free. Was: llm 0, fast path.
+  it.each(['pudhu item add pannu: Tiger biscuit, anju rubai, irupadhu packet', 'naya item Tiger biscuit 5 rupaye 20 packet'])('"%s" -> the new-item card (one model call)', async (text) => {
+    const { res, llm } = await run(text);
+    expect(llm).toBe(1);
+    expect(res.intents).toHaveLength(1);
+    expect(res.intents[0]).toMatchObject({ type: 'add_product', name: 'Tiger biscuit', price_paise: 500, qty: 20, needs_confirm: true });
   });
 
   it('query_expiring reads get_expiring (0016 row shape) and speaks it', async () => {

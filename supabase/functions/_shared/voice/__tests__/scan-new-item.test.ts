@@ -77,10 +77,12 @@ describe('bug 1: "new item" never becomes a receipt / rate of an existing item (
     expect(only(res.intents).name).toBe('Britannia 50-50');
   });
 
-  it('counter mode is unchanged: the same sentence still finds the stocked item (round 4 rule)', async () => {
-    const { res, fm } = await run(BUG1, { scan: false, barcode: null });
-    expect(res.intents.map((i) => i.type)).toEqual(['receive_stock', 'set_price']);
-    expect(fm.llmCalls()).toBe(0);
+  // New-item reply fix (case 3): the counter now follows the same rule. Was: receive_stock Good Day
+  // ×10 + set_price ₹10, no model call.
+  it('counter mode: the same sentence is a new-item card too (never Good Day ×10 + ₹10)', async () => {
+    const { res, fm } = await run(BUG1, { scan: false, barcode: null, llm: fails });
+    expect(only(res.intents)).toMatchObject({ name: 'Britannia 50-50', price_paise: 1000, qty: 10, needs_confirm: true });
+    expect(fm.llmCalls()).toBe(2);
   });
 });
 

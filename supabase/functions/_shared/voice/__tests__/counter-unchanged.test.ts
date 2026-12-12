@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { expect, it } from 'vitest';
 
+import type { Intent } from '../../contracts/intents.ts';
 import { VoiceRequestSchema } from '../../contracts/voice.ts';
 import { makeAliases, makeCatalogue } from '../../lang/__fixtures__/catalogue.ts';
 import { echoBrandItems, scanAliases, scanCatalogue } from '../../lang/__fixtures__/scan-catalogue.ts';
@@ -33,11 +34,36 @@ it('counter utterances: byte-identical intents and echo to 72f7370', async () =>
       }
     }
   }
-  // New-item reply fix: the spoken reply of a new-item card changed (case 1), so utterances that say
-  // "new item" are compared elsewhere; every other utterance is still byte-identical to the 72f7370
-  // baseline (the baseline file itself is untouched).
-  const isNew = (key: string): boolean => detectNewItem(key.split('|').slice(2).join('|')) !== null;
+  // New-item reply fix (case 3): an utterance that says "new item" (strict counter phrases) is now a
+  // new-item card at the counter. Only those expectations changed; every other utterance is still
+  // byte-identical to the 72f7370 baseline (the baseline file itself is untouched).
+  const isNew = (key: string): boolean => detectNewItem(key.split('|').slice(2).join('|'), { strict: true }) !== null;
   const keep = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([k]) => !isNew(k)));
   expect(JSON.stringify(keep(out), null, 1)).toBe(JSON.stringify(keep(BASELINE), null, 1));
+  const changed = COUNTER_UTTERANCES.filter((t) => detectNewItem(t, { strict: true }) !== null);
+  expect(changed).toEqual(NEW_ITEM_UTTERANCES);
+  for (const [k, v] of Object.entries(out)) {
+    if (!isNew(k)) continue;
+    const { intents } = v as { intents: Intent[] };
+    expect(intents, k).toHaveLength(1);
+    const i = intents[0]!;
+    if (k.endsWith('Add a new item for this barcode please.')) {
+      // No name: the counter asks for it (as an older scan app is asked), never a receipt.
+      expect(i, k).toMatchObject({ type: 'ask_clarification', question: 'Which item is it? Please say the item name.', options: [] });
+      continue;
+    }
+    expect(i, k).toMatchObject({ type: 'add_product', needs_confirm: true, source: 'voice' });
+    expect((i as { gtin?: string }).gtin, k).toBeUndefined();
+  }
 });
 
+/** The snapshot utterances whose counter expectation changed (they say "new item"). */
+const NEW_ITEM_UTTERANCES = [
+  'pudhu item Britannia 50-50, pathu packet, pathu rubai',
+  'Pudhu item Britannia fifty fifty, onnu pathu roopai, add ten.',
+  'Add this as a new item. Each is Britannia fifty fifty, each cost rupees ten, total fifty kaman.',
+  'Britannia fifty fifty, a new item.',
+  "No, it's named Britannia fifty fifty, new item.",
+  'Add a new item for this barcode please.',
+  'naya saman Tiger biscuit, anju rubai, irupadhu packet',
+];
