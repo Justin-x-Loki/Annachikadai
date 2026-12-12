@@ -32,7 +32,7 @@ import {
   ms,
 } from '@/ui';
 
-import { useCloseFlow } from './closeFlow';
+import { closedAtNewTotal, useCloseFlow } from './closeFlow';
 import { localizeError } from './errors';
 import { isDemoUpi } from './settings';
 import { payModeLabel } from './voiceActions';
@@ -101,6 +101,7 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
   const shop = useCloseFlow((s) => s.shop)!;
   const phase = useCloseFlow((s) => s.phase)!;
   const result = useCloseFlow((s) => s.result);
+  const newTotal = useCloseFlow(closedAtNewTotal);
   const error = useCloseFlow((s) => s.error);
   const paying = useCloseFlow((s) => s.paying);
   const paidMode = useCloseFlow((s) => s.paidMode);
@@ -296,6 +297,11 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
                 <Text style={styles.bigTotalLabel}>{t('common.billNo', { n: billNo })}</Text>
                 <MoneyText paise={total} total />
               </View>
+              {newTotal ? (
+                <Text accessibilityRole="alert" style={styles.newTotal} testID="close-new-total">
+                  {t('close.newTotal', { n: billNo, total: formatINR(total) })}
+                </Text>
+              ) : null}
               {upiUri && phase !== 'paid' ? (
                 <View
                   style={[styles.qr, shadow.md]}
@@ -405,6 +411,13 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(24,28,29,0.55)',
     justifyContent: 'flex-end',
     alignItems: 'center',
+  },
+  newTotal: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '800',
+    color: colors.warn,
+    textAlign: 'center',
   },
   sheetInline: { maxHeight: '86%' },
   inlineHost: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 20 },

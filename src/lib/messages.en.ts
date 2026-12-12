@@ -101,6 +101,7 @@ export const en = {
   'close.closingIn': 'Closing Bill {n} in {s}…',
   'close.closing': 'Closing Bill {n}…',
   'close.closed': 'Bill {n} closed',
+  'close.newTotal': 'New total for Bill {n}: {total}',
   'close.qrA11y': 'UPI QR for {amount}',
   'close.share': 'Share receipt',
   'close.paidToast': 'Bill {n} paid: {mode}',

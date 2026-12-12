@@ -128,6 +128,9 @@ function OwnerBottom(props: BottomTabBarProps) {
   );
 }
 
+/** A rate saved on another device (Realtime). */
+const rateChanged = (id: string, paise: number) => useOwnerCatalogue.getState().priceChanged(id, paise);
+
 export default function OwnerLayout() {
   const shopId = useSession((s) => s.shop?.id ?? null);
   const shopName = useSession((s) => s.shop?.name ?? 'My shop');
@@ -153,7 +156,7 @@ export default function OwnerLayout() {
     setUiLanguage(ownerLang);
     useBriefingStore.getState().setLang(ownerLang);
   }, [ownerLang]);
-  const { levels } = useShopStock(shopId);
+  const { levels } = useShopStock(shopId, rateChanged);
   useEffect(() => setOwnerStockLevels(levels), [levels]);
   useEffect(() => {
     setOwnerNavigator((to) => router.navigate(`/owner/${to}`));

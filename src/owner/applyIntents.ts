@@ -266,6 +266,23 @@ export function applyIntents(
   return { state: { bills, active }, clarifications, closeRequested, ordersReady };
 }
 
+/**
+ * Pure: open bill lines at the catalogue's current rates. close_bill prices every line from the
+ * database (customer order bills too), so the total on screen, spoken and in the QR must use the same
+ * rates. Returns the same object when nothing changes.
+ */
+export function repriceBills(state: BillsState, catalogue: CatalogueIndex): BillsState {
+  let bills = state.bills;
+  for (const n of openBillNos(state)) {
+    const bill = state.bills[n]!;
+    const rateOf = (l: BillLine) => catalogue.get(l.shop_product_id)?.price_paise ?? l.rate_paise;
+    if (bill.lines.every((l) => rateOf(l) === l.rate_paise)) continue;
+    const lines = bill.lines.map((l) => (rateOf(l) === l.rate_paise ? l : withQty({ ...l, rate_paise: rateOf(l) }, l.qty)));
+    bills = { ...bills, [n]: { ...bill, lines } };
+  }
+  return bills === state.bills ? state : { ...state, bills };
+}
+
 /** Pure: swap one line's product (choice chip tap). Keeps qty and position, clears the "?". */
 export function replaceLineProduct(
   state: BillsState,

@@ -103,6 +103,7 @@ export const hi: Messages = {
   'close.closingIn': 'बिल {n} {s} सेकंड में बंद होगा…',
   'close.closing': 'बिल {n} बंद हो रहा है…',
   'close.closed': 'बिल {n} बंद हुआ',
+  'close.newTotal': 'बिल {n} का नया कुल: {total}',
   'close.qrA11y': '{amount} का UPI QR',
   'close.share': 'रसीद भेजो',
   'close.paidToast': 'बिल {n} के पैसे मिले: {mode}',

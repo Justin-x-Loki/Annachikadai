@@ -24,10 +24,12 @@ import {
   newBill,
   openBillNos,
   replaceLineProduct,
+  repriceBills,
   type ApplyResult,
   type BillsState,
   type CatalogueIndex,
 } from './applyIntents.ts';
+import { useOwnerCatalogue } from './catalogueStore.ts';
 import { useCloseFlow } from './closeFlow.ts';
 import { t } from '../lib/i18n.ts';
 
@@ -45,6 +47,9 @@ export interface BillStore extends BillsState {
   cancelBill(billNo: BillNo): void;
   /** Choice-chip tap: swap a line's product, keep qty, clear the "?". */
   replaceLine(billNo: BillNo, lineId: string, item: CatalogueItem): void;
+  /** Rates changed: open bills (and the undo steps) take the catalogue's current rates. Not an edit:
+   *  nothing is added to the undo stack. Runs by itself whenever the catalogue changes. */
+  reprice(catalogue: CatalogueIndex): void;
   /** Rehearsal reset: drops every open bill and the undo stack. */
   clearAll(): void;
 }
@@ -147,6 +152,8 @@ export const useBillStore = create<BillStore>()(
           active: n,
           history: pushHistory(s.history, prev),
         }));
+        // close_bill prices order bills at today's rates too, not at the rates of the order.
+        get().reprice(useOwnerCatalogue.getState().index);
         return n;
       },
 
@@ -183,6 +190,17 @@ export const useBillStore = create<BillStore>()(
         set((s) => ({ ...next, history: pushHistory(s.history, prev) }));
       },
 
+      reprice(catalogue) {
+        const s = get();
+        const prev = snapshot(s);
+        const next = repriceBills(prev, catalogue);
+        const history = s.history.map((h) => repriceBills(h, catalogue));
+        if (next === prev && history.every((h, i) => h === s.history[i])) return;
+        set({ bills: next.bills, history });
+        // The close sheet works on its own copy: keep its total and QR in step.
+        for (const n of openBillNos(next)) useCloseFlow.getState().refreshBill(next.bills[n]!);
+      },
+
       clearAll() {
         set({ ...EMPTY_BILLS, history: [] });
       },
@@ -195,6 +213,11 @@ export const useBillStore = create<BillStore>()(
     },
   ),
 );
+
+// A new rate, or a catalogue that has just (re)loaded, reaches the open bills at once.
+useOwnerCatalogue.subscribe((s, prev) => {
+  if (s.index !== prev.index && s.index.size > 0) useBillStore.getState().reprice(s.index);
+});
 
 /**
  * Points the store at one owner's bills. Call when the session becomes ready (shop + user known)
@@ -209,7 +232,11 @@ export function setBillScope(shopId: string | null, userId: string | null): void
   useBillStore.setState({ ...EMPTY_BILLS, history: [] });
   for (const k of LEGACY_KEYS) void storage().removeItem(k);
   scope = next;
-  if (scope !== null) void useBillStore.persist.rehydrate();
+  if (scope === null) return;
+  void useBillStore.persist.rehydrate();
+  // Bills kept from before a rate change (the catalogue is usually loaded later and does the same).
+  const { index } = useOwnerCatalogue.getState();
+  if (index.size > 0) useBillStore.getState().reprice(index);
 }
 
 /** Sign-out: forget this owner's open bills, in memory and in storage. */

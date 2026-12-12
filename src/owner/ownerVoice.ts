@@ -21,7 +21,7 @@ import { billTotalPaise, missingItems, openBillNos, type BillsState, type Catalo
 import { useBillStore } from './billStore.ts';
 import { useBriefingStore } from './briefingStore.ts';
 import { useOwnerCatalogue } from './catalogueStore.ts';
-import { billAwaitingPayment, useCloseFlow, VOICE_CLOSE_UNDO_MS } from './closeFlow.ts';
+import { billAwaitingPayment, closedAtNewTotal, useCloseFlow, VOICE_CLOSE_UNDO_MS } from './closeFlow.ts';
 import { pickupOrderToBill } from './pickup.ts';
 import { localizeError } from './errors.ts';
 import { RpcTimeout, withTimeout } from './rpcTimeout.ts';
@@ -173,6 +173,17 @@ const snap = (): BillsState => {
   return { bills: s.bills, active: s.active };
 };
 
+/** A spoken payment is closing the bill: its own reply says the new total (one line, not two). */
+let payingByVoice = false;
+let totalSaidFor: string | null = null;
+/** The new total of the bill just closed, once per bill, when it is not the one shown or said. */
+function newTotalText(): string | null {
+  const s = useCloseFlow.getState();
+  if (!closedAtNewTotal(s) || !s.result || totalSaidFor === s.result.bill_id) return null;
+  totalSaidFor = s.result.bill_id;
+  return t('close.newTotal', { n: s.result.bill_no, total: formatINR(s.result.total_paise) });
+}
+
 export function liveDeps(index: CatalogueIndex): OwnerVoiceDeps {
   return {
     catalogue: index,
@@ -181,6 +192,8 @@ export function liveDeps(index: CatalogueIndex): OwnerVoiceDeps {
       const before = s.history[s.history.length - 1];
       const r = s.applyIntents(intents, index);
       const after = useBillStore.getState().history;
+      // "Surf rate 62, rendu Surf, bill close" in one sentence: `index` is from before the new rate.
+      useBillStore.getState().reprice(useOwnerCatalogue.getState().index);
       return { ...r, changed: after[after.length - 1] !== before };
     },
     undoBills: () => useBillStore.getState().undo(),
@@ -221,8 +234,14 @@ export function liveDeps(index: CatalogueIndex): OwnerVoiceDeps {
     },
     async pay(mode) {
       hideToast(); // the close Undo toast no longer applies
-      await useCloseFlow.getState().pay(mode);
+      payingByVoice = true;
+      try {
+        await useCloseFlow.getState().pay(mode);
+      } finally {
+        payingByVoice = false;
+      }
     },
+    newTotal: newTotalText,
     receive: (id, qty, expiresOn) => withTimeout(receiveStock(id, qty, 'Stock received (voice)', expiresOn)),
     unreceive: (id, qty) => withTimeout(removeStock(id, qty, 'Undo voice stock receipt')),
     briefing(action) {
@@ -240,7 +259,11 @@ export function liveDeps(index: CatalogueIndex): OwnerVoiceDeps {
       if (typeof live === 'number') return live;
       return index.get(id)?.stock ?? null;
     },
-    setPrice: (id, price) => withTimeout(setPrice({ p_shop_product_id: id, p_price_paise: price })),
+    async setPrice(id, price) {
+      const r = await withTimeout(setPrice({ p_shop_product_id: id, p_price_paise: price }));
+      useOwnerCatalogue.getState().priceChanged(id, r.price_paise);
+      return r;
+    },
     lastItem() {
       const items = useOwnerVoice.getState().lastAction?.items ?? [];
       return items.length === 1 ? items[0]! : null;
@@ -914,6 +937,15 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
       set({ heard: null, feedback: null, stock: [], clarifications: [], undo: null, qtyPrompt: null, learnBarcode: null, proposal: null, priceConfirm: null, scanResult: null, lastAction: null });
     },
   };
+});
+
+// A rate changed on another device seconds before the close: the server's total wins, so say it.
+useCloseFlow.subscribe((s, prev) => {
+  if (!s.result || s.result === prev.result || payingByVoice) return;
+  const text = newTotalText();
+  if (!text) return;
+  useOwnerVoice.setState({ feedback: { text, kind: 'ask', key: ++seq } });
+  say(text, true);
 });
 
 /** Bill edits the counter makes by tap (badge, search add) go through the same reducer. */

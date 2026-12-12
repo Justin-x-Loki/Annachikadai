@@ -294,7 +294,8 @@ export default function Stock() {
         else delete next[item.shop_product_id];
         return next;
       });
-      // New bill lines use the new price straight away.
+      // Open bills and new bill lines use the new price straight away.
+      useOwnerCatalogue.getState().priceChanged(item.shop_product_id, res.price_paise);
       void useOwnerCatalogue.getState().reload();
       showToast(
         `${cleanName(item.name)}: ${formatINR(res.old_price_paise)} → ${formatINR(res.price_paise)}`,

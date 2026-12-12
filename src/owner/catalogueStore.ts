@@ -21,6 +21,9 @@ export interface OwnerCatalogueState {
   /** Re-fetch the current shop's catalogue (after a price change or a new item). Keeps the old
    *  rows on screen until the new ones arrive. */
   reload(): Promise<CatalogueIndex>;
+  /** A rate was just saved here, or changed on another device (Realtime): use it at once, before the
+   *  next reload. Open bills follow (billStore.ts). */
+  priceChanged(shopProductId: Uuid, pricePaise: number): void;
 }
 
 const empty: CatalogueIndex = new Map();
@@ -30,6 +33,12 @@ let seq = 0;
 export const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000] as const;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let retries = 0;
+let loading = 0;
+/** Counts fetches under way (priceChanged). */
+function fetchCatalogue(shopId: Uuid): Promise<CatalogueItem[]> {
+  loading++;
+  return getCatalogue(shopId).finally(() => loading--);
+}
 /** Signed out or left the owner screens: stop asking. */
 export function stopCatalogueRetry(): void {
   if (retryTimer) clearTimeout(retryTimer);
@@ -71,7 +80,7 @@ export const useOwnerCatalogue = create<OwnerCatalogueState>((set, get) => ({
       set({ shopId: null, items: [], index: empty, ready: Promise.resolve(empty), error: null, changedAt: null });
       return get().ready;
     }
-    const ready = getCatalogue(shopId).then(
+    const ready = fetchCatalogue(shopId).then(
       (rows) => {
         const index: CatalogueIndex = new Map(rows.map((c) => [c.shop_product_id, c]));
         if (mine === seq) {
@@ -97,7 +106,7 @@ export const useOwnerCatalogue = create<OwnerCatalogueState>((set, get) => ({
     if (!shopId) return get().ready;
     const mine = ++seq;
     stopCatalogueRetry();
-    const ready = getCatalogue(shopId).then(
+    const ready = fetchCatalogue(shopId).then(
       (rows) => {
         const index: CatalogueIndex = new Map(rows.map((c) => [c.shop_product_id, c]));
         if (mine === seq) {
@@ -113,5 +122,15 @@ export const useOwnerCatalogue = create<OwnerCatalogueState>((set, get) => ({
     );
     set({ ready, changedAt: Date.now() });
     return ready;
+  },
+
+  priceChanged(id, pricePaise) {
+    const old = get().index.get(id);
+    if (!old || old.price_paise === pricePaise) return;
+    const items = get().items.map((c) => (c.shop_product_id === id ? { ...c, price_paise: pricePaise } : c));
+    const index: CatalogueIndex = new Map(items.map((c) => [c.shop_product_id, c]));
+    set({ items, index, ready: Promise.resolve(index), changedAt: Date.now() });
+    // A fetch under way may have read the old rate: ask again, the older answer is dropped.
+    if (loading > 0) void get().reload();
   },
 }));

@@ -102,6 +102,9 @@ export interface OwnerVoiceDeps {
   awaitingPayment(): { billNo: BillNo } | null;
   /** Closes now if still counting down, then rpc mark_bill_paid. Throws on failure. */
   pay(mode: PaymentMode): Promise<void>;
+  /** "New total for Bill 1: ₹124" once, when the server closed the bill at another total than was
+   *  shown or said; null otherwise. */
+  newTotal?(): string | null;
   /** `expiresOn` (YYYY-MM-DD) only when the receipt carried one (needs migration 0016). */
   receive(shopProductId: Uuid, qty: number, expiresOn?: string): Promise<StockAdjustment>;
   unreceive(shopProductId: Uuid, qty: number): Promise<StockAdjustment>;
@@ -382,7 +385,9 @@ export async function runSteps(
             await deps.pay(step.mode);
             closePrompt = null;
             undo = null; // a payment is final
-            notes.push(t('voice.paid', { n: waiting.billNo, mode: payModeLabel(step.mode) }));
+            const changed = deps.newTotal?.();
+            if (changed) says.push(changed);
+            (changed ? says : notes).push(t('voice.paid', { n: waiting.billNo, mode: payModeLabel(step.mode) }));
           } catch (e) {
             errors.push(errText(e));
           }

@@ -47,7 +47,12 @@ export interface CloseFlowState {
   endsAt: number | null;
   paying: PaymentMode | null;
   paidMode: PaymentMode | null;
+  /** The total the owner was last told: spoken when a voice close starts, on the sheet before a tap
+   *  close. When `result.total_paise` differs, the new total is shown and said. */
+  shownPaise: number | null;
   open(args: OpenCloseArgs): void;
+  /** Rates changed while the sheet is open and nothing is written yet: take the bill's new lines. */
+  refreshBill(bill: OpenBill): void;
   /** Runs the close now (review tap, countdown end, or a payment during the countdown). */
   confirm(): Promise<Closed | null>;
   /** Countdown only: cancel the close; the bill stays open. */
@@ -77,7 +82,15 @@ const EMPTY = {
   endsAt: null,
   paying: null,
   paidMode: null,
+  shownPaise: null,
 } as const;
+
+const totalOf = (bill: OpenBill) => bill.lines.reduce((s, l) => s + l.amount_paise, 0);
+
+/** The server closed the bill at another total than the one shown or said. */
+export function closedAtNewTotal(s: Pick<CloseFlowState, 'result' | 'shownPaise'>): boolean {
+  return s.result !== null && s.shownPaise !== null && s.result.total_paise !== s.shownPaise;
+}
 
 export const useCloseFlow = create<CloseFlowState>((set, get) => ({
   ...EMPTY,
@@ -87,16 +100,23 @@ export const useCloseFlow = create<CloseFlowState>((set, get) => ({
     inFlight = null;
     handlers = { close: args.close, onClosed: args.onClosed, onPaid: args.onPaid };
     const bill = { ...args.bill, lines: args.bill.lines.map((l) => ({ ...l })) };
+    const shownPaise = totalOf(bill);
     if (args.voice) {
       const ms = args.countdownMs ?? VOICE_CLOSE_UNDO_MS;
-      set({ ...EMPTY, bill, shop: args.shop, phase: 'countdown', endsAt: Date.now() + ms });
+      set({ ...EMPTY, bill, shop: args.shop, shownPaise, phase: 'countdown', endsAt: Date.now() + ms });
       timer = setTimeout(() => {
         timer = null;
         void get().confirm();
       }, ms);
     } else {
-      set({ ...EMPTY, bill, shop: args.shop, phase: 'review' });
+      set({ ...EMPTY, bill, shop: args.shop, shownPaise, phase: 'review' });
     }
+  },
+
+  refreshBill(bill) {
+    const { bill: open, phase } = get();
+    if (open?.client_bill_id !== bill.client_bill_id || (phase !== 'review' && phase !== 'countdown')) return;
+    set({ bill: { ...bill, lines: bill.lines.map((l) => ({ ...l })) }, ...(phase === 'review' ? { shownPaise: totalOf(bill) } : {}) });
   },
 
   confirm() {

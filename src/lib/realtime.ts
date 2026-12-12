@@ -347,8 +347,11 @@ export function useStockChannel(shopId: Uuid | null): StockChannelResult {
   };
 }
 
-/** Owner Stock tab and counter: live exact stock per item of the owner's shop. */
-export function useShopStock(shopId: Uuid | null): ShopStockResult {
+/**
+ * Owner Stock tab and counter: live exact stock per item of the owner's shop. `onPrice` (a stable
+ * function) gets every rate seen, so a rate changed on another device reaches this one.
+ */
+export function useShopStock(shopId: Uuid | null, onPrice?: (shopProductId: Uuid, pricePaise: number) => void): ShopStockResult {
   const seq = useRef(0);
   const [state, setState] = useState<{ shopId: Uuid | null; levels: Record<Uuid, StockLevels>; loaded: boolean }>({
     shopId: null,
@@ -387,9 +390,10 @@ export function useShopStock(shopId: Uuid | null): ShopStockResult {
       }
       return;
     }
-    const row = change.new as { id: string; stock: number; reorder_level: number; expires_on?: string | null };
+    const row = change.new as { id: string; stock: number; reorder_level: number; expires_on?: string | null; price_paise?: number };
     setState((s) => ({ ...s, levels: { ...s.levels, [row.id]: toLevels(row) } }));
-  }, []);
+    if (typeof row.price_paise === 'number') onPrice?.(row.id, row.price_paise);
+  }, [onPrice]);
 
   const refetch = useLive({ key: shopId, table: 'shop_products', filter: `shop_id=eq.${shopId}`, load, onChange });
 

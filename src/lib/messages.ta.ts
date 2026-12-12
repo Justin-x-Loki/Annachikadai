@@ -103,6 +103,7 @@ export const ta: Messages = {
   'close.closingIn': 'பில் {n} இன்னும் {s} நொடியில் முடியும்…',
   'close.closing': 'பில் {n} முடிகிறது…',
   'close.closed': 'பில் {n} முடிந்தது',
+  'close.newTotal': 'பில் {n} புது மொத்தம்: {total}',
   'close.qrA11y': '{amount} க்கான UPI QR',
   'close.share': 'ரசீது அனுப்பு',
   'close.paidToast': 'பில் {n} கட்டியாச்சு: {mode}',
