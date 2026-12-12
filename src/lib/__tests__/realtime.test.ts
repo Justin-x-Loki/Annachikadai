@@ -21,4 +21,14 @@ describe('customer stock counts', () => {
     expect(mod.lowCountsFromRows(rows)).toEqual({ low: 3, edge: 5, loose: 1.5 });
     expect(mod.bandsFromRows(rows)).toMatchObject({ plenty: 'in_stock', low: 'few_left', out: 'out_of_stock' });
   });
+
+  it('an item with only expired stock is out of stock for customers (Amul Fresh Paneer, 37 packets of 10 Dec)', () => {
+    const rows = [
+      { id: 'paneer', stock: 37, reorder_level: 8, expires_on: '2026-12-10', expiry_qty: 37, next_expires_on: null },
+      { id: 'part', stock: 37, reorder_level: 8, expires_on: '2026-12-10', expiry_qty: 34, next_expires_on: '2027-03-12' },
+      { id: 'today', stock: 37, reorder_level: 8, expires_on: '2026-12-12', expiry_qty: 37, next_expires_on: null },
+    ];
+    expect(mod.bandsFromRows(rows, '2026-12-12')).toEqual({ paneer: 'out_of_stock', part: 'few_left', today: 'in_stock' });
+    expect(mod.lowCountsFromRows(rows, '2026-12-12')).toEqual({ part: 3 });
+  });
 });

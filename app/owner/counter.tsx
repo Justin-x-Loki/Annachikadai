@@ -26,7 +26,7 @@ import { ItemSearch } from '@/owner/ItemSearch';
 import { maybeAutoStart, useHandsFree } from '@/owner/handsFree';
 import { useOwnerUi } from '@/owner/ownerUi';
 import { applyTapIntents, useOwnerVoice } from '@/owner/ownerVoice';
-import { stockTag } from '@/owner/stock';
+import { lineTag } from '@/owner/stock';
 import { RECEIVE_QTY_CHOICES } from '@/owner/voiceActions';
 import { useSession } from '@/session';
 import {
@@ -409,7 +409,7 @@ export default function Counter() {
                 ratePaise={l.rate_paise}
                 amountPaise={l.amount_paise}
                 uncertain={l.uncertain}
-                stockTag={stockTag(levels[l.shop_product_id] ?? index.get(l.shop_product_id))}
+                stockTag={lineTag(levels[l.shop_product_id] ?? index.get(l.shop_product_id), l.qty)}
                 onIncrease={() => stepLine(activeBill, l, 1)}
                 onDecrease={() => stepLine(activeBill, l, -1)}
                 onRemove={() => removeLine(activeBill, l)}

@@ -81,16 +81,18 @@ export interface LiveRun {
   ctx?: Record<string, unknown>;
   llm?: () => ToolCall[];
   language?: 'en' | 'ta' | 'hi';
+  mode?: 'owner' | 'customer';
+  catalogue?: CatalogueItem[];
 }
 
 /** One typed sentence at the counter. The model answers nothing unless `llm` says what. */
 export async function run(text: string, o: LiveRun = {}) {
   clearCatalogueCache();
-  const fb = fakeClient({ catalogue: liveShop(), aliases: liveAliases() });
+  const fb = fakeClient({ catalogue: o.catalogue ?? liveShop(), aliases: liveAliases(), role: o.mode ?? 'owner' });
   const fm = fetchMock({ llm: o.llm ?? (() => []) });
   const request = VoiceRequestSchema.parse({
-    text, mode: 'owner', shop_id: SHOP_ID, today: '2026-12-12', language_hint: 'en', ui_language: o.language ?? 'en',
-    context: { open_bills: [1], active_bill: 1, ...(o.ctx ?? {}) },
+    text, mode: o.mode ?? 'owner', shop_id: SHOP_ID, today: '2026-12-12', language_hint: 'en', ui_language: o.language ?? 'en',
+    context: o.mode === 'customer' ? { open_bills: [], ...(o.ctx ?? {}) } : { open_bills: [1], active_bill: 1, ...(o.ctx ?? {}) },
   });
   const r = await runPipeline({ client: fb.client, userId: USER_ID, request, env: { sarvamApiKey: 'k', openrouterApiKey: 'k', llmModels: ['m'], fetchImpl: fm.fetchImpl } });
   expect(VoiceResponseSchema.safeParse(r.response).success).toBe(true);

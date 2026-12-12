@@ -13,7 +13,8 @@ import {
 import type { Intent } from '@shared/contracts/intents.ts';
 import type { CatalogueItem, Shop, StockBand } from '@shared/contracts/types.ts';
 import type { StockAnswer, VoiceResponse } from '@shared/contracts/voice.ts';
-import { stockBand } from '@shared/stock.ts';
+import { indiaToday } from '@shared/lang/dates.ts';
+import { freshStock, stockBand } from '@shared/stock.ts';
 
 import { AnswerCard, BandLabel } from '@/customer/AnswerCard';
 import { useCart } from '@/customer/cartStore';
@@ -112,7 +113,7 @@ export default function ShopScreen() {
 
   const bandOf = useCallback(
     (c: CatalogueItem): StockBand =>
-      liveBands[c.shop_product_id] ?? stockBand(c.stock, c.reorder_level),
+      liveBands[c.shop_product_id] ?? stockBand(freshStock(c, indiaToday()), c.reorder_level),
     [liveBands],
   );
 
@@ -135,7 +136,7 @@ export default function ShopScreen() {
     const out: Record<string, string> = {};
     for (const c of catalogue ?? []) {
       if (bandOf(c) !== 'few_left') continue;
-      const n = lowCounts[c.shop_product_id] ?? c.stock;
+      const n = lowCounts[c.shop_product_id] ?? freshStock(c, indiaToday());
       if (n > 0) out[c.shop_product_id] = `${formatCount(n)} ${unitLabel(lineUnit(c), c.name)}`;
     }
     return out;

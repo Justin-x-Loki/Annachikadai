@@ -7,7 +7,8 @@ import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { CustomerOrder, CustomerOrderItem, OrderStatus, StockBand, Uuid } from '@shared/contracts/types.ts';
-import { stockBand } from '@shared/stock.ts';
+import { indiaToday } from '@shared/lang/dates.ts';
+import { freshStock, stockBand, type DatedStock } from '@shared/stock.ts';
 
 import type { Database } from './database.types.ts';
 import { supabase } from './supabase.ts';
@@ -101,17 +102,20 @@ export function mergeOrder(orders: CustomerOrder[], next: CustomerOrder): Custom
   return sortOrders([...rest, { ...next, items: next.items ?? prev?.items }]);
 }
 
-export function bandsFromRows(rows: { id: string; stock: number; reorder_level: number }[]): Record<Uuid, StockBand> {
+type BandRow = DatedStock & { id: string; reorder_level: number };
+
+/** Customers see what can be sold: stock past its date counts as none. */
+export function bandsFromRows(rows: BandRow[], today: string = indiaToday()): Record<Uuid, StockBand> {
   const bands: Record<Uuid, StockBand> = {};
-  for (const r of rows) bands[r.id] = stockBand(Number(r.stock), Number(r.reorder_level));
+  for (const r of rows) bands[r.id] = stockBand(freshStock(r, today), Number(r.reorder_level));
   return bands;
 }
 
 /** Counts of the items that are running low (few_left band) only. */
-export function lowCountsFromRows(rows: { id: string; stock: number; reorder_level: number }[]): Record<Uuid, number> {
+export function lowCountsFromRows(rows: BandRow[], today: string = indiaToday()): Record<Uuid, number> {
   const counts: Record<Uuid, number> = {};
   for (const r of rows) {
-    const stock = Number(r.stock);
+    const stock = freshStock(r, today);
     if (stockBand(stock, Number(r.reorder_level)) === 'few_left') counts[r.id] = stock;
   }
   return counts;
@@ -300,11 +304,12 @@ export function useStockChannel(shopId: Uuid | null): StockChannelResult {
   const load = useCallback(async () => {
     if (!shopId) return;
     const mine = ++seq.current;
-    const all: { id: string; stock: number; reorder_level: number }[] = [];
+    const all: BandRow[] = [];
     for (let from = 0; ; from += 1000) {
       const { data, error } = await supabase
         .from('shop_products')
-        .select('id, stock, reorder_level')
+        // '*' rather than a column list: the expiry columns may not exist on an older database.
+        .select('*')
         .eq('shop_id', shopId)
         .order('id')
         .range(from, from + 999);
@@ -331,7 +336,7 @@ export function useStockChannel(shopId: Uuid | null): StockChannelResult {
       }
       return;
     }
-    const row = change.new as { id: string; stock: number; reorder_level: number };
+    const row = change.new as unknown as BandRow;
     setState((s) => {
       const lowCounts = { ...s.lowCounts };
       delete lowCounts[row.id];

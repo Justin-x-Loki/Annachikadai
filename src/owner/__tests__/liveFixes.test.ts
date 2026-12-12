@@ -19,7 +19,7 @@ vi.mock('@/session/store.ts', () => ({ useSession: { getState: () => ({ shop: { 
 vi.mock('@/ui/Toast', () => ({ showToast: vi.fn(), hideToast: vi.fn() }));
 vi.mock('@/voice/tts', () => ({ createTts: () => ({ speak, cancel: vi.fn() }) }));
 
-const { useOwnerVoice } = await import('../ownerVoice.ts');
+const { setOwnerStockLevels, useOwnerVoice } = await import('../ownerVoice.ts');
 const { useOwnerCatalogue } = await import('../catalogueStore.ts');
 
 const item = (id: string, name: string, price_paise: number, pack_size: number | null = null, unit = 'pcs') => ({
@@ -111,5 +111,40 @@ describe('3: "Parle-G 130 g rate 500"', () => {
     await voice().answerPrice(true);
     expect(setPrice).toHaveBeenCalledTimes(1);
     expect(voice().feedback?.text).toContain('MRP');
+  });
+});
+
+describe('6: billing expired stock', () => {
+  beforeEach(() => vi.setSystemTime(new Date('2026-12-12T06:00:00Z')));
+  afterEach(() => setOwnerStockLevels({}));
+  const paneer = item('paneer', 'Amul Fresh Paneer 200 g', 8700, 200, 'g');
+  const load = () => {
+    const index = new Map([...ITEMS, paneer].map((c) => [c.shop_product_id, c]));
+    useOwnerCatalogue.setState({ items: [...ITEMS, paneer], index, ready: Promise.resolve(index) } as never);
+  };
+
+  it('"Amul Fresh Paneer: only expired stock left" is shown and spoken; the line stays on the bill', async () => {
+    load();
+    setOwnerStockLevels({ paneer: { stock: 37, expires_on: '2026-12-10', expiry_qty: 37, next_expires_on: null } });
+    await say([add('paneer', 1)], 'Bill 1, 1 item, ₹87');
+    expect(lines()).toEqual(['paneer']);
+    expect(voice().feedback?.text).toContain('Amul Fresh Paneer 200 g: only expired stock left');
+    expect(speak.mock.calls.at(-1)?.[0]).toContain('only expired stock left');
+  });
+
+  it('part of it good: says how much; enough good stock: nothing', async () => {
+    load();
+    setOwnerStockLevels({ paneer: { stock: 37, expires_on: '2026-12-10', expiry_qty: 34, next_expires_on: '2027-03-12' } });
+    await say([add('paneer', 3)], 'Bill 1, 1 item, ₹261');
+    expect(voice().feedback?.text).toBe('Bill 1, 1 item, ₹261');
+    await say([add('paneer', 2)], 'Bill 1, 1 item, ₹435');
+    expect(voice().feedback?.text).toMatch(/Amul Fresh Paneer 200 g: only 3 \S+ not expired/);
+  });
+
+  it('is said again before the close', async () => {
+    load();
+    setOwnerStockLevels({ paneer: { stock: 37, expires_on: '2026-12-10', expiry_qty: 37, next_expires_on: null } });
+    await say([add('paneer', 1), { type: 'close_bill', bill_no: 1 }]);
+    expect(voice().feedback?.text).toMatch(/₹87.*only expired stock left/);
   });
 });

@@ -20,6 +20,8 @@ export function toRow(c: CatalogueItem): ShopProductRow {
     price_paise: c.price_paise,
     stock: c.stock,
     reorder_level: c.reorder_level,
+    // Expiry columns (0016 / 0021) when the test gives them.
+    ...('expires_on' in c ? { expires_on: c.expires_on, expiry_qty: (c as { expiry_qty?: number | null }).expiry_qty ?? null, next_expires_on: null } : {}),
     products: {
       sku: c.product_id,
       name: c.name,

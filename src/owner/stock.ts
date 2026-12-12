@@ -3,10 +3,14 @@
 // track can call the same functions for "Surf evlo irukku?" and "maal aaya, pathu Surf".
 import type { CatalogueItem, Uuid } from '@shared/contracts/types.ts';
 
+import { expiredStock, freshStock, type DatedStock } from '@shared/stock.ts';
+
 import { adjustStock } from '@/lib/db.ts';
 import { t } from '@/lib/i18n.ts';
 import { lineUnit, unitLabel } from '@/lib/lineQty.ts';
 import type { StockAdjustment } from '@/lib/rpcTypes.ts';
+
+import { istToday } from './expiry.ts';
 
 /** What the stock list needs for one item. A CatalogueItem satisfies it. */
 export type StockItem = Pick<
@@ -48,6 +52,19 @@ export function stockText(item: StockItem): string {
 export function stockTag(level: Pick<StockItem, 'stock' | 'reorder_level'> | null | undefined): string | null {
   if (!level || !isLowStock(level)) return null;
   return t('stock.left', { n: formatStock(level.stock) });
+}
+
+/**
+ * Is part of this bill line past its date? Only when the line needs more than the stock that is
+ * still good (stock - expired quantity, 0021); an item that merely ran out is not "expired".
+ */
+export function billsExpired(level: DatedStock | null | undefined, qty: number, today: string = istToday()): boolean {
+  return !!level && expiredStock(level, today) > 0 && qty > freshStock(level, today);
+}
+
+/** The tag of a counter bill line: "0 left", "expired", or both. */
+export function lineTag(level: (Pick<StockItem, 'stock' | 'reorder_level'> & DatedStock) | null | undefined, qty: number, today: string = istToday()): string | null {
+  return [stockTag(level), billsExpired(level, qty, today) ? t('stock.expiredTag') : null].filter(Boolean).join(' · ') || null;
 }
 
 /** Low stock first (emptiest first), then everything else; A to Z inside each group. */

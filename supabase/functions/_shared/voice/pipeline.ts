@@ -24,7 +24,7 @@ import {
 import { indiaToday } from '../lang/dates.ts';
 import { labelOf } from '../lang/match.ts';
 import { normaliseBillRefs } from '../lang/prenormalise.ts';
-import { stockBand } from '../stock.ts';
+import { freshStock, stockBand, type DatedStock } from '../stock.ts';
 import { loadCatalogue, peekCatalogue, findByGtin, shopProductSelect, toCatalogueItem, type ShopCatalogue, type ShopProductRow } from './catalogue-cache.ts';
 import { buildEcho, clarifyText, languageOf } from './echo-text.ts';
 import { cardAnswer, cardValuesOnly, resolveCardUpdate, resolveNewItem, resolveNewItemAnswer, detectNewItem } from './new-item.ts';
@@ -144,18 +144,29 @@ async function authorise(
   }
 }
 
+/**
+ * What can still be sold of these items (stock minus what is past its date, 0021). Best effort: on a
+ * database without the expiry columns the plain stock counts.
+ */
+async function readFresh(client: SupabaseClient, shopId: string, ids: string[], today: string): Promise<Map<string, number>> {
+  if (ids.length === 0) return new Map();
+  const { data, error } = await client.from('shop_products').select('id, stock, expires_on, expiry_qty, next_expires_on').eq('shop_id', shopId).in('id', ids);
+  if (error) return new Map();
+  return new Map(((data ?? []) as unknown as (DatedStock & { id: string })[]).map((r) => [r.id, freshStock(r, today)]));
+}
+
 async function buildStockAnswers(
   client: SupabaseClient,
   shopId: string,
   ids: string[],
   cat: ShopCatalogue,
+  today: string,
 ): Promise<StockAnswer[]> {
   // Stock must be fresh for customers: re-read these few rows instead of trusting the 60 s cache.
-  const { data } = await client
-    .from('shop_products')
-    .select(shopProductSelect())
-    .eq('shop_id', shopId)
-    .in('id', ids);
+  const [{ data }, sellable] = await Promise.all([
+    client.from('shop_products').select(shopProductSelect()).eq('shop_id', shopId).in('id', ids),
+    readFresh(client, shopId, ids, today),
+  ]);
   const fresh = new Map(
     ((data ?? []) as unknown as ShopProductRow[]).map((r) => toCatalogueItem(r)).filter((x) => x !== null).map((x) => [x.shop_product_id, x]),
   );
@@ -163,12 +174,14 @@ async function buildStockAnswers(
     ids.map(async (id): Promise<StockAnswer | null> => {
       const item = fresh.get(id) ?? cat.byId.get(id);
       if (!item) return null;
-      const band = stockBand(item.stock, item.reorder_level);
+      const band = stockBand(sellable.get(id) ?? item.stock, item.reorder_level);
       let substitutes: Substitute[] = [];
       if (band === 'out_of_stock') {
         const { data: subs, error } = await client.rpc('get_substitutes', { p_shop_product_id: id });
         if (!error && Array.isArray(subs)) {
-          substitutes = (subs as Substitute[]).slice(0, 3).map((s) => ({
+          // Never a substitute that is itself only expired stock.
+          const good = await readFresh(client, shopId, (subs as Substitute[]).map((s) => s.shop_product_id), today);
+          substitutes = (subs as Substitute[]).filter((s) => (good.get(s.shop_product_id) ?? 1) > 0).slice(0, 3).map((s) => ({
             shop_product_id: s.shop_product_id,
             name: s.name,
             price_paise: s.price_paise,
@@ -329,7 +342,7 @@ export async function runPipeline(args: {
     let stockAnswers: StockAnswer[] = [];
     if (req.mode === 'customer') {
       const ids = [...new Set(intents.flatMap((i) => (i.type === 'query_stock' ? i.shop_product_ids : [])))];
-      if (ids.length) stockAnswers = await buildStockAnswers(client, req.shop_id, ids, shop);
+      if (ids.length) stockAnswers = await buildStockAnswers(client, req.shop_id, ids, shop, today);
     }
 
     // ---- owner query_stock: the exact count (authorise() has already checked this is the shop's owner)

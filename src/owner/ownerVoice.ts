@@ -4,6 +4,7 @@
 import type { Intent } from '@shared/contracts/intents.ts';
 import type { BillNo, Language, Uuid } from '@shared/contracts/types.ts';
 import { formatINR } from '@shared/money.ts';
+import type { DatedStock } from '@shared/stock.ts';
 import type { NewItemCardValues, VoiceRequest, VoiceResponse } from '@shared/contracts/voice.ts';
 import { create } from 'zustand';
 
@@ -122,7 +123,7 @@ export interface OwnerVoiceState {
 
 // ---- wiring that is set by the owner layout ------------------------------------------------
 
-type Levels = Readonly<Record<Uuid, { stock: number }>>;
+type Levels = Readonly<Record<Uuid, DatedStock>>;
 let levels: Levels = {};
 /** Owner screens the voice loop (and the integration step) can switch to. */
 export type OwnerRoute = 'counter' | 'orders' | 'stock' | 'bills' | 'settings';
@@ -259,6 +260,7 @@ export function liveDeps(index: CatalogueIndex): OwnerVoiceDeps {
       if (typeof live === 'number') return live;
       return index.get(id)?.stock ?? null;
     },
+    datedStockOf: (id) => levels[id] ?? index.get(id) ?? null,
     async setPrice(id, price) {
       const r = await withTimeout(setPrice({ p_shop_product_id: id, p_price_paise: price }));
       useOwnerCatalogue.getState().priceChanged(id, r.price_paise);

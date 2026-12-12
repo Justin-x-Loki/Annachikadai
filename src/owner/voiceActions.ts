@@ -7,6 +7,7 @@ import type { Intent, IntentOf } from '@shared/contracts/intents.ts';
 import type { BillNo, PaymentMode, Uuid } from '@shared/contracts/types.ts';
 import type { ExpiringItem as ServerExpiringItem, StockCount, VoiceResponse } from '@shared/contracts/voice.ts';
 import { formatINR } from '@shared/money.ts';
+import { freshStock, type DatedStock } from '@shared/stock.ts';
 
 import { friendlyMessage } from '@/lib/errorText.ts';
 import { getUiLanguage, t } from '@/lib/i18n.ts';
@@ -16,9 +17,10 @@ import type { ExpiringItem, PriceChange, StockAdjustment } from '@/lib/rpcTypes.
 import type { ApplyResult, CatalogueIndex } from './applyIntents.ts';
 import { expiringLine } from './briefing.ts';
 import { echoFor } from './echo.ts';
+import { istToday } from './expiry.ts';
 import { packText, type ProductDraft } from './productDraft.ts';
 import { SLOW_NETWORK_MESSAGE } from './rpcTimeout.ts';
-import { formatStock, stockUnit } from './stock.ts';
+import { billsExpired, formatStock, stockUnit } from './stock.ts';
 import { cleanName } from './transcript.ts';
 
 export type Clarification = IntentOf<'ask_clarification'>;
@@ -111,6 +113,8 @@ export interface OwnerVoiceDeps {
   briefing(action: 'play' | 'stop'): void;
   /** Live stock when known (Realtime levels, else the loaded catalogue). */
   stockOf(shopProductId: Uuid): number | null;
+  /** Live stock with its expiry (0021), for "only expired stock left". */
+  datedStockOf?(shopProductId: Uuid): DatedStock | null;
   /** rpc set_price. Also used by Undo with the old price. */
   setPrice(shopProductId: Uuid, pricePaise: number): Promise<PriceChange>;
   /** The one item the previous voice command touched (context.last_action), for "onnu 50 rs". */
@@ -352,6 +356,7 @@ export async function runSteps(
         const r = deps.applyBills(step.intents);
         clarifications.push(...r.clarifications);
         if (r.changed) undo = { label: t('common.undo'), run: deps.undoBills };
+        warnings.push(...expiredLines(step.intents, r, deps));
         for (const code of r.ordersReady) {
           try {
             await deps.markOrderReady(code);
@@ -571,10 +576,13 @@ export async function runSteps(
     return { ...base, text, kind: 'error', speak: text, speakEnglish: true };
   }
   if (asks.length > 0) {
-    const text = asks.join(' ');
+    const text = withWarn(asks.join(' '));
     return { ...base, text, kind: 'ask', speak: text, speakEnglish: true };
   }
-  if (closePrompt) return { ...base, text: closePrompt, kind: 'ok', speak: closePrompt, speakEnglish: true };
+  if (closePrompt) {
+    const text = withWarn(closePrompt);
+    return { ...base, text, kind: 'ok', speak: text, speakEnglish: true };
+  }
   if (says.length > 0) {
     const text = withWarn(says.join(' '));
     return { ...base, text, kind: 'ok', speak: briefingPlay ? null : text, speakEnglish: true };
@@ -592,6 +600,21 @@ export async function runSteps(
   }
   const text = withWarn([...notes, ...stock.map((s) => s.text)].join('. '));
   return { ...base, text, kind: proposal ? 'ask' : 'ok', speak: briefingPlay || !text ? null : text, speakEnglish: true };
+}
+
+/** "Amul Fresh Paneer: only expired stock left" for each item just billed beyond its good stock. */
+function expiredLines(intents: readonly Intent[], r: ApplyResult, deps: Pick<OwnerVoiceDeps, 'catalogue' | 'datedStockOf'>): string[] {
+  const ids = new Set(intents.flatMap((i) => (i.type === 'add_items' ? i.items.map((x) => x.shop_product_id) : i.type === 'set_qty' ? [i.shop_product_id] : [])));
+  const today = istToday();
+  return [...ids].flatMap((id) => {
+    const item = deps.catalogue.get(id);
+    const level = deps.datedStockOf?.(id);
+    const billed = Math.max(0, ...Object.values(r.state.bills).flatMap((b) => (b?.lines ?? []).filter((l) => l.shop_product_id === id).map((l) => l.qty)));
+    if (!item || !level || !billsExpired(level, billed, today)) return [];
+    const good = freshStock(level, today);
+    const name = cleanName(item.name);
+    return [good > 0 ? t('voice.partExpired', { name, n: `${formatStock(good)} ${stockUnit(item)}` }) : t('voice.onlyExpired', { name })];
+  });
 }
 
 /** set_price with Undo (back to the old price) and the above-MRP warning (0018). */

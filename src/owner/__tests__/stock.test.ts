@@ -10,6 +10,7 @@ import {
   searchStock,
   sortStock,
   stockTag,
+  lineTag,
   stockText,
   summariseStock,
   withLevels,
@@ -116,5 +117,23 @@ describe('stock actions', () => {
     expect(() => removeStock('surf', -1)).toThrow(/more than zero/);
     expect(() => receiveStock('surf', Number.NaN)).toThrow(/more than zero/);
     expect(adjustStock).not.toHaveBeenCalled();
+  });
+});
+
+describe('lineTag: "expired" on a bill line (live fix 6)', () => {
+  const today = '2026-12-12';
+  const paneer = { stock: 37, reorder_level: 8, expires_on: '2026-12-10', expiry_qty: 37, next_expires_on: null };
+  it('shown when the line needs more than the stock that is still good', () => {
+    expect(lineTag(paneer, 1, today)).toBe('expired');
+    const part = { ...paneer, expiry_qty: 34, next_expires_on: '2027-03-12' };
+    expect(lineTag(part, 3, today)).toBeNull();
+    expect(lineTag(part, 4, today)).toBe('expired');
+    expect(lineTag({ ...paneer, stock: 4, expiry_qty: 4 }, 1, today)).toBe('4 left · expired');
+  });
+  it('not shown for good, undated or sold-out stock', () => {
+    expect(lineTag({ stock: 37, reorder_level: 8 }, 99, today)).toBeNull();
+    expect(lineTag({ ...paneer, expires_on: today }, 1, today)).toBeNull();
+    expect(lineTag({ ...paneer, stock: 0, expiry_qty: 0 }, 1, today)).toBe('0 left');
+    expect(lineTag(undefined, 1, today)).toBeNull();
   });
 });

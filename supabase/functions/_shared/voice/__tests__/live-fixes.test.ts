@@ -237,3 +237,20 @@ describe('5: an amount that fits no pack is asked; plain "oil" asks which oil', 
       expect((await runShop(t)).res.intents, t).toMatchObject([{ type: 'add_items', items: [{ shop_product_id: id, qty }] }]);
   });
 });
+
+describe('6: a customer is never told that expired stock is available', () => {
+  const ask = (more: Record<string, unknown>) =>
+    runShop('paneer irukka', {
+      mode: 'customer',
+      catalogue: liveShop().map((c) => (c.shop_product_id === 'paneer' ? { ...c, stock: 37, ...more } : c)),
+      llm: () => [{ name: 'query_stock', args: { shop_product_ids: ['paneer'] } }],
+    });
+  it('37 packets that expired on 10 Dec: out of stock', async () => {
+    const { res } = await ask({ expires_on: '2026-12-10', expiry_qty: 37 });
+    expect(res.resolved?.stock_answers?.[0]).toMatchObject({ shop_product_id: 'paneer', stock_band: 'out_of_stock' });
+  });
+  it('good stock: in stock as before', async () => {
+    expect((await ask({ expires_on: '2026-12-20', expiry_qty: 37 })).res.resolved?.stock_answers?.[0]?.stock_band).toBe('in_stock');
+    expect((await ask({})).res.resolved?.stock_answers?.[0]?.stock_band).toBe('in_stock');
+  });
+});
