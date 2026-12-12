@@ -1,6 +1,7 @@
 // Types shared by the voice pipeline modules (prompt, validate, echo-text, pipeline).
 import type { Candidate, Command, ItemRole, NewProductDraft, ParsedQuantity, SizeHint } from '../contracts/lang.ts';
 import type { BillNo, Unit } from '../contracts/types.ts';
+import type { PackDoubt } from './pack-doubt.ts';
 import type { LineMatches } from './remove-lines.ts';
 
 /** A matcher candidate plus what the LLM needs to pick it: the line quantity and the shop's rate. */
@@ -8,6 +9,8 @@ export interface CandidateLine extends Candidate {
   qty: number;
   unit: Unit;
   price_paise: number;
+  /** Live fixes 4 and 5: the amount heard does not fit this item's packs; asked, never billed. */
+  pack_doubt?: PackDoubt;
 }
 
 export interface ItemSegmentInfo {
@@ -57,6 +60,8 @@ export interface ItemSegmentInfo {
   other_pack?: true;
   /** Role 'set_price', loose item: the rate was said for something other than one kilo / litre. */
   part_rate?: true;
+  /** The item is certain but the amount is not (or plain "oil" was said): the question to ask. */
+  pack_doubt?: PackDoubt;
   /** Role 'remove': the bill lines the words name (remove-lines.ts) and the bill said with them. */
   on_bill?: LineMatches;
   remove_bill?: BillNo;

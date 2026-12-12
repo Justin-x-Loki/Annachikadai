@@ -83,7 +83,7 @@ export function isLocked(s: ItemSegmentInfo): boolean {
 export function fastPathCalls(mode: VoiceMode, text: string, segments: readonly SegmentInfo[]): ProposedCall[] | null {
   if (mode !== 'owner') return null;
   const items = segments.filter((s): s is ItemSegmentInfo => s.type === 'item');
-  if (items.length === 0 || hasContextWord(text) || !items.every(isLocked)) return null;
+  if (items.length === 0 || hasContextWord(text) || !items.every((s) => isLocked(s) || s.pack_doubt)) return null;
 
   const calls: ProposedCall[] = [];
   let run: unknown[] = [];
@@ -96,6 +96,8 @@ export function fastPathCalls(mode: VoiceMode, text: string, segments: readonly 
       flush();
       continue;
     }
+    // "half Maggi", "250 ml oil": validate.ts asks, the other items are added.
+    if (s.pack_doubt) continue;
     const best = s.candidates[0] as ItemSegmentInfo['candidates'][number];
     run.push({
       shop_product_id: best.shop_product_id,

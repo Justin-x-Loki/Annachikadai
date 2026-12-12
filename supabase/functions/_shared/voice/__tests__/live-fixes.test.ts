@@ -149,3 +149,40 @@ describe('3: a pack size said with a rate picks that pack', () => {
     expect((await rate('sugar rate half kilo 25')).intents).toMatchObject([{ type: 'set_price', needs_confirm: true }]);
   });
 });
+
+describe('4: a fraction of a packed item is asked, never billed', () => {
+  for (const t of ['half Maggi', 'ara Maggi', 'aadha Maggi', 'kaal Maggi', 'onnarai Maggi', 'ara packet Maggi', 'dedh Maggi', '2.5 Maggi', 'आधा मैगी', 'ஒன்றரை மேகி'])
+    it(`"${t}"`, async () => {
+      const { res, fm } = await runShop(t);
+      expect(res.intents).toHaveLength(1);
+      expect(asks(res.intents)[0]).toMatchObject({ question: expect.stringMatching(/^Maggi( Masala Noodles)? is sold per packet\. How many packets\?$/), options: [{ shop_product_id: 'maggi70' }], then: 'add_items' });
+      expect(asks(res.intents)[0]).not.toHaveProperty('qty');
+      expect(fm.llmCalls()).toBe(0);
+    });
+
+  it('in Tamil and Hindi', async () => {
+    expect(asks((await runShop('ara Maggi', { language: 'ta' })).res.intents)[0]?.question).toBe('Maggi பாக்கெட் கணக்குல தான். எத்தனை பாக்கெட்?');
+    expect(asks((await runShop('aadha Maggi', { language: 'hi' })).res.intents)[0]?.question).toBe('Maggi पैकेट में मिलता है। कितने पैकेट?');
+  });
+
+  it('loose items take a fraction: "ara kilo sakkarai" is 0.5 kg', async () => {
+    for (const [t, qty] of [['ara kilo sakkarai', 0.5], ['half kilo sugar', 0.5], ['onnarai kilo sakkarai', 1.5], ['kaal kilo sakkarai', 0.25]] as const)
+      expect((await runShop(t)).res.intents, t).toMatchObject([{ type: 'add_items', items: [{ shop_product_id: 'sugar', qty, unit: 'kg' }] }]);
+  });
+
+  it('the other items of the sentence are still added, in order', async () => {
+    const { res } = await runShop('rendu Colgate, half Maggi, ara kilo sakkarai');
+    expect(res.intents.filter((i) => i.type === 'add_items').flatMap((i) => i.items.map((x) => [x.shop_product_id, x.qty]))).toEqual([['colgate', 2], ['sugar', 0.5]]);
+    expect(asks(res.intents)).toHaveLength(1);
+  });
+
+  it('the model cannot bill or set a fraction either', async () => {
+    for (const call of [
+      { name: 'add_items', args: { items: [{ shop_product_id: 'maggi70', qty: 0.5, unit: 'pcs', spoken: 'Maggi', confidence: 0.9 }] } },
+      { name: 'set_qty', args: { shop_product_id: 'maggi70', qty: 0.5 } },
+    ]) {
+      const { res } = await runShop('andha Maggi innum konjam kammi', { llm: () => [call] });
+      expect(res.intents.map((i) => i.type), call.name).toEqual(['ask_clarification']);
+    }
+  });
+});

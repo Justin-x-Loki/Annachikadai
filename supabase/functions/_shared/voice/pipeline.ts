@@ -707,7 +707,7 @@ export async function runPipeline(args: {
   // A segment whose number cannot be a quantity ("4821") is never shown to the LLM: validate.ts asks about it.
   // Stock questions and stock receipts (item roles) are resolved by validate.ts without the LLM.
   // A bill item named only by "idhu" / "this" is asked about by validate.ts (nothing to match).
-  const forLlm = usable.filter((s) => s.type !== 'item' || (!s.qty_suspect && !s.role && !s.deictic));
+  const forLlm = usable.filter((s) => s.type !== 'item' || (!s.qty_suspect && !s.role && !s.deictic && !s.pack_doubt));
   // Deterministic fast path: every item locked by the matcher and nothing context-dependent said.
   // The words of a line being taken off ("last item cancel, oru Maggi") are settled already: they do
   // not make the rest of the sentence depend on the bill.
@@ -749,6 +749,7 @@ export async function runPipeline(args: {
     brands: shop.brands,
     scan,
     transcript: normalised,
+    isPacked: (id) => shop.byId.get(id)?.is_loose === false,
     // Two or more new items at the counter take the segment path: none becomes a receipt either.
     keepNewItems: counterNew !== null,
   });

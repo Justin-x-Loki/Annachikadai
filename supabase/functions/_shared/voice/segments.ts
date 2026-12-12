@@ -4,11 +4,12 @@
 //   + flags: qty_suspect (the number heard cannot be a quantity), weak (rescue path).
 import type { Choice } from '../contracts/intents.ts';
 import type { Alias, CatalogueItem, Language } from '../contracts/types.ts';
-import { labelOf, matchSegment, packMatches, resolveLineQuantity } from '../lang/match.ts';
+import { familyKey, labelOf, matchSegment, packMatches, resolveLineQuantity } from '../lang/match.ts';
 import { parseChunk } from '../lang/normalise.ts';
 import { prenormalise, type PrenormaliseResult } from '../lang/prenormalise.ts';
 import { segmentUtterance } from '../lang/segment.ts';
 import { findNumberNamed, hasDoubledNumber } from './number-names.ts';
+import { packDoubt } from './pack-doubt.ts';
 import { matchBillLines } from './remove-lines.ts';
 import type { SegmentInfo } from './types.ts';
 import { isSuspectQuantity, MAX_ITEM_QTY, MAX_RECEIVE_QTY, WEAK_SCORE } from './validate.ts';
@@ -32,6 +33,8 @@ export interface BuiltSegments {
 }
 
 const MAX_FALLBACK = 5;
+/** The score the matcher gives packs of one item that tie ("Surf" = 500 g and 1 kg). */
+const PACK_TIE_SCORE = 0.7;
 
 /** In-stock hero products first, then anything in stock. */
 export function commonItems(catalogue: readonly CatalogueItem[], limit = MAX_FALLBACK): Choice[] {
@@ -88,7 +91,8 @@ export function buildSegments(transcript: string, shop: ShopLang, opts: BuildOpt
       const item = shop.byId.get(c.shop_product_id);
       if (!item) return [];
       const { qty, unit } = resolveLineQuantity(chunk, item);
-      return [{ ...c, qty, unit, price_paise: item.price_paise }];
+      const doubt = s.role ? null : packDoubt(chunk, item, shop.catalogue);
+      return [{ ...c, qty, unit, price_paise: item.price_paise, ...(doubt ? { pack_doubt: doubt } : {}) }];
     });
     if (nn) {
       // The named item first; other words said ("maska chaska") or two leftover numbers: not certain.
@@ -133,6 +137,15 @@ export function buildSegments(transcript: string, shop: ShopLang, opts: BuildOpt
     const other_pack = s.role === 'set_price' && chunk.pack_size !== null && bestItem !== undefined && !bestItem.is_loose && !packMatches(bestItem, chunk.pack_size);
     /** "sugar rate half kilo 25": a loose rate is per kilo / litre, so this number needs a look. */
     const part_rate = s.role === 'set_price' && bestItem?.is_loose === true && chunk.pack_size !== null && resolveLineQuantity(chunk, bestItem).qty !== 1;
+    // Every close match is a pack of one item: the item is certain, whatever the amount.
+    const top = candidates[0];
+    const close = top ? candidates.filter((c) => c.score >= top.score - 0.05).map((c) => shop.byId.get(c.shop_product_id)) : [];
+    const onePack = close.length > 1 && top !== undefined && top.score >= PACK_TIE_SCORE && close.every((c) => c && bestItem && familyKey(c) === familyKey(bestItem));
+    const certain = !!top && (top.locked === true || onePack);
+    const amountDoubt = certain && top.pack_doubt?.kind === 'packets' && onePack ? { ...top.pack_doubt, options: candidates.slice(0, close.length).map((c) => ({ shop_product_id: c.shop_product_id, label: c.label })) } : top?.pack_doubt;
+    const pack_doubt = s.role || s.deictic || qty_suspect || opts.scan ? undefined : (certain ? amountDoubt : undefined);
+    // A receipt of "half Maggi" has no number of packets either.
+    const part_receipt = s.role === 'receive_stock' && chunk.quantity.explicit && bestItem?.is_loose === false && !Number.isInteger(chunk.quantity.value) && resolveLineQuantity(chunk, bestItem).qty === chunk.quantity.value;
     return {
       type: 'item',
       index,
@@ -142,10 +155,11 @@ export function buildSegments(transcript: string, shop: ShopLang, opts: BuildOpt
       candidates,
       product_phrase: chunk.product_phrase,
       ...(qty_suspect ? { qty_suspect } : {}),
-      ...((doubled && !opts.scan) || nn?.doubt || tinOnly ? { qty_doubt: true as const } : {}),
+      ...((doubled && !opts.scan) || nn?.doubt || tinOnly || part_receipt ? { qty_doubt: true as const } : {}),
       ...(nn ? { number_named: true as const } : {}),
       ...(weak ? { weak } : {}),
       ...(s.role ? { role: s.role } : {}),
+      ...(pack_doubt ? { pack_doubt } : {}),
       ...(other_pack ? { other_pack: true as const } : {}),
       ...(part_rate ? { part_rate: true as const } : {}),
       ...(s.price_paise !== undefined ? { price_paise: s.price_paise } : {}),

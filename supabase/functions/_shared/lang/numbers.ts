@@ -38,7 +38,7 @@ export const NUMBER_WORDS: Readonly<Record<string, number>> = {
   half: 0.5, aadha: 0.5, adha: 0.5, aadhaa: 0.5, arai: 0.5, ara: 0.5, aadhi: 0.5, // "ara": Sarvam's spelling of arai (Wave 1.2, real speech)
   quarter: 0.25, paav: 0.25, pav: 0.25, kaal: 0.25,
   mukkal: 0.75, mukkaal: 0.75,
-  dedh: 1.5, derh: 1.5, dhedh: 1.5, onnarai: 1.5, ondrarai: 1.5,
+  dedh: 1.5, derh: 1.5, dhedh: 1.5, onnarai: 1.5, onrarai: 1.5, ondrarai: 1.5,
   dhai: 2.5, dhaai: 2.5, rendarai: 2.5, irandarai: 2.5,
 };
 

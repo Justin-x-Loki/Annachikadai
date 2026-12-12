@@ -32,6 +32,7 @@ import {
 } from '../contracts/intents.ts';
 import type { VoiceContext, VoiceMode } from '../contracts/voice.ts';
 import { clarifyText, type ClarifyKind } from './echo-text.ts';
+import type { PackDoubt } from './pack-doubt.ts';
 import { intentTypesFor } from './tools.ts';
 import type { CandidateLine, ProposedCall, SegmentInfo } from './types.ts';
 
@@ -96,6 +97,8 @@ export interface ValidateInput {
   scan?: boolean;
   /** The words said (normalised): a cancel the model proposes must be named in them. */
   transcript?: string;
+  /** Is this item sold in packs (never a fraction of one)? */
+  isPacked?: (id: string) => boolean;
   /** The counter heard "new item" (pipeline.ts): an add_product never turns into a receipt. */
   keepNewItems?: boolean;
 }
@@ -126,6 +129,7 @@ export interface Pool {
   brands: readonly string[];
   scan: boolean;
   keepNewItems: boolean;
+  isPacked: (id: string) => boolean;
   /** Bill numbers said as bill references in this utterance ("bill 2", "bill two-la"). */
   billNumbers: Set<number>;
 }
@@ -157,6 +161,8 @@ interface SegList {
   nameNumber: boolean;
   /** The unit spoken with the number ("200 gram" -> 'g'), or null. */
   spokenUnit: Unit | null;
+  /** See ItemSegmentInfo.pack_doubt. */
+  packDoubt: PackDoubt | null;
 }
 
 function buildPool(input: ValidateInput): Pool {
@@ -188,6 +194,7 @@ function buildPool(input: ValidateInput): Pool {
       generic: s.generic === true,
       nameNumber: s.name_number === true,
       spokenUnit: s.quantity.unit,
+      packDoubt: s.pack_doubt ?? null,
     });
     for (const c of s.candidates) {
       labels.set(c.shop_product_id, c.label);
@@ -211,6 +218,7 @@ function buildPool(input: ValidateInput): Pool {
     brands: input.brands ?? [],
     scan: input.scan === true,
     keepNewItems: input.keepNewItems === true,
+    isPacked: input.isPacked ?? (() => false),
     billNumbers: new Set(
       segments.flatMap((s) =>
         s.type === 'command' && (s.command.kind === 'switch_bill' || s.command.kind === 'close_bill' || s.command.kind === 'cancel_bill') && s.command.bill_no ? [s.command.bill_no as number] : [],
@@ -343,6 +351,8 @@ function fixAddItems(args: Record<string, unknown>, pool: Pool, mode: VoiceMode,
   const items = [];
   const rejectedIds: string[] = [];
   let rejected = false;
+  /** An item dropped here because its question is already asked. */
+  let settled = false;
   let rejectedPhrase: string | undefined;
   /** Items whose product is fine but whose quantity cannot be real: one question each. */
   const quantityQuestions: PositionedIntent[] = [];
@@ -361,7 +371,12 @@ function fixAddItems(args: Record<string, unknown>, pool: Pool, mode: VoiceMode,
     const it = parsed.data;
     const offeredBy = pool.segmentsOf.get(it.shop_product_id) ?? [];
     const fromSuspect = offeredBy.length > 0 && offeredBy.every((i) => pool.lists.find((l) => l.index === i)?.suspect);
-    if (qtyTooLarge(it.qty, it.unit) || (pool.labels.has(it.shop_product_id) && fromSuspect)) {
+    const asked = packQuestion(pool, it, offeredBy);
+    if (asked !== null) {
+      notes.push(`add_items: ${it.qty} ${it.unit} of ${it.shop_product_id} does not fit its packs, asked`);
+      if (asked !== 'elsewhere') quantityQuestions.push(asked);
+      settled = true;
+    } else if (qtyTooLarge(it.qty, it.unit) || (pool.labels.has(it.shop_product_id) && fromSuspect)) {
       notes.push(`add_items: quantity ${it.qty} ${it.unit} for ${it.shop_product_id} is not a plausible quantity`);
       const label = pool.labels.get(it.shop_product_id) ?? pool.digest?.get(it.shop_product_id);
       quantityQuestions.push(
@@ -388,7 +403,7 @@ function fixAddItems(args: Record<string, unknown>, pool: Pool, mode: VoiceMode,
       }
     }
   }
-  if (items.length === 0) return quantityQuestions.length && !rejected ? quantityQuestions : null;
+  if (items.length === 0) return (quantityQuestions.length || settled) && !rejected ? quantityQuestions : null;
 
   const billNo = mode === 'owner' ? args.bill_no : undefined;
   if (billNo !== undefined && billNo !== null && !validBillNo(billNo)) {
@@ -438,6 +453,28 @@ function billNumberQty<T extends { shop_product_id: string; qty: number }>(pool:
   if (!line || lists.some((l) => l.explicitQty && l.spokenQty === it.qty) || line.qty === it.qty) return it;
   notes.push(`add_items: quantity ${it.qty} for ${it.shop_product_id} is the bill number said, not a quantity; ${line.qty} from the words`);
   return { ...it, qty: line.qty };
+}
+
+/** The question of an amount that does not fit the packs (pack-doubt.ts). */
+function packClarification(pool: Pool, index: number | undefined, d: PackDoubt, then: 'add_items' | 'set_qty' = 'add_items'): PositionedIntent {
+  const c = clarification(pool, { index, kind: d.kind, options: d.options, vars: d.vars, noPad: true, then, qty: d.qty });
+  return index === undefined ? c : { ...c, position: index };
+}
+
+/**
+ * "half Maggi" / "250 ml oil" when the model picked the item: the question instead of a line. Null = the
+ * amount fits; 'elsewhere' = the segment's own question is asked anyway (validateCalls).
+ */
+function packQuestion(pool: Pool, it: { shop_product_id: string; qty: number; spoken: string }, offeredBy: readonly number[]): PositionedIntent | 'elsewhere' | null {
+  const lists = pool.lists.filter((l) => offeredBy.includes(l.index));
+  const near = lists.filter((l) => l.candidates.some((c) => c.shop_product_id === it.shop_product_id && c.score >= (l.candidates[0]?.score ?? 0) - 0.2));
+  const from = near.length ? near : lists;
+  if (from.length && from.every((l) => l.packDoubt)) return 'elsewhere';
+  const doubts = from.map((l) => l.candidates.find((c) => c.shop_product_id === it.shop_product_id)?.pack_doubt);
+  if (doubts.length && doubts.every(Boolean)) return packClarification(pool, from[0]?.index, doubts[0] as PackDoubt);
+  if (Number.isInteger(it.qty) || !pool.isPacked(it.shop_product_id)) return null;
+  const label = pool.labels.get(it.shop_product_id) ?? pool.digest?.get(it.shop_product_id);
+  return label ? packClarification(pool, from[0]?.index, { kind: 'packets', options: [{ shop_product_id: it.shop_product_id, label }], vars: { item: label, size: '' } }) : null;
 }
 
 /** Turns one proposed call into a validated intent, or null (caller downgrades to a clarification). */
@@ -580,6 +617,11 @@ function validateCall(call: ProposedCall, input: ValidateInput, pool: Pool, note
   if (intent.type === 'set_qty' && !pool.labels.has(intent.shop_product_id)) {
     notes.push(`set_qty: unknown id ${intent.shop_product_id}`);
     return null;
+  }
+  if (intent.type === 'set_qty' && !Number.isInteger(intent.qty) && pool.isPacked(intent.shop_product_id)) {
+    notes.push(`set_qty: ${intent.qty} of a packed item, asked`);
+    const label = pool.labels.get(intent.shop_product_id) as string;
+    return [packClarification(pool, undefined, { kind: 'packets', options: [{ shop_product_id: intent.shop_product_id, label }], vars: { item: label, size: '' } }, 'set_qty')];
   }
   if (intent.type === 'set_qty' && qtyTooLarge(intent.qty, null)) {
     notes.push(`set_qty: quantity ${intent.qty} is not a plausible quantity`);
@@ -1047,6 +1089,13 @@ export function validateCalls(input: ValidateInput): ValidateResult {
       notes.push(`segment ${l.index} "${l.raw}": bill item named only by "this"`);
       out.push(clarification(pool, { index: l.index, kind: 'name', then: 'add_items', qty: l.explicitQty && !l.suspect ? l.spokenQty : undefined }));
     }
+  }
+
+  // "half Maggi", "250 ml oil", "oil": one question, never a line.
+  for (const l of pool.lists) {
+    if (!l.packDoubt || l.role) continue;
+    notes.push(`segment ${l.index} "${l.raw}": ${l.packDoubt.kind}`);
+    out.push(packClarification(pool, l.index, l.packDoubt));
   }
 
   // A segment whose number cannot be a quantity ("4821", "500 Maggi") always gets a question, even

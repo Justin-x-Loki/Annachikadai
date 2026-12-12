@@ -182,7 +182,8 @@ export type ClarifyKind =
   | 'which' | 'repeat' | 'quantity' | 'price' | 'name' | 'scan_qty' | 'scan_big' | 'scan_which' | 'scan_only' | 'scan_one'
   | 'scan_which_new' | 'scan_hint' | 'scan_bill_qty' | 'scan_bill_point' | 'scan_bill_unknown' | 'scan_bill_only'
   | 'scan_linked' | 'scan_stock_bill' | 'voice_expiry' | 'voice_offer'
-  | 'remove_what' | 'remove_which' | 'remove_qty' | 'remove_absent' | 'remove_empty';
+  | 'remove_what' | 'remove_which' | 'remove_qty' | 'remove_absent' | 'remove_empty'
+  | 'packets';
 
 const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
   en: {
@@ -211,6 +212,7 @@ const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
     remove_qty: 'Bill {n} has {qty} × {item}. Tap it to remove the whole line.',
     remove_absent: '{item} is not on Bill {n}. Nothing was removed.',
     remove_empty: 'Bill {n} is empty. Nothing to remove.',
+    packets: '{item} is sold per packet. How many packets?',
   },
   ta: {
     which: 'எது வேணும்?',
@@ -238,6 +240,7 @@ const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
     remove_qty: 'பில் {n}-ல {item} {qty} இருக்கு. முழுசா எடுக்க அதைத் தொடுங்க.',
     remove_absent: '{item} பில் {n}-ல இல்லை. எதுவும் எடுக்கல.',
     remove_empty: 'பில் {n} காலியா இருக்கு. எடுக்க எதுவும் இல்லை.',
+    packets: '{item} பாக்கெட் கணக்குல தான். எத்தனை பாக்கெட்?',
   },
   hi: {
     which: 'कौन सा चाहिए?',
@@ -265,6 +268,7 @@ const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
     remove_qty: 'बिल {n} में {item} {qty} है। पूरा हटाने के लिए उसे दबाइए।',
     remove_absent: '{item} बिल {n} में नहीं है। कुछ नहीं हटाया।',
     remove_empty: 'बिल {n} खाली है। हटाने को कुछ नहीं।',
+    packets: '{item} पैकेट में मिलता है। कितने पैकेट?',
   },
 };
 
