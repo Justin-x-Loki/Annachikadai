@@ -16,6 +16,11 @@ export interface StockAdjustment {
   expires_on?: string | null;
   /** Expiry before the change (4-argument adjust_stock only), so Undo can put it back. */
   previous_expires_on?: string | null;
+  /** How much of the stock carries `expires_on`, and the next later date (0021). */
+  expiry_qty?: number | null;
+  next_expires_on?: string | null;
+  /** True on a database with stock batches (0021): its Undo puts the dates back by itself. */
+  batches?: boolean;
 }
 
 /** set_expiry (0016). */
@@ -25,6 +30,9 @@ export interface ExpiryChange {
   stock: number;
   /** YYYY-MM-DD or null. */
   expires_on: string | null;
+  /** 0021, as in StockAdjustment. */
+  expiry_qty?: number | null;
+  next_expires_on?: string | null;
 }
 
 /** One row of get_expiring / briefing.expiring (0016). `unit` is the selling unit (kg / l / pcs). */
@@ -40,6 +48,10 @@ export interface ExpiringItem {
   expires_on: string;
   /** expires_on - today: negative = already expired, 0 = today. */
   days_left: number;
+  /** 0021: how much carries `expires_on`; how much is already past its date (all of it). */
+  expiry_qty?: number | null;
+  expired_qty?: number | null;
+  next_expires_on?: string | null;
 }
 
 /** The shops row as update_shop_settings returns it (0015). */

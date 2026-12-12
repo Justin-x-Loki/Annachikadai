@@ -38,8 +38,15 @@ export interface OwnerShop extends Shop {
   settings_available: boolean;
 }
 
-/** A catalogue item with its nearest expiry (0016); null when not tracked. */
-export type StockCatalogueItem = CatalogueItem & { expires_on: string | null };
+/**
+ * A catalogue item with its nearest expiry (0016); null when not tracked. 0021: how much of the
+ * stock carries that date, and the next later date (null: unknown or none).
+ */
+export type StockCatalogueItem = CatalogueItem & {
+  expires_on: string | null;
+  expiry_qty: number | null;
+  next_expires_on: string | null;
+};
 
 /** shop_products row with its embedded product (select `*, products(*)`). */
 export type ShopProductWithProduct = ShopProductRow & { products: ProductRow | null };
@@ -112,10 +119,16 @@ export function toOwnerShop(row: Partial<ShopRow> & ShopRowBase): OwnerShop {
 }
 type ShopRowBase = Pick<ShopRow, 'id' | 'name' | 'area' | 'upi_vpa' | 'languages' | 'is_test'>;
 
-/** CatalogueItem plus expires_on (missing column = null). */
+/** CatalogueItem plus the expiry fields (missing column = null). */
 export function toStockCatalogueItem(row: ShopProductWithProduct): StockCatalogueItem | null {
   const item = toCatalogueItem(row);
-  return item ? { ...item, expires_on: row.expires_on ?? null } : null;
+  if (!item) return null;
+  return {
+    ...item,
+    expires_on: row.expires_on ?? null,
+    expiry_qty: row.expiry_qty == null ? null : Number(row.expiry_qty),
+    next_expires_on: row.next_expires_on ?? null,
+  };
 }
 
 export function toProfile(row: ProfileRow): Profile {

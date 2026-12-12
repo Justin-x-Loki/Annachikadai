@@ -33,12 +33,12 @@ import {
   type StockLogEntry,
 } from '@/lib/db';
 import { type MsgKey, t as tr, useT } from '@/lib/i18n';
-import { useShopStock } from '@/lib/realtime';
+import { useShopStock, type ExpiryFields } from '@/lib/realtime';
 import type { CreatedProduct } from '@/lib/rpcTypes';
 import { AddItemSheet } from '@/owner/AddItemSheet';
 import { takeStockFilter, useOwnerUi } from '@/owner/ownerUi';
 import { useOwnerCatalogue } from '@/owner/catalogueStore';
-import { expiryStatus, isExpiring, istToday } from '@/owner/expiry';
+import { expirySplitText, expiryStatus, isExpiring, istToday } from '@/owner/expiry';
 import { DateField } from '@/owner/ProductFields';
 import { withTimeout } from '@/owner/rpcTimeout';
 import {
@@ -200,6 +200,13 @@ export default function Stock() {
     setQtyText('1');
   }, []);
 
+  /** Shows an adjust_stock / set_expiry result's date and quantities at once. */
+  const applyExpiry = (id: string, res: ExpiryFields) => {
+    setExpiresOn(id, res);
+    const next = { expires_on: res.expires_on ?? null, expiry_qty: res.expiry_qty ?? null, next_expires_on: res.next_expires_on ?? null };
+    setCatalogue((rows) => rows?.map((r) => (r.shop_product_id === id ? { ...r, ...next } : r)) ?? rows);
+  };
+
   /** Adds (+1) or removes (−1) `amount` of stock; one item at a time. */
   const change = async (
     item: CatalogueItem,
@@ -217,12 +224,7 @@ export default function Stock() {
       );
       setLevel(id, Number(res.stock));
       if (res.expires_on !== undefined) {
-        setExpiresOn(id, res.expires_on ?? null);
-        setCatalogue(
-          (rows) =>
-            rows?.map((r) => (r.shop_product_id === id ? { ...r, expires_on: res.expires_on ?? null } : r)) ??
-            rows,
-        );
+        applyExpiry(id, res);
       }
       if (closePanel) {
         const unit = stockUnit(item);
@@ -320,13 +322,7 @@ export default function Stock() {
         setExpiry({ p_shop_product_id: item.shop_product_id, p_expires_on: next }),
         saveTimeout(),
       );
-      setExpiresOn(item.shop_product_id, res.expires_on);
-      setCatalogue(
-        (rows) =>
-          rows?.map((r) =>
-            r.shop_product_id === item.shop_product_id ? { ...r, expires_on: res.expires_on } : r,
-          ) ?? rows,
-      );
+      applyExpiry(item.shop_product_id, res);
       showToast(
         res.expires_on
           ? t('stock.expirySaved', { name: cleanName(item.name), date: dayLabel(res.expires_on) })
@@ -354,6 +350,8 @@ export default function Stock() {
         stock: Number(res.stock),
         reorder_level: Number(res.reorder_level),
         expires_on: res.expires_on,
+        expiry_qty: res.expires_on ? Number(res.stock) : null,
+        next_expires_on: null,
       };
       setCatalogue((rows) => (rows ? [row, ...rows.filter((r) => r.shop_product_id !== row.shop_product_id)] : [row]));
       if (desktop) refreshLog();
@@ -579,7 +577,7 @@ export default function Stock() {
               <Text style={styles.looseText}>{t('stock.loose')}</Text>
             </View>
           ) : null}
-          {item.stock > 0 ? <ExpiryChip expiresOn={item.expires_on} today={today} id={id} /> : null}
+          {item.stock > 0 ? <ExpiryChip item={item} today={today} id={id} /> : null}
         </View>
         <Text style={styles.sub}>
           {item.category}
@@ -892,13 +890,17 @@ function dayLabel(iso: string): string {
 }
 
 /** Expired / Expires today / Tomorrow / In N days, in colour and words (never colour alone).
- *  Dates more than 7 days away get a quiet chip with the date. */
-function ExpiryChip({ expiresOn, today, id }: { expiresOn: string | null; today: string; id: string }) {
+ *  Dates more than 7 days away get a quiet chip with the date. When only part of the stock has that
+ *  date: "5 expired · 10 till 12 Mar" (0021). */
+function ExpiryChip({ item, today, id }: { item: StockCatalogueItem; today: string; id: string }) {
   const t = useT();
+  const expiresOn = item.expires_on;
   const st = expiryStatus(expiresOn, today);
   if (!st || !expiresOn) return null;
+  const fmt = (n: number) => (item.is_loose ? `${formatStock(n)} ${stockUnit(item)}` : formatStock(n));
   const text =
-    st.kind === 'expired'
+    expirySplitText(item, t, fmt, today) ??
+    (st.kind === 'expired'
       ? t('stock.expired')
       : st.kind === 'today'
         ? t('stock.expToday')
@@ -906,7 +908,7 @@ function ExpiryChip({ expiresOn, today, id }: { expiresOn: string | null; today:
           ? t('stock.expTomorrow')
           : st.kind === 'soon'
             ? t('stock.expInDays', { n: st.days })
-            : dayLabel(expiresOn);
+            : dayLabel(expiresOn));
   const tone =
     st.kind === 'expired' || st.kind === 'today'
       ? { fg: '#FFFFFF', bg: colors.danger }

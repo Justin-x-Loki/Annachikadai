@@ -32,7 +32,13 @@ export interface StockLevels {
   reorder_level: number;
   /** Nearest expiry (0016); undefined on a database without the column. */
   expires_on?: string | null;
+  /** How much of the stock carries that date, and the next later date (0021). */
+  expiry_qty?: number | null;
+  next_expires_on?: string | null;
 }
+
+/** The expiry part of an adjust_stock / set_expiry result. */
+export type ExpiryFields = Pick<StockLevels, 'expires_on' | 'expiry_qty' | 'next_expires_on'>;
 
 export interface ShopStockResult {
   /** Exact counts keyed by shop_product_id. Owner screens only (customers see bands). */
@@ -42,7 +48,7 @@ export interface ShopStockResult {
   /** Apply a known change at once (the adjust_stock result), without waiting for Realtime. */
   setLevel(shopProductId: Uuid, stock: number): void;
   /** Apply a known expiry change (adjust_stock / set_expiry result, 0016) at once. */
-  setExpiresOn(shopProductId: Uuid, expiresOn: string | null): void;
+  setExpiresOn(shopProductId: Uuid, expiry: ExpiryFields): void;
 }
 
 export interface StockChannelResult {
@@ -390,7 +396,7 @@ export function useShopStock(shopId: Uuid | null, onPrice?: (shopProductId: Uuid
       }
       return;
     }
-    const row = change.new as { id: string; stock: number; reorder_level: number; expires_on?: string | null; price_paise?: number };
+    const row = change.new as { id: string; stock: number; reorder_level: number; price_paise?: number } & ExpiryFields;
     setState((s) => ({ ...s, levels: { ...s.levels, [row.id]: toLevels(row) } }));
     if (typeof row.price_paise === 'number') onPrice?.(row.id, row.price_paise);
   }, [onPrice]);
@@ -405,11 +411,11 @@ export function useShopStock(shopId: Uuid | null, onPrice?: (shopProductId: Uuid
     });
   }, []);
 
-  const setExpiresOn = useCallback((shopProductId: Uuid, expiresOn: string | null) => {
+  const setExpiresOn = useCallback((shopProductId: Uuid, expiry: ExpiryFields) => {
     setState((s) => {
       const old = s.levels[shopProductId];
       if (!old) return s;
-      return { ...s, levels: { ...s.levels, [shopProductId]: { ...old, expires_on: expiresOn } } };
+      return { ...s, levels: { ...s.levels, [shopProductId]: { ...old, ...expiryFields(expiry) } } };
     });
   }, []);
 
@@ -425,8 +431,15 @@ export function useShopStock(shopId: Uuid | null, onPrice?: (shopProductId: Uuid
 
 const EMPTY_LEVELS: Record<Uuid, StockLevels> = {};
 
-function toLevels(r: { stock: number; reorder_level: number; expires_on?: string | null }): StockLevels {
-  const l: StockLevels = { stock: Number(r.stock), reorder_level: Number(r.reorder_level) };
-  if (r.expires_on !== undefined) l.expires_on = r.expires_on;
-  return l;
+export function toLevels(r: { stock: number; reorder_level: number } & ExpiryFields): StockLevels {
+  return { stock: Number(r.stock), reorder_level: Number(r.reorder_level), ...expiryFields(r) };
+}
+
+/** Only the fields the database has: a column that is missing stays missing. */
+export function expiryFields(r: ExpiryFields): ExpiryFields {
+  const out: ExpiryFields = {};
+  if (r.expires_on !== undefined) out.expires_on = r.expires_on;
+  if (r.expiry_qty !== undefined) out.expiry_qty = r.expiry_qty === null ? null : Number(r.expiry_qty);
+  if (r.next_expires_on !== undefined) out.next_expires_on = r.next_expires_on;
+  return out;
 }

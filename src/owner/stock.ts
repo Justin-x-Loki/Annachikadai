@@ -92,7 +92,11 @@ export function summariseStock(items: readonly StockItem[]): StockSummary {
 export function withLevels<T extends StockItem>(
   items: readonly T[],
   levels: Readonly<
-    Record<Uuid, { stock: number; reorder_level: number; expires_on?: string | null } | undefined>
+    Record<
+      Uuid,
+      | { stock: number; reorder_level: number; expires_on?: string | null; expiry_qty?: number | null; next_expires_on?: string | null }
+      | undefined
+    >
   >,
 ): T[] {
   return items.map((it) => {
@@ -100,7 +104,8 @@ export function withLevels<T extends StockItem>(
     if (!l) return it;
     const next = { ...it, stock: l.stock, reorder_level: l.reorder_level };
     // Live expiry (0016) only for items that carry the field.
-    return l.expires_on !== undefined && 'expires_on' in it ? { ...next, expires_on: l.expires_on } : next;
+    if (l.expires_on === undefined || !('expires_on' in it)) return next;
+    return { ...next, expires_on: l.expires_on, expiry_qty: l.expiry_qty ?? null, next_expires_on: l.next_expires_on ?? null };
   });
 }
 
@@ -111,8 +116,8 @@ function positive(qty: number): number {
 
 /**
  * Receive stock (ledger type 'receipt'). `qty` in packs, or kg / l for loose goods.
- * `expiresOn` (YYYY-MM-DD, needs migration 0016): the new stock's expiry. The item keeps the
- * nearer of the two dates when it still had stock.
+ * `expiresOn` (YYYY-MM-DD, needs migration 0016): the new stock's expiry. With 0021 this delivery
+ * keeps its own date next to what was there.
  */
 export function receiveStock(
   shopProductId: Uuid,

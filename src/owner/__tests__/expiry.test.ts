@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
+import { setUiLanguage, t, type TFn } from '@/lib/i18n.ts';
+import type { Language } from '@shared/contracts/types.ts';
+
 import {
   addDays,
   byExpiry,
   daysBetween,
+  expirySplitText,
   expiryStatus,
   isExpiring,
   isIsoDay,
@@ -42,6 +46,30 @@ describe('expiry helpers', () => {
     expect(isExpiring({ stock: 0, expires_on: '2026-12-13' }, today)).toBe(false);
     expect(isExpiring({ stock: 3, expires_on: '2026-12-25' }, today)).toBe(false);
     expect(isExpiring({ stock: 3, expires_on: null }, today)).toBe(false);
+  });
+
+  it('splits the chip when only part of the stock has the date (0021)', () => {
+    const fmt = (n: number) => String(n);
+    const chip = (over: object, lang: Language = 'en') => {
+      setUiLanguage(lang);
+      const text = expirySplitText({ stock: 15, expires_on: '2026-12-11', expiry_qty: 5, next_expires_on: '2027-03-12', ...over }, t as TFn, fmt, today);
+      setUiLanguage('en');
+      return text;
+    };
+    expect(chip({})).toBe('5 expired · 10 till 12 Mar');
+    expect(chip({}, 'ta')).toBe('5 காலாவதி · 12 Mar வரை 10');
+    expect(chip({}, 'hi')).toBe('5 एक्सपायर · 12 Mar तक 10');
+    expect(chip({ next_expires_on: null })).toBe('5 expired · 10 no date');
+    expect(chip({ next_expires_on: today })).toBe('5 expired · 10 till today');
+    expect(chip({ next_expires_on: '2028-03-12' })).toBe('5 expired · 10 till 12 Mar 2028');
+    expect(chip({ expires_on: today })).toBe('5 till today · 10 till 12 Mar');
+    expect(chip({ expires_on: '2026-12-22' })).toBe('5 till 22 Dec · 10 till 12 Mar');
+    // Two expired deliveries: the row does not say how much expired in all.
+    expect(chip({ expires_on: '2026-12-09', next_expires_on: '2026-12-11' })).toBe('5+ expired');
+    // All of it, nothing dated, a database without batches: the plain chip.
+    expect(chip({ stock: 5, next_expires_on: null })).toBeNull();
+    expect(chip({ expires_on: null, expiry_qty: null })).toBeNull();
+    expect(chip({ expiry_qty: undefined, next_expires_on: undefined })).toBeNull();
   });
 
   it('sorts soonest first, undated last', () => {

@@ -15,6 +15,7 @@ import type {
   ExpiringItem,
 } from '@/lib/rpcTypes.ts';
 
+import { expiringQty } from './expiry.ts';
 import { cleanName } from './transcript.ts';
 
 export const BRIEFING_MAX_WORDS = 70;
@@ -40,6 +41,8 @@ interface Words {
   expiring(list: string, n: number, more: number): string;
   expiringCount(n: number): string;
   when(days: number): string;
+  /** "5 already expired", "18 today", "2.5 kg tomorrow". `qty` already carries its unit. */
+  qtyWhen(qty: string, days: number): string;
   festival(name: string, days: number): string;
   sold(uplift: string, item: string): string;
   have(qty: string, unit: string): string;
@@ -62,6 +65,7 @@ const WORDS: Record<Language, Words> = {
       `${n} ${n === 1 ? 'item expires' : 'items expire'} this week: ${list}${more > 0 ? ` and ${more} more` : ''}.`,
     expiringCount: (n) => `${n} ${n === 1 ? 'item expires' : 'items expire'} this week.`,
     when: (d) => (d < 0 ? 'already expired' : d === 0 ? 'today' : d === 1 ? 'tomorrow' : `in ${d} days`),
+    qtyWhen: (q, d) => `${q} ${WORDS.en.when(d)}`,
     festival: (name, d) => (d <= 0 ? `${name} is today.` : d === 1 ? `${name} is tomorrow.` : `${name} is in ${d} days.`),
     sold: (u, item) => `Last year you sold ${u}× the ${item}.`,
     have: (q, unit) => `You have ${q} ${unit}.`,
@@ -81,6 +85,7 @@ const WORDS: Record<Language, Words> = {
     expiring: (list, n, more) => `இந்த வாரம் ${n} பொருள் காலாவதி: ${list}${more > 0 ? `, மேலும் ${more}` : ''}.`,
     expiringCount: (n) => `இந்த வாரம் ${n} பொருள் காலாவதி.`,
     when: (d) => (d < 0 ? 'ஏற்கனவே காலாவதி' : d === 0 ? 'இன்று' : d === 1 ? 'நாளை' : `${d} நாளில்`),
+    qtyWhen: (q, d) => (d < 0 ? `${q} ஏற்கனவே காலாவதி` : `${WORDS.ta.when(d)} ${q}`),
     festival: (name, d) => (d <= 0 ? `இன்று ${name}.` : d === 1 ? `நாளை ${name}.` : `${name} வர இன்னும் ${d} நாள்.`),
     sold: (u, item) => `போன வருடம் ${item} ${u} மடங்கு விற்றது.`,
     have: (q, unit) => `இப்போது ${q} ${unit} இருக்கு.`,
@@ -100,6 +105,7 @@ const WORDS: Record<Language, Words> = {
     expiring: (list, n, more) => `इस हफ़्ते ${n} आइटम एक्सपायर होंगे: ${list}${more > 0 ? `, और ${more}` : ''}.`,
     expiringCount: (n) => `इस हफ़्ते ${n} आइटम एक्सपायर होंगे.`,
     when: (d) => (d < 0 ? 'एक्सपायर हो चुका' : d === 0 ? 'आज' : d === 1 ? 'कल' : `${d} दिन में`),
+    qtyWhen: (q, d) => (d < 0 ? `${q} एक्सपायर हो चुके` : `${WORDS.hi.when(d)} ${q}`),
     festival: (name, d) => (d <= 0 ? `आज ${name} है.` : d === 1 ? `कल ${name} है.` : `${name} ${d} दिन में है.`),
     sold: (u, item) => `पिछले साल ${item} ${u} गुना बिका.`,
     have: (q, unit) => `अभी ${q} ${unit} है.`,
@@ -170,7 +176,10 @@ export function shortName(name: string): string {
   return n || cleanName(name);
 }
 
-/** The expiring line ("3 items expire this week: Aavin Milk today, …"), or null when none. */
+/**
+ * The expiring line, or null when none: "3 items expire this week: Aavin Milk: 5 already expired, …".
+ * The count is how much carries that date (0021); without batches only the date is said.
+ */
 export function expiringLine(b: Pick<Briefing, 'expiring' | 'expiring_count'>, lang: Language, k = 3): string | null {
   const items: readonly ExpiringItem[] = b.expiring ?? [];
   const n = Math.max(b.expiring_count ?? 0, items.length);
@@ -178,7 +187,13 @@ export function expiringLine(b: Pick<Briefing, 'expiring' | 'expiring_count'>, l
   const w = WORDS[lang];
   const shown = items.slice(0, k);
   if (shown.length === 0) return w.expiringCount(n);
-  const list = shown.map((it) => `${shortName(it.name)} ${w.when(it.days_left)}`).join(', ');
+  const list = shown
+    .map((it) => {
+      const n = expiringQty(it);
+      if (n === null) return `${shortName(it.name)} ${w.when(it.days_left)}`;
+      return `${shortName(it.name)}: ${w.qtyWhen(it.is_loose ? `${num(n)} ${w.unit(it.unit, n)}` : num(n), it.days_left)}`;
+    })
+    .join(', ');
   return w.expiring(list, n, n - shown.length);
 }
 

@@ -16,6 +16,7 @@ import {
   splitIntents,
   type Clarification,
   type OwnerVoiceDeps,
+  type SpokenExpiring,
   yesNo,
 } from '../voiceActions.ts';
 
@@ -55,7 +56,7 @@ function harness(initial: BillsState = EMPTY_BILLS) {
   const prices = new Map<string, number>([...cat.values()].map((c) => [c.shop_product_id, c.price_paise]));
   let last: { shop_product_id?: string; name: string } | null = null;
   let pending: string | null = null;
-  let expiring: { shop_product_id: string; name: string; days_left: number }[] = [];
+  let expiring: SpokenExpiring[] = [];
   const adj = (id: string, delta: number): StockAdjustment => {
     const next = (stock.get(id) ?? 0) + delta;
     stock.set(id, next);
@@ -551,6 +552,16 @@ describe('review r4: Undo of a dated receipt', () => {
     expect(restoreExpiry).toHaveBeenCalledWith('surf-s', '2027-06-30');
   });
 
+  it('with stock batches (0021) the date is not written: Undo already takes this delivery back', async () => {
+    const h = harness();
+    const restoreExpiry = vi.fn(async () => ({}));
+    const receive = vi.fn(async (id: string, qty: number) => ({ shop_product_id: id, name: 'Surf', stock: 23, delta: qty, type: 'receipt' as const, movement_id: 'm', expires_on: '2026-12-11', previous_expires_on: '2027-06-30', expiry_qty: 10, next_expires_on: '2027-06-30', batches: true }));
+    const out = await runIntents(reply([{ type: 'receive_stock', items: [{ shop_product_id: 'surf-s', qty: 10, expiry: '2026-12-11' }] }]), { ...h.deps, receive, restoreExpiry });
+    await out.undo!.run();
+    expect(h.deps.unreceive).toHaveBeenCalledWith('surf-s', 10);
+    expect(restoreExpiry).not.toHaveBeenCalled();
+  });
+
   it('no date change (or no date heard): nothing to restore', async () => {
     const h = harness();
     const restoreExpiry = vi.fn(async () => ({}));
@@ -600,6 +611,16 @@ describe('navigate and query_expiring', () => {
     expect(out.text).toContain('Curd');
     expect(out.text).not.toContain('Butter');
     expect(h.deps.getExpiring).not.toHaveBeenCalled();
+  });
+
+  it('query_expiring says how much is expiring, from the server list and from get_expiring', async () => {
+    const h = harness();
+    const server = [{ shop_product_id: 'm', name: 'Maggi 70 g', qty: 5, unit: 'pcs' as const, expiry: '2026-12-11', days_left: -1 }];
+    const a = await runIntents(reply([{ type: 'query_expiring' }], 'x', { resolved: { stock_answers: [], expiring: server } }), h.deps);
+    expect(a.speak).toContain('Maggi: 5 already expired');
+    h.setExpiring([{ shop_product_id: 'p', name: 'Paneer', days_left: 1, unit: 'kg', is_loose: true, expiry_qty: 2.5, expired_qty: 0 }]);
+    const b = await runIntents(reply([{ type: 'query_expiring' }], 'x'), h.deps);
+    expect(b.speak).toContain('Paneer: 2.5 kg tomorrow');
   });
 
   it('query_expiring without a server list reads get_expiring on the client', async () => {

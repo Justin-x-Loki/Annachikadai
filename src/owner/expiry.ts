@@ -1,6 +1,9 @@
 // Expiry dates on the Stock screen and in the briefing (round 4, migration 0016). Pure helpers.
 // Dates are IST calendar days (YYYY-MM-DD), the same "today" the database uses.
 
+import type { TFn } from '@/lib/i18n.ts';
+import { formatShortDate } from '@shared/lang/dates.ts';
+
 export type ExpiryKind = 'expired' | 'today' | 'soon' | 'later';
 
 export interface ExpiryStatus {
@@ -54,6 +57,39 @@ export function isExpiring(
 ): boolean {
   const s = expiryStatus(item.expires_on, today);
   return item.stock > 0 && !!s && s.kind !== 'later';
+}
+
+/**
+ * The Stock chip when only part of the stock carries the nearest date (0021):
+ * "5 expired · 10 till 12 Mar", "5 till today · 10 no date". `fmt` writes a quantity ("5", "2.5 kg").
+ * Null when all of the stock has that date (or the database has no batches): the chip says it
+ * without a count. The second count is everything else, shown with the next date among it. When the
+ * next date is past too, how much expired in all is not in the row: "5+ expired".
+ */
+export function expirySplitText(
+  item: { stock: number; expires_on?: string | null; expiry_qty?: number | null; next_expires_on?: string | null },
+  t: TFn,
+  fmt: (qty: number) => string,
+  today: string = istToday(),
+): string | null {
+  const st = expiryStatus(item.expires_on, today);
+  const qty = item.expiry_qty ?? 0;
+  if (!st || !item.expires_on || qty <= 0 || qty >= item.stock) return null;
+  // "12 Mar" in December is next March: the year only when the month alone would mislead.
+  const label = (day: string) => formatShortDate(day, daysBetween(today, day) < 330 ? undefined : today);
+  const till = (n: string, day: string) =>
+    day === today ? t('stock.qtyToday', { n }) : t('stock.qtyTill', { n, date: label(day) });
+  const next = isIsoDay(item.next_expires_on) ? item.next_expires_on : null;
+  if (st.kind === 'expired' && next && next < today) return t('stock.qtyExpired', { n: `${fmt(qty)}+` });
+  const first = st.kind === 'expired' ? t('stock.qtyExpired', { n: fmt(qty) }) : till(fmt(qty), item.expires_on);
+  const rest = fmt(Math.round((item.stock - qty) * 1000) / 1000);
+  return `${first} · ${next ? till(rest, next) : t('stock.qtyNoDate', { n: rest })}`;
+}
+
+/** How much of a get_expiring row the spoken line is about; null when the database does not say. */
+export function expiringQty(row: { days_left: number; expiry_qty?: number | null; expired_qty?: number | null }): number | null {
+  const n = Number((row.days_left < 0 ? row.expired_qty : null) ?? row.expiry_qty ?? 0);
+  return n > 0 ? n : null;
 }
 
 /** Soonest first; undated last. */

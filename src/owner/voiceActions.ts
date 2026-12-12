@@ -122,8 +122,12 @@ export interface OwnerVoiceDeps {
   /** Name of the new item waiting on the confirm card, or null. */
   pendingProduct(): string | null;
   /** rpc get_expiring (client copy; used when the reply carries no list). */
-  getExpiring(): Promise<readonly Pick<ExpiringItem, 'shop_product_id' | 'name' | 'days_left'>[]>;
+  getExpiring(): Promise<readonly SpokenExpiring[]>;
 }
+
+/** What the spoken expiring line needs of a row; the quantity is there with 0021. */
+export type SpokenExpiring = Pick<ExpiringItem, 'shop_product_id' | 'name' | 'days_left'> &
+  Partial<Pick<ExpiringItem, 'expiry_qty' | 'expired_qty' | 'unit' | 'is_loose'>>;
 
 /** add_product waiting for the owner's Confirm (ProductConfirmCard). */
 export interface ProductProposal {
@@ -261,14 +265,20 @@ export function draftFromIntent(i: IntentOf<'add_product'>): ProductDraft {
 }
 
 /** The spoken "what is expiring" line (at most 3 names), in the UI language. */
-export function expiringSpeech(items: readonly Pick<ExpiringItem, 'name' | 'days_left'>[]): string {
+export function expiringSpeech(items: readonly Omit<SpokenExpiring, 'shop_product_id'>[]): string {
   if (items.length === 0) return t('voice.expiringNone');
   return expiringLine({ expiring: items as ExpiringItem[], expiring_count: items.length }, getUiLanguage(), 3) ?? t('voice.expiringNone');
 }
 
 /** Server-shaped expiring rows -> the fields the client list needs. */
-export function fromServerExpiring(rows: readonly ServerExpiringItem[]): Pick<ExpiringItem, 'shop_product_id' | 'name' | 'days_left'>[] {
-  return rows.map((r) => ({ shop_product_id: r.shop_product_id, name: r.name, days_left: r.days_left }));
+export function fromServerExpiring(rows: readonly ServerExpiringItem[]): SpokenExpiring[] {
+  return rows.map((r) => ({
+    shop_product_id: r.shop_product_id,
+    name: r.name,
+    days_left: r.days_left,
+    expiry_qty: r.qty,
+    ...(r.unit ? { unit: r.unit, is_loose: r.unit !== 'pcs' } : {}),
+  }));
 }
 
 /** Shown and spoken: never a raw provider or network error. */
@@ -423,13 +433,16 @@ export async function runSteps(
       }
       case 'receive': {
         const done: ReceiveItem[] = [];
-        /** Dated receipts that moved the shelf's expiry: Undo puts the previous date back. */
+        /**
+         * Dated receipts that moved the shelf's expiry: Undo puts the previous date back. Not with
+         * batches (0021): there Undo takes back this delivery and its date together.
+         */
         const dates = new Map<Uuid, string | null>();
         for (const it of step.items) {
           try {
             const res = it.expiry ? await deps.receive(it.shop_product_id, it.qty, it.expiry) : await deps.receive(it.shop_product_id, it.qty);
             done.push(it);
-            if (it.expiry && res.previous_expires_on !== undefined && res.previous_expires_on !== (res.expires_on ?? null) && !dates.has(it.shop_product_id)) {
+            if (it.expiry && !res.batches && res.previous_expires_on !== undefined && res.previous_expires_on !== (res.expires_on ?? null) && !dates.has(it.shop_product_id)) {
               dates.set(it.shop_product_id, res.previous_expires_on);
             }
             const item = deps.catalogue.get(it.shop_product_id);
@@ -522,7 +535,7 @@ export async function runSteps(
         goTo = step.screen;
         break;
       case 'query_expiring': {
-        let list: Pick<ExpiringItem, 'shop_product_id' | 'name' | 'days_left'>[] | null = resp?.resolved?.expiring ? fromServerExpiring(resp.resolved.expiring) : null;
+        let list: SpokenExpiring[] | null = resp?.resolved?.expiring ? fromServerExpiring(resp.resolved.expiring) : null;
         if (!list) {
           try {
             list = [...(await deps.getExpiring())];

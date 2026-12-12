@@ -194,6 +194,11 @@ export const en = {
   'stock.expToday': 'Expires today',
   'stock.expTomorrow': 'Tomorrow',
   'stock.expInDays': 'In {n} days',
+  // Only part of the stock has the date: "5 expired · 10 till 12 Mar".
+  'stock.qtyExpired': '{n} expired',
+  'stock.qtyToday': '{n} till today',
+  'stock.qtyTill': '{n} till {date}',
+  'stock.qtyNoDate': '{n} no date',
   'stock.expiry': 'Expiry date',
   'stock.expiryPlaceholder': 'DD/MM/YYYY',
   'stock.expirySaved': '{name}: expiry {date}',

@@ -89,6 +89,11 @@ describe('stock list logic', () => {
   });
 
   it('overlays live levels', () => {
+    // Live expiry (0021): date, quantity and next date move together.
+    const dated = items.map((i) => ({ ...i, expires_on: '2026-12-11', expiry_qty: 5, next_expires_on: '2027-03-12' }));
+    expect(withLevels(dated, { surf: { stock: 10, reorder_level: 6, expires_on: '2027-03-12', expiry_qty: 10, next_expires_on: null } }).find((i) => i.shop_product_id === 'surf')).toMatchObject({
+      stock: 10, expires_on: '2027-03-12', expiry_qty: 10, next_expires_on: null,
+    });
     const next = withLevels(items, { surf: { stock: 2, reorder_level: 6 } });
     expect(next[0]!.stock).toBe(2);
     expect(next[1]).toBe(items[1]);

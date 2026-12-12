@@ -193,6 +193,20 @@ async function seedShopProducts(productIds: Map<string, string>) {
     fail('upsert shop_products', error);
   }
   bump('shop_products', inserts.length, updates.length);
+  if (resetDemo) await rebuildBatches();
+}
+
+/** Stock by delivery (0021): after a reset every item is one batch, its stock with its date. */
+async function rebuildBatches() {
+  for (const shopId of DEMO_SHOP_IDS) {
+    const { data, error } = await db.rpc('rebuild_stock_batches', { p_shop_id: shopId });
+    if (error && (error.code === 'PGRST202' || error.code === '42883')) {
+      console.warn('  rebuild_stock_batches missing (migration 0021): batches skipped');
+      return;
+    }
+    fail('rebuild_stock_batches', error);
+    console.log(`  stock batches: ${data} in shop ${shopId}`);
+  }
 }
 
 async function seedAliases(productIds: Map<string, string>) {

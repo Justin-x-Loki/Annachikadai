@@ -205,6 +205,21 @@ describe('expiring line (round 4)', () => {
     expect(buildBriefingScript({ ...base, expiring: [], expiring_count: 0 }, 'ta').text).not.toContain('காலாவதி');
   });
 
+  it('says how much is expiring when the database knows (0021), not the whole stock', () => {
+    const b: Briefing = {
+      ...base,
+      expiring_count: 3,
+      expiring: [
+        { ...exp('Maggi 70 g', -1), stock: 15, expiry_qty: 3, expired_qty: 5 },
+        { ...exp('Aavin Milk 500 ml', 0), stock: 20, expiry_qty: 18, expired_qty: 0 },
+        { ...exp('Paneer', 1), stock: 4, unit: 'kg', is_loose: true, expiry_qty: 2.5, expired_qty: 0 },
+      ],
+    };
+    expect(buildBriefingScript(b, 'en').text).toContain('3 items expire this week: Maggi: 5 already expired, Aavin Milk: 18 today, paneer: 2.5 kg tomorrow.'.replace('paneer', 'Paneer'));
+    expect(buildBriefingScript(b, 'ta').text).toContain('Maggi: 5 ஏற்கனவே காலாவதி, Aavin Milk: இன்று 18, Paneer: நாளை 2.5 கிலோ');
+    expect(buildBriefingScript(b, 'hi').text).toContain('Maggi: 5 एक्सपायर हो चुके, Aavin Milk: आज 18, Paneer: कल 2.5 किलो');
+  });
+
   it('stays within 70 words with long lists, keeping the expiring count and the festival', () => {
     const many: Briefing = {
       ...withExp,

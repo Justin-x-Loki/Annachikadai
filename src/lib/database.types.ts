@@ -347,7 +347,9 @@ export type Database = {
       shop_products: {
         Row: {
           expires_on: string | null
+          expiry_qty: number | null
           id: string
+          next_expires_on: string | null
           price_paise: number
           product_id: string
           reorder_level: number
@@ -357,7 +359,9 @@ export type Database = {
         }
         Insert: {
           expires_on?: string | null
+          expiry_qty?: number | null
           id?: string
+          next_expires_on?: string | null
           price_paise: number
           product_id: string
           reorder_level?: number
@@ -367,7 +371,9 @@ export type Database = {
         }
         Update: {
           expires_on?: string | null
+          expiry_qty?: number | null
           id?: string
+          next_expires_on?: string | null
           price_paise?: number
           product_id?: string
           reorder_level?: number

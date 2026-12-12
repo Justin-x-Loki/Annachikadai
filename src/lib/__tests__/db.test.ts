@@ -20,6 +20,8 @@ const row: ShopProductWithProduct = {
   reorder_level: 3,
   updated_at: '2026-01-01T00:00:00Z',
   expires_on: null,
+  expiry_qty: null,
+  next_expires_on: null,
   products: {
     id: 'p-1',
     sku: 'SKU1',
@@ -34,6 +36,15 @@ const row: ShopProductWithProduct = {
     gtin: '8900000000012',
   },
 };
+
+describe('toStockCatalogueItem', () => {
+  it('maps the expiry fields (0021); numerics that arrive as strings, missing columns as null', () => {
+    const split = { ...row, expires_on: '2026-12-11', expiry_qty: '5.000' as unknown as number, next_expires_on: '2027-03-12' };
+    expect(mod.toStockCatalogueItem(split)).toMatchObject({ expires_on: '2026-12-11', expiry_qty: 5, next_expires_on: '2027-03-12' });
+    const { expires_on: _a, expiry_qty: _b, next_expires_on: _c, ...old } = row;
+    expect(mod.toStockCatalogueItem(old as ShopProductWithProduct)).toMatchObject({ expires_on: null, expiry_qty: null, next_expires_on: null });
+  });
+});
 
 describe('toCatalogueItem', () => {
   it('joins shop_products and products into the CatalogueItem shape', () => {
