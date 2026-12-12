@@ -129,7 +129,9 @@ export const useSession = create<SessionState>((set, get) => {
 
     async signOut() {
       clearBillScope();
-      if (isSupabaseConfigured) await supabase.auth.signOut();
+      // This device only: the default scope ('global') also revokes every other device signed in to
+      // the same demo owner account.
+      if (isSupabaseConfigured) await supabase.auth.signOut({ scope: 'local' });
       await load(null);
     },
   };
