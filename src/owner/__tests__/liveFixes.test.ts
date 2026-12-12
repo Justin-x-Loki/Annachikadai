@@ -77,3 +77,26 @@ describe('1: a bill cancelled by voice can be brought back', () => {
     expect(lines()).toEqual(['parle']);
   });
 });
+
+describe('2: khata after "Bill 1 close"', () => {
+  const credit = { type: 'mark_paid', mode: 'credit' };
+
+  it('the just-closed bill is recorded as credit and shown as "Credit (unpaid)"', async () => {
+    await say([add('surf', 1)]);
+    await say([{ type: 'close_bill', bill_no: 1 }]);
+    await say([credit], 'Credit (unpaid)', 'khata-la podu');
+    expect(markBillPaid.mock.calls[0]?.[0]).toMatchObject({ p_bill_id: 'b1', p_mode: 'credit' });
+    expect(voice().feedback?.text).toBe('Credit (unpaid)');
+    expect(voice().clarifications).toEqual([]);
+  });
+
+  it.each([['en', 'There is no closed bill to put on credit. Say “Bill 1 close” first.'], ['ta', 'கடன் கணக்கில் போட முடிந்த பில் எதுவும் இல்லை. முதலில் “பில் 1 close” சொல்லுங்கள்.'], ['hi', 'उधार में डालने के लिए कोई बंद बिल नहीं है। पहले “बिल 1 close” बोलिए।']] as const)('no closed unpaid bill (%s): one line, nothing written', async (lang, line) => {
+    setUiLanguage(lang);
+    await say([add('surf', 1)]); // an open bill is not a closed one
+    await say([credit], 'Credit (unpaid)', 'khata');
+    expect(voice().feedback).toMatchObject({ kind: 'error', text: line });
+    expect(voice().clarifications).toEqual([]);
+    expect(markBillPaid).not.toHaveBeenCalled();
+    expect(lines()).toEqual(['surf']);
+  });
+});

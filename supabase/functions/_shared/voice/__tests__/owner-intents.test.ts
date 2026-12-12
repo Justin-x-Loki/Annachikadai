@@ -278,9 +278,9 @@ describe('echo strings (ta / hi / en)', () => {
 
   it('mark_paid, per mode', () => {
     const paid = (mode: 'upi' | 'cash' | 'credit'): Intent[] => [{ type: 'mark_paid', mode }];
-    expect(['upi', 'cash', 'credit'].map((m) => echo('en', paid(m as 'upi')))).toEqual(['Paid by UPI', 'Paid in cash', 'Put on credit']);
-    expect(['upi', 'cash', 'credit'].map((m) => echo('ta', paid(m as 'upi')))).toEqual(['யூபிஐ பணம் வந்தாச்சு', 'கேஷ் வாங்கியாச்சு', 'கடன் கணக்கில் எழுதியாச்சு']);
-    expect(['upi', 'cash', 'credit'].map((m) => echo('hi', paid(m as 'upi')))).toEqual(['यूपीआई से भुगतान मिला', 'नकद भुगतान मिला', 'उधार में लिखा']);
+    expect(['upi', 'cash', 'credit'].map((m) => echo('en', paid(m as 'upi')))).toEqual(['Paid by UPI', 'Paid in cash', 'Credit (unpaid)']);
+    expect(['upi', 'cash', 'credit'].map((m) => echo('ta', paid(m as 'upi')))).toEqual(['யூபிஐ பணம் வந்தாச்சு', 'கேஷ் வாங்கியாச்சு', 'கடன் (பணம் வரவில்லை)']);
+    expect(['upi', 'cash', 'credit'].map((m) => echo('hi', paid(m as 'upi')))).toEqual(['यूपीआई से भुगतान मिला', 'नकद भुगतान मिला', 'उधार (पैसे बाकी)']);
   });
 
   it('owner query_stock speaks the exact count, with the unit for loose goods', () => {

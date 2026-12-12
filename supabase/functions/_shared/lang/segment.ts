@@ -35,6 +35,7 @@ import type { Command, ItemRole, NewProductDraft, Segment } from '../contracts/l
 import type { BillNo, PaymentMode } from '../contracts/types.ts';
 import { isFillerWord, isSizeWord, isUnitWord, parseChunk } from './normalise.ts';
 import { isAmbiguousNumberWord, parseNumber, parseNumberToken } from './numbers.ts';
+import { CREDIT_WORDS, isCreditPhrase } from './credit-phrases.ts';
 import { indiaToday, parseSpokenDate } from './dates.ts';
 import { hasRemoveWord, isOnlyRemoveWords, isRefusal, parseRemovePiece } from './remove-phrases.ts';
 import {
@@ -68,8 +69,7 @@ const PICKUP_TAIL = new Set(['podu', 'podunga', 'pannu', 'pannunga', 'karo', 'ka
 const PAY_MODE: Readonly<Record<string, PaymentMode>> = {
   upi: 'upi', gpay: 'upi', googlepay: 'upi', phonepe: 'upi', paytm: 'upi', bhim: 'upi',
   cash: 'cash', kash: 'cash', rokda: 'cash', nakad: 'cash', naqad: 'cash',
-  credit: 'credit', kadan: 'credit', kadhan: 'credit', kadanu: 'credit', udhaar: 'credit', udhar: 'credit', udhari: 'credit',
-  khata: 'credit', khaata: 'credit',
+  ...(Object.fromEntries(CREDIT_WORDS.map((w) => [w, 'credit'])) as Record<string, PaymentMode>),
 };
 const PAY_MODE_TWO: Readonly<Record<string, PaymentMode>> = { 'g pay': 'upi', 'google pay': 'upi', 'phone pe': 'upi' };
 /** No mode named: "paid" works alone, the money words need a verb ("panam vandhachu", "payment done"). */
@@ -79,6 +79,7 @@ const PAY_TAIL = new Set([
   'vandhachu', 'vandhuchu', 'vandhuduchu', 'vandhirichu', 'vanthachu', 'vanthuchu', 'vandachu', 'aachu', 'aayiduchu',
   'aa', 'gaya', 'gayi', 'aaya', 'aayi', 'aagaya', 'mila', 'mil', 'milgaya', 'ho', 'hogaya', 'done', 'paid', 'payment', 'received',
   'la', 'le', 'mein', 'me', 'se', 'hai', 'kiya', 'diya', 'pay', 'pannitaanga', 'pannittaanga', 'kuduthaanga', 'kuduthachu',
+  'men', 'daalo', 'dalo', 'daal', 'rakho', 'rakh', 'vai', 'vei', 'ezhudhunga', 'ezhudhiko', 'podunga', 'pottudu', 'pottudunga',
   'likho', 'likh', 'do', 'ezhudhu', 'ezhuthu', 'podu', 'pannu', 'panniyachu', 'by', 'in', 'on', 'karo', 'kardo',
 ]);
 const POLITE = new Set(['ok', 'okay', 'seri', 'sari', 'haan', 'sir', 'anna', 'ji', 'please', 'pls']);
@@ -283,8 +284,11 @@ function phraseWords(cl: string[], i: number): string[] {
 
 /** mark_paid, only when the REST of the piece is nothing but a payment phrase. */
 function tryPay(cl: string[], i: number): Matched | null {
-  let t = phraseWords(cl, i);
+  // "khata-la podu": the case ending is a word of its own here.
+  let t = cl.slice(i).flatMap((w) => w.split(/[^a-z0-9]+/)).filter((w) => w && !POLITE.has(w));
   if (t.length === 0) return null;
+  const credit = isCreditPhrase(t);
+  if (credit !== null) return credit ? { len: cl.length - i, command: { kind: 'mark_paid', mode: 'credit', inferred: false } } : null;
   if (t[0] === 'u' && t[1] === 'p' && t[2] === 'i') t = ['upi', ...t.slice(3)]; // "U P I"
   let mode: PaymentMode | null = null;
   let k = 0;

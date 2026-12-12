@@ -312,6 +312,7 @@ export const ta: Messages = {
   'voice.nothingToClose': 'பில் {n}-ல் பொருள் இல்லை.',
   'voice.noBillToClose': 'முடிக்க பில் எதுவும் திறக்கவில்லை.',
   'voice.orderToBill': 'ஆர்டர் {code} → பில் {n}',
+  'voice.noBillForCredit': 'கடன் கணக்கில் போட முடிந்த பில் எதுவும் இல்லை. முதலில் “பில் 1 close” சொல்லுங்கள்.',
   'voice.noBillWaiting': 'பணத்துக்குக் காத்திருக்கும் பில் இல்லை. முதலில் “பில் 1 close” சொல்லுங்கள்.',
   'voice.upiOrCash': 'பில் {n}: UPI-யா கேஷா?',
   'voice.paid': 'பில் {n} கட்டியாச்சு: {mode}',

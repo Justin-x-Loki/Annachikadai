@@ -83,3 +83,27 @@ describe('1: only a sentence that names the bill cancels the bill', () => {
     expect(segmentUtterance('Maggi venaam', { scan: true }).some((s) => s.type === 'item' && s.role === 'remove')).toBe(false);
   });
 });
+
+describe('2: the khata words put the closed bill on credit, never item chips', () => {
+  for (const t of ['khata', 'khata-la podu', 'khata la podu', 'kanakku-la podu', 'kanakku la podu', 'udhaar', 'udhaari', 'credit', 'baaki', 'apparam tharen', 'appuram tharen', 'kadan-la ezhudhu', 'khaate mein likho', 'baad mein dunga', 'கணக்குல போடு', 'அப்புறம் தரேன்', 'उधारी', 'खाते में डालो', 'बाकी'])
+    it(`"${t}" -> mark_paid credit, without the model`, async () => {
+      const { res, fm } = await runShop(t);
+      expect(res.intents).toEqual([{ type: 'mark_paid', mode: 'credit' }]);
+      expect(fm.llmCalls()).toBe(0);
+      expect(res.echo_text).toBe('Credit (unpaid)');
+    });
+
+  it('"Bill 1 close, khata-la podu" in one breath', async () => {
+    const { res, fm } = await runShop('Bill 1 close, khata-la podu', { ctx: onBill() });
+    expect(res.intents.map((i) => i.type)).toEqual(['close_bill', 'mark_paid']);
+    expect(fm.llmCalls()).toBe(0);
+  });
+
+  it('the same words elsewhere keep their meaning', async () => {
+    expect((await runShop('kanakku sollu')).res.intents).toEqual([{ type: 'briefing', action: 'play' }]);
+    expect((await runShop('inniku kanakku')).res.intents).toEqual([{ type: 'briefing', action: 'play' }]);
+    expect((await runShop('Colgate baaki evlo')).res.intents[0]).toMatchObject({ type: 'query_stock' });
+    expect((await runShop('GPay')).res.intents[0]).toMatchObject({ type: 'mark_paid', mode: 'upi' });
+    for (const t of ['kanakku', 'apparam', 'apparam rendu Maggi']) expect((await runShop(t)).res.intents.map((i) => i.type), t).not.toContain('mark_paid');
+  });
+});

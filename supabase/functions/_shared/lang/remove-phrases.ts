@@ -46,6 +46,9 @@ const ALL = new Set(['all', 'ellam', 'ellaam', 'ellame', 'ellaame', 'sab', 'sabh
 const CLOSE = new Set(['close', 'closed', 'clos', 'band', 'bandh', 'mudinjathu', 'mudinjadhu', 'mudinchu']);
 const SEPARATORS = new Set(['and', 'aur', 'um', 'matrum', 'mattrum', '&']);
 
+/** Words of these sentences, so that no spelling repair turns them into a product (prenormalise.ts). */
+export const isRemoveVocabulary = (w: string): boolean => REMOVE.has(w) || LAST.has(w) || ALL.has(w) || THAT.has(w);
+
 const isNumber = (w: string): boolean => parseNumberToken(w) !== null;
 
 /** Length of the remove words at i (0 = none): "hata do" and "nahi chahiye" are two words. */

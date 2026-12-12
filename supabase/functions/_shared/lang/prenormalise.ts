@@ -15,6 +15,8 @@
 //     the product ("orupaarleji" -> "oru paarleji") and one stray leading vowel ("esurf" -> "surf").
 //     These run only when the caller passes a `score` function.
 // Pure, no I/O: runs in Deno, Metro and Vitest.
+import { isCreditVocabulary } from './credit-phrases.ts';
+import { isRemoveVocabulary } from './remove-phrases.ts';
 import { isFillerWord, isSizeWord, isUnitWord } from './normalise.ts';
 import { NUMBER_WORDS, parseNumberToken } from './numbers.ts';
 
@@ -434,6 +436,8 @@ const REPAIR_MIN = 0.5;
 function repairWord(c: string, score: ((phrase: string) => number) | undefined): string | null {
   if (!/^[a-z]+$/.test(c)) return null;
   if (parseNumberToken(c) !== null || isUnitWord(c) || isSizeWord(c) || isFillerWord(c)) return null;
+  // "udhaari" must not become "dhaari" (Dairy Milk), nor "apparam" "pparam": they are commands.
+  if (isCreditVocabulary(c) || isRemoveVocabulary(c)) return null;
 
   const stray = STRAY_VOWEL.exec(c);
   // "achhotaa" style: a size word behind one stray vowel needs no matcher.

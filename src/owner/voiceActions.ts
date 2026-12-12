@@ -391,7 +391,7 @@ export async function runSteps(
       case 'paid': {
         const waiting = deps.awaitingPayment();
         if (!waiting) {
-          errors.push(t('voice.noBillWaiting'));
+          errors.push(t(step.mode === 'credit' ? 'voice.noBillForCredit' : 'voice.noBillWaiting'));
         } else if (step.inferred) {
           // The speaker named no mode ("paid", "panam vandhachu"): ask, never assume.
           asks.push(t('voice.upiOrCash', { n: waiting.billNo }));

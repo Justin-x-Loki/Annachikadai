@@ -312,6 +312,7 @@ export const hi: Messages = {
   'voice.nothingToClose': 'बिल {n} में कोई आइटम नहीं है।',
   'voice.noBillToClose': 'बंद करने के लिए कोई बिल खुला नहीं है।',
   'voice.orderToBill': 'ऑर्डर {code} → बिल {n}',
+  'voice.noBillForCredit': 'उधार में डालने के लिए कोई बंद बिल नहीं है। पहले “बिल 1 close” बोलिए।',
   'voice.noBillWaiting': 'कोई बिल पेमेंट के लिए नहीं रुका है। पहले “बिल 1 close” बोलिए।',
   'voice.upiOrCash': 'बिल {n}: UPI या कैश?',
   'voice.paid': 'बिल {n} के पैसे मिले: {mode}',
