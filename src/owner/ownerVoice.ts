@@ -16,7 +16,7 @@ import { withAttachedImage } from '@/voice/imageAttachment';
 import { createTts } from '@/voice/tts';
 import type { Tts } from '@/voice/types.ts';
 
-import { billTotalPaise, openBillNos, type BillsState, type CatalogueIndex } from './applyIntents.ts';
+import { billTotalPaise, missingItems, openBillNos, type BillsState, type CatalogueIndex } from './applyIntents.ts';
 import { useBillStore } from './billStore.ts';
 import { useBriefingStore } from './briefingStore.ts';
 import { useOwnerCatalogue } from './catalogueStore.ts';
@@ -482,6 +482,13 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
     if (o.goTo) navigate?.(o.goTo);
   };
 
+  /** Nothing was done: an item the reply names is not in this app's list, even after a reload. */
+  const itemMissing = () => {
+    const text = t('voice.itemMissing');
+    set({ feedback: { text, kind: 'error', key: ++seq } });
+    say(text, true);
+  };
+
   const finished = (ok: boolean, text: string) => set({ lastRun: { n: ++runSeq, ok, text } });
 
   /** set_product_gtin after the owner confirmed which item a barcode belongs to. A failure never
@@ -549,6 +556,12 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
       return true;
     }
     const before = snap();
+    // The reply says "added", but this app would drop the line: do nothing and say so instead.
+    if (missingItems(resp.intents, index, before).acts.length > 0) {
+      set({ heard: { summary: null, raw: resp.transcript } });
+      itemMissing();
+      return false;
+    }
     const ran = withNewItemAsk(await runIntents(resp, liveDeps(index)), get().proposal, sentAsk, sentCard);
     const outcome = blocked ? { ...ran, text: [ran.text, blockedText].filter(Boolean).join(' '), speak: [ran.speak, blockedText].filter(Boolean).join(' '), speakEnglish: true } : ran;
     const last = lastActionOf(resp.intents, index);
@@ -588,7 +601,10 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
     if (!shopId || get().busy) return;
     set({ busy: true, readingImage: opts.image === true, scanResult: null });
     try {
-      const [resp, index] = await Promise.all([call(), withTimeout(useOwnerCatalogue.getState().ready)]);
+      const [resp, loaded] = await Promise.all([call(), withTimeout(useOwnerCatalogue.getState().ready)]);
+      // An item added on another device, or a list that did not load: fetch it once before applying.
+      const gone = missingItems(resp.intents, loaded, snap());
+      const index = gone.acts.length + gone.asks.length > 0 ? await withTimeout(useOwnerCatalogue.getState().reload()) : loaded;
       const ok = await handle(resp, index, opts.scan === true || useOwnerUi.getState().scanOpen, scanBillItemId(opts.barcode, opts.qtyFor, index), opts.barcode ?? null, opts.ask, opts.card === true);
       finished(ok, get().feedback?.text ?? '');
     } catch (e) {
@@ -635,9 +651,13 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
     async pickChip(i, choiceId) {
       const c = get().clarifications[i];
       if (!c) return;
-      const index = useOwnerCatalogue.getState().index;
+      let index = useOwnerCatalogue.getState().index;
+      if (!index.has(choiceId)) index = await useOwnerCatalogue.getState().reload();
       const choice = clarificationChoice(c, choiceId, { catalogue: index });
-      if (!choice) return;
+      if (!choice) {
+        itemMissing();
+        return;
+      }
       if ('askAgain' in choice) {
         // Unknown `then` (or a rate question without a rate): change nothing, ask again.
         const text = c.question.trim() || t('voice.failed');

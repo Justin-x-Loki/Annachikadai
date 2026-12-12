@@ -26,6 +26,34 @@ export interface OwnerCatalogueState {
 const empty: CatalogueIndex = new Map();
 let seq = 0;
 
+/** A load that failed or came back empty is tried again after these waits (then every last one). */
+export const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000] as const;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let retries = 0;
+/** Signed out or left the owner screens: stop asking. */
+export function stopCatalogueRetry(): void {
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+}
+
+/** Only while there is no list at all: an old list on screen is better than none. An empty answer (a
+ *  shop with no items yet) is asked for a few more times, a failed load until it works. */
+function retryIfEmpty(failed: boolean): void {
+  stopCatalogueRetry();
+  const { items, shopId, load } = useOwnerCatalogue.getState();
+  if (items.length > 0) {
+    retries = 0;
+    return;
+  }
+  if (!failed && retries >= RETRY_DELAYS_MS.length) return;
+  const wait = RETRY_DELAYS_MS[Math.min(retries, RETRY_DELAYS_MS.length - 1)]!;
+  retries++;
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    void load(shopId);
+  }, wait);
+}
+
 export const useOwnerCatalogue = create<OwnerCatalogueState>((set, get) => ({
   shopId: null,
   items: [],
@@ -37,6 +65,8 @@ export const useOwnerCatalogue = create<OwnerCatalogueState>((set, get) => ({
   load(shopId) {
     if (shopId === get().shopId && get().items.length > 0) return get().ready;
     const mine = ++seq;
+    stopCatalogueRetry();
+    if (shopId !== get().shopId) retries = 0;
     if (!shopId) {
       set({ shopId: null, items: [], index: empty, ready: Promise.resolve(empty), error: null, changedAt: null });
       return get().ready;
@@ -44,11 +74,17 @@ export const useOwnerCatalogue = create<OwnerCatalogueState>((set, get) => ({
     const ready = getCatalogue(shopId).then(
       (rows) => {
         const index: CatalogueIndex = new Map(rows.map((c) => [c.shop_product_id, c]));
-        if (mine === seq) set({ items: rows, index, error: null });
+        if (mine === seq) {
+          set({ items: rows, index, error: null });
+          retryIfEmpty(false);
+        }
         return index;
       },
       (e: unknown) => {
-        if (mine === seq) set({ error: e instanceof Error ? e.message : 'Could not load items' });
+        if (mine === seq) {
+          set({ error: e instanceof Error ? e.message : 'Could not load items' });
+          retryIfEmpty(true);
+        }
         return empty;
       },
     );
@@ -60,13 +96,20 @@ export const useOwnerCatalogue = create<OwnerCatalogueState>((set, get) => ({
     const shopId = get().shopId;
     if (!shopId) return get().ready;
     const mine = ++seq;
+    stopCatalogueRetry();
     const ready = getCatalogue(shopId).then(
       (rows) => {
         const index: CatalogueIndex = new Map(rows.map((c) => [c.shop_product_id, c]));
-        if (mine === seq) set({ items: rows, index, error: null });
+        if (mine === seq) {
+          set({ items: rows, index, error: null });
+          retryIfEmpty(false);
+        }
         return index;
       },
-      () => get().index,
+      () => {
+        if (mine === seq) retryIfEmpty(true);
+        return get().index;
+      },
     );
     set({ ready, changedAt: Date.now() });
     return ready;

@@ -20,6 +20,7 @@ vi.mock('../pickup.ts', () => ({ pickupOrderToBill }));
 vi.mock('../stock.ts', async (orig) => ({ ...(await orig<typeof import('../stock.ts')>()), receiveStock, removeStock }));
 
 const { useOwnerVoice, liveDeps } = await import('../ownerVoice.ts');
+const { useOwnerCatalogue } = await import('../catalogueStore.ts');
 
 const never = () => new Promise<never>(() => {});
 const reply = (intents: unknown[]): VoiceResponse =>
@@ -61,6 +62,8 @@ describe('owner voice RPC timeouts', () => {
 
   it('receive stock that never answers gives up, leaves no Undo and shows no stock line', async () => {
     receiveStock.mockImplementation(never);
+    const index = new Map([['p1', { shop_product_id: 'p1', name: 'Surf', unit: 'pcs', is_loose: false }]]);
+    useOwnerCatalogue.setState({ shopId: 'shop', items: [...index.values()], index, ready: Promise.resolve(index) } as never);
     invokeVoice.mockResolvedValue(reply([{ type: 'receive_stock', items: [{ shop_product_id: 'p1', qty: 10 }] }]));
 
     const run = useOwnerVoice.getState().sendText('10 Surf aaya');

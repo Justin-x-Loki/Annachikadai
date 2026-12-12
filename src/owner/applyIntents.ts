@@ -124,6 +124,28 @@ function lineFromIntent(
   };
 }
 
+/**
+ * Items a reply names that this app's catalogue does not have (added on another device, or the list
+ * did not load). `acts`: the reply would change something for them (bill line, receipt, rate), so it
+ * must not be reported as done. The rest (stock questions, choice chips) only need the fresh list.
+ */
+export function missingItems(intents: readonly Intent[], catalogue: CatalogueIndex, state: BillsState): { acts: Uuid[]; asks: Uuid[] } {
+  const acts = new Set<Uuid>();
+  const asks = new Set<Uuid>();
+  for (const i of intents) {
+    if (i.type === 'add_items' || i.type === 'receive_stock') i.items.forEach((x) => acts.add(x.shop_product_id));
+    else if (i.type === 'set_price' && i.shop_product_id) acts.add(i.shop_product_id);
+    else if (i.type === 'set_qty') {
+      // A line that is already on a bill needs no catalogue row.
+      const onBill = Object.values(state.bills).some((b) => b?.lines.some((l) => l.shop_product_id === i.shop_product_id));
+      if (!onBill) acts.add(i.shop_product_id);
+    } else if (i.type === 'query_stock') [...i.shop_product_ids, ...(i.shop_product_id ? [i.shop_product_id] : [])].forEach((id) => asks.add(id));
+    else if (i.type === 'ask_clarification') i.options.forEach((o) => asks.add(o.shop_product_id));
+  }
+  const gone = (ids: Set<Uuid>) => [...ids].filter((id) => !catalogue.has(id));
+  return { acts: gone(acts), asks: gone(asks) };
+}
+
 export function applyIntents(
   state: BillsState,
   intents: readonly Intent[],

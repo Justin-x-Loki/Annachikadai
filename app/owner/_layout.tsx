@@ -6,7 +6,7 @@ import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { resolveOwnerLanguage, setUiLanguage, t as tr, useT, useUiLanguage } from '@/lib/i18n';
 import { useShopStock } from '@/lib/realtime';
 import { useBriefingStore } from '@/owner/briefingStore';
-import { useOwnerCatalogue } from '@/owner/catalogueStore';
+import { stopCatalogueRetry, useOwnerCatalogue } from '@/owner/catalogueStore';
 import { CloseBillSheet } from '@/owner/CloseBillSheet';
 import {
   OwnerDesktopDock,
@@ -142,6 +142,7 @@ export default function OwnerLayout() {
   const catalogueError = useOwnerCatalogue((s) => s.error);
   useEffect(() => {
     void useOwnerCatalogue.getState().load(shopId);
+    return stopCatalogueRetry;
   }, [shopId]);
   useEffect(() => {
     if (catalogueError) showToast(tr('common.loadItemsFailed', { error: catalogueError }), 'error');

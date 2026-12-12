@@ -316,6 +316,7 @@ export const hi: Messages = {
   'voice.stillOpen': 'बिल {n} अभी खुला है',
   'voice.failed': 'आवाज़ नहीं चली। फिर से बोलिए या लिखिए।',
   'voice.timeout': "समझ नहीं आया, फिर से बोलिए",
+  'voice.itemMissing': 'आइटम लिस्ट अभी पूरी नहीं आई। कुछ नहीं जोड़ा, फिर से बोलिए।',
   'voice.howManyCame': '{name} कितने आए?',
   'voice.undone': 'वापस ले लिया',
   'voice.undoFailed': 'वापस नहीं हुआ: {error}',

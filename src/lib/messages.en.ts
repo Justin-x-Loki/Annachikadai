@@ -314,6 +314,7 @@ export const en = {
   'voice.stillOpen': 'Bill {n} is still open',
   'voice.failed': 'Voice failed. Try again or type.',
   'voice.timeout': "Didn't get that, say it again",
+  'voice.itemMissing': 'Your item list is not up to date. Nothing was added, say it again.',
   'voice.howManyCame': 'How many {name} came in?',
   'voice.undone': 'Undone',
   'voice.undoFailed': 'Could not undo: {error}',
