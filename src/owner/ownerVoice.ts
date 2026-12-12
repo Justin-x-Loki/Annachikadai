@@ -34,12 +34,17 @@ import {
   applyPrice,
   clarificationChoice,
   lastActionOf,
+  mergeProposal,
+  newItemQuestion,
+  newItemReadyText,
+  nextNewItemField,
   runIntents,
   runSteps,
   scanQtyQuestion,
   scanSafeIntents,
   yesNo,
   type Clarification,
+  type NewItemField,
   type OwnerVoiceDeps,
   type PriceConfirm,
   type ProductProposal,
@@ -312,6 +317,7 @@ export function ownerVoiceRequest(): Omit<VoiceRequest, 'audio_base64' | 'audio_
   // Scan-fix: the open "Scan item" sheet makes every request stock intake only (server scan mode).
   const scan = useOwnerUi.getState().scanOpen;
   const pending = scan ? scanPending() : null;
+  const ask = useOwnerVoice.getState().proposal?.ask;
   return {
     ...(barcode ? { barcode } : {}),
     mode: 'owner',
@@ -324,6 +330,8 @@ export function ownerVoiceRequest(): Omit<VoiceRequest, 'audio_base64' | 'audio_
       // new-item card).
       ...(scan ? { mode: 'scan' as const, scan_target: useOwnerUi.getState().scanTarget } : {}),
       ...(pending ? { pending } : {}),
+      // Voice new item: this app opens an empty card at the counter; `ask` = the card's open question.
+      new_item: { card: true as const, ...(ask ? { ask } : {}) },
       active_bill: s.active,
       open_bills: open,
       bill_lines: open.map((n) => ({
@@ -357,6 +365,24 @@ export function sayInUiLanguage(text: string): void {
   say(text, true);
 }
 
+/**
+ * Voice new item: a card from this reply asks for what is still missing (name, then quantity, then
+ * price), and an answer to the card's question is merged into the open card. A card that is
+ * complete after an answer is read back ("Tiger: 20, ₹10 each. Say seri…"); a complete new card
+ * keeps the server's echo.
+ */
+export function withNewItemAsk(o: VoiceOutcome, prev: ProductProposal | null, sentAsk: NewItemField | undefined): VoiceOutcome {
+  if (!o.proposal || o.kind === 'error') return o;
+  // An answer to a qty / price question never carries a name: a name means a new card was said.
+  const answer = Boolean(sentAsk && prev && (sentAsk === 'name' || !o.proposal.draft.name.trim()));
+  const proposal = mergeProposal(answer ? prev : null, o.proposal);
+  const q = proposal.ask ? newItemQuestion(proposal.draft, proposal.ask) : answer ? newItemReadyText(proposal.draft) : null;
+  if (!q) return { ...o, proposal };
+  // A photo read keeps its own line ("Is this …?") before the question.
+  const text = proposal.source === 'image' && !answer ? [o.text, q].filter(Boolean).join(' ') : q;
+  return { ...o, proposal, text, kind: proposal.ask ? 'ask' : o.kind, speak: text, speakEnglish: true };
+}
+
 // ---- store ---------------------------------------------------------------------------------
 
 export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
@@ -382,7 +408,7 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
       ...(proposal ? { proposal: { ...proposal, key: ++seq } } : {}),
       ...(o.priceConfirm ? { priceConfirm: o.priceConfirm } : {}),
       ...(o.fillPrice !== undefined && prev
-        ? { proposal: { ...prev, draft: { ...prev.draft, rate: String(o.fillPrice / 100) }, key: ++seq } }
+        ? { proposal: { ...mergeProposal(prev, { ...prev, draft: { ...EMPTY_DRAFT, rate: String(o.fillPrice / 100) } }), key: ++seq } }
         : {}),
     });
     say(o.speak, o.speakEnglish);
@@ -421,13 +447,20 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
     if (!get().proposal && !get().priceConfirm) return false;
     const yn = yesNo(said);
     if (!yn) return false;
-    if (get().priceConfirm) await get().answerPrice(yn === 'yes');
+    const card = get().proposal;
+    const missing = !get().priceConfirm && yn === 'yes' && card ? nextNewItemField(card.draft) : null;
+    if (card && missing) {
+      // "seri" before the card is complete: ask for what is missing instead of failing the save.
+      const text = newItemQuestion(card.draft, missing);
+      set({ proposal: { ...card, ask: missing }, feedback: { text, kind: 'ask', key: ++seq } });
+      say(text, true);
+    } else if (get().priceConfirm) await get().answerPrice(yn === 'yes');
     else if (yn === 'yes') await get().confirmProduct();
     else get().cancelProduct();
     return true;
   };
 
-  const handle = async (raw: VoiceResponse, index: CatalogueIndex, scan: boolean, billItemId: Uuid | null, sentBarcode: string | null) => {
+  const handle = async (raw: VoiceResponse, index: CatalogueIndex, scan: boolean, billItemId: Uuid | null, sentBarcode: string | null, sentAsk?: NewItemField) => {
     replyLang = raw.reply_language ?? ttsLanguage(raw.language);
     // Scan-fix, defence in depth: while the camera sheet is open nothing may touch a bill, whatever
     // the server sent (an older deployed function has no scan mode). Scan to bill: the bill-target
@@ -454,7 +487,7 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
       return true;
     }
     const before = snap();
-    const ran = await runIntents(resp, liveDeps(index));
+    const ran = withNewItemAsk(await runIntents(resp, liveDeps(index)), get().proposal, sentAsk);
     const outcome = blocked ? { ...ran, text: [ran.text, blockedText].filter(Boolean).join(' '), speak: [ran.speak, blockedText].filter(Boolean).join(' '), speakEnglish: true } : ran;
     const last = lastActionOf(resp.intents, index);
     // A photo-matched receipt of an item without a barcode, while the camera saw one: offer to save it.
@@ -487,13 +520,13 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
     return outcome.kind !== 'error';
   };
 
-  const run = async (call: () => Promise<VoiceResponse>, opts: { image?: boolean; scan?: boolean; barcode?: string | null; qtyFor?: { shop_product_id: Uuid; gtin?: string } } = {}) => {
+  const run = async (call: () => Promise<VoiceResponse>, opts: { image?: boolean; scan?: boolean; barcode?: string | null; qtyFor?: { shop_product_id: Uuid; gtin?: string }; ask?: NewItemField } = {}) => {
     const shopId = useSession.getState().shop?.id;
     if (!shopId || get().busy) return;
     set({ busy: true, readingImage: opts.image === true, scanResult: null });
     try {
       const [resp, index] = await Promise.all([call(), withTimeout(useOwnerCatalogue.getState().ready)]);
-      const ok = await handle(resp, index, opts.scan === true || useOwnerUi.getState().scanOpen, scanBillItemId(opts.barcode, opts.qtyFor, index), opts.barcode ?? null);
+      const ok = await handle(resp, index, opts.scan === true || useOwnerUi.getState().scanOpen, scanBillItemId(opts.barcode, opts.qtyFor, index), opts.barcode ?? null, opts.ask);
       finished(ok, get().feedback?.text ?? '');
     } catch (e) {
       const text = voiceErrorText(e);
@@ -527,13 +560,13 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
       const body = withAttachedImage({ ...ownerVoiceRequest(), text });
       const image = 'image_base64' in body && !!body.image_base64;
       const scan = body.context?.mode === 'scan';
-      return run(() => invokeVoice(body, image ? VOICE_IMAGE_TIMEOUT_MS : VOICE_PLAIN_TIMEOUT_MS), { image, scan, barcode: body.barcode ?? null, qtyFor: body.context?.pending?.qty_for });
+      return run(() => invokeVoice(body, image ? VOICE_IMAGE_TIMEOUT_MS : VOICE_PLAIN_TIMEOUT_MS), { image, scan, barcode: body.barcode ?? null, qtyFor: body.context?.pending?.qty_for, ask: body.context?.new_item?.ask });
     },
     sendAudio(wav) {
       const rest = withAttachedImage(ownerVoiceRequest());
       const image = 'image_base64' in rest && !!rest.image_base64;
       const scan = rest.context?.mode === 'scan';
-      return run(() => (image ? invokeVoiceAudio(wav, rest, VOICE_IMAGE_TIMEOUT_MS) : invokeVoiceAudio(wav, rest)), { image, scan, barcode: rest.barcode ?? null, qtyFor: rest.context?.pending?.qty_for });
+      return run(() => (image ? invokeVoiceAudio(wav, rest, VOICE_IMAGE_TIMEOUT_MS) : invokeVoiceAudio(wav, rest)), { image, scan, barcode: rest.barcode ?? null, qtyFor: rest.context?.pending?.qty_for, ask: rest.context?.new_item?.ask });
     },
 
     async pickChip(i, choiceId) {
@@ -643,7 +676,12 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
 
     editProposal(draft) {
       const p = get().proposal;
-      if (p) set({ proposal: { ...p, draft } });
+      if (!p) return;
+      const next = { ...p, draft };
+      const ask = nextNewItemField(draft);
+      if (ask) next.ask = ask;
+      else delete next.ask;
+      set({ proposal: next });
     },
 
     async confirmProduct(input) {

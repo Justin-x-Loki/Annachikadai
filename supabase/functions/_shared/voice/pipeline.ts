@@ -26,7 +26,7 @@ import { labelOf } from '../lang/match.ts';
 import { stockBand } from '../stock.ts';
 import { loadCatalogue, peekCatalogue, findByGtin, shopProductSelect, toCatalogueItem, type ShopCatalogue, type ShopProductRow } from './catalogue-cache.ts';
 import { buildEcho, clarifyText, languageOf } from './echo-text.ts';
-import { resolveNewItem, detectNewItem } from './new-item.ts';
+import { resolveNewItem, resolveNewItemAnswer, detectNewItem } from './new-item.ts';
 import { scanBillIntents, scanBillSafe } from './scan-bill.ts';
 import { applyScanBarcode, bindScanPrices, capScanQuestions, isScanChatter, extractOrdinal, prepareScan, scanIntents } from './scan.ts';
 import { fastPathCalls } from './fastpath.ts';
@@ -396,6 +396,39 @@ export async function runPipeline(args: {
   // Scan to bill: the sheet opened from the counter's camera. Only the barcode's item is ever added.
   const scanTarget = scan ? (req.context.scan_target ?? 'stock') : null;
   const earlyLanguage: Language = req.ui_language ?? languageOf(stt?.value.language) ?? req.language_hint ?? 'en';
+  // Voice new item: the confirm card is open and asked for a field ("How many came in?"). The answer
+  // fills that card (the app merges the fields said), never a bill line / receipt. Saying "new item"
+  // again starts a new card (below); a sentence with no number for a qty / price question is read as
+  // usual.
+  const askNew = req.mode === 'owner' && !echoed && !imageBase64 ? req.context.new_item?.ask : undefined;
+  if (askNew && !detectNewItem(transcript, { strict: true })) {
+    const r = await resolveNewItemAnswer({
+      ask: askNew,
+      transcript: ord.text,
+      shop,
+      today,
+      llm: { apiKey: env.openrouterApiKey, models: env.llmModels, fetchImpl: env.fetchImpl },
+    });
+    if (r) {
+      timings.match_ms = ms(tMatch);
+      timings.vision_ms = 0;
+      timings.llm_ms = r.llm_ms;
+      return finish({
+        intents: [r.intent],
+        notes: r.notes,
+        normalised: transcript,
+        prenormalise: [],
+        model: r.via === 'llm' ? (r.llm?.model ?? null) : null,
+        fastPath: r.llm === null,
+        attempts: r.llm?.attempts ?? [],
+        rescue: false,
+        barcode: req.barcode && gtin ? { status: 'unused', gtin } : undefined,
+        scanDebug: scan ? { dropped: [], target: scanTarget ?? 'stock', new_item: r.via } : undefined,
+        vision: undefined,
+        replyLanguage: earlyLanguage,
+      });
+    }
+  }
   if (scanTarget === 'bill') {
     const r = await scanBillIntents({
       text: echoed ? '' : ord.text,
@@ -452,7 +485,7 @@ export async function runPipeline(args: {
     if (!scan) notes.push('counter: new item said, new-item card');
     let intent: Intent = r.intent;
     let barcode: PipelineResult['debug']['barcode'] = req.barcode && !gtin ? { status: 'invalid' } : undefined;
-    if (r.intent.name === '' && req.context.scan_target === undefined) {
+    if (r.intent.name === '' && req.context.scan_target === undefined && !req.context.new_item?.card) {
       // An older app needs a name on add_product: ask for it, as before.
       intent = { type: 'ask_clarification', question: clarifyText(earlyLanguage, 'name'), options: [], spoken_phrase: transcript, then: 'receive_stock' };
       notes.push('new item: no name and an older app, asked for the name');

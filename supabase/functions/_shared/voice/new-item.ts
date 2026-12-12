@@ -379,6 +379,44 @@ function toIntent(d: NewProductDraft & { expiry: string | null; brand?: string |
   return parsed.success ? parsed.data : { type: 'add_product', name: '', is_loose: false, needs_confirm: true, source: 'voice' };
 }
 
+/** Words around a spoken number that answer a qty / price question ("make it 20 only"). */
+const ANSWER_FILLER = new Set(['make', 'only', 'mattum', 'thaan', 'than', 'tha', 'bas', 'sirf', 'about', 'around', 'like', 'came', 'vandhadhu', 'vanthathu', 'aaye', 'hi']);
+
+/**
+ * Voice new item: the answer to the card's question ("How many came in?" -> "irupathu packet";
+ * "What is the price of one?" -> "pathu rubai" / "ten"; "What is its name?" -> "Tiger biscuit, 20
+ * packet"). Returns an add_product with only the fields that were said (the app merges it into the
+ * open card), or null when the sentence does not answer a qty / price question (no number): the
+ * normal pipeline reads it then.
+ */
+export async function resolveNewItemAnswer(args: {
+  ask: 'name' | 'qty' | 'price';
+  transcript: string;
+  shop: ShopLang & { brands?: readonly string[] };
+  today: string;
+  llm: LlmConfig;
+}): Promise<NewItemOutcome | null> {
+  if (args.ask === 'name') {
+    const r = await resolveNewItem({ transcript: args.transcript, rest: args.transcript, shop: args.shop, today: args.today, llm: args.llm });
+    return { ...r, notes: ['new item: answer to "what is its name?"', ...r.notes] };
+  }
+  const d = parseNewItem(args.transcript, args.today);
+  // An answer is numbers and filler only ("twenty", "irupathu packet", "make it 20"): "Bill 1 close"
+  // or "Parle-G rendu" is a new command, read as usual.
+  const words = d.name.split(/\s+/).map(cleanWord).filter(Boolean);
+  if (!words.every((w) => FILLER.has(w) || ANSWER_FILLER.has(w))) return null;
+  // A bare number answers the question that was asked: "pathu" after "what is the price?" is ₹10.
+  if (args.ask === 'price' && d.price_paise === null && d.qty !== null) {
+    d.price_paise = Math.round(d.qty * 100);
+    d.qty = null;
+  }
+  if (d.qty === null && d.price_paise === null) return null;
+  const draft = { ...d, name: '', brand: null };
+  const intent = toIntent(draft, args.shop);
+  // toIntent derives nothing from an empty name; never let it carry a brand guess either.
+  return { intent: { ...intent, brand: null }, via: 'fallback', llm: null, llm_ms: 0, notes: [`new item: answer to the ${args.ask} question`] };
+}
+
 /**
  * The new-item card for a scan-sheet sentence that asked for a new item. Never throws: a model
  * failure falls back to the deterministic reading.

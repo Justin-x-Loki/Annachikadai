@@ -129,6 +129,66 @@ export interface ProductProposal {
   gtin?: string;
   /** Scan UX: opened by tapping the "not linked" barcode chip (an empty card the owner fills). */
   fromBarcode?: boolean;
+  /** Voice new item: the field the app last asked for by voice (sent as context.new_item.ask, so
+   *  the next sentence fills it). Absent when name, quantity and price are all on the card. */
+  ask?: NewItemField;
+}
+
+/** Voice new item: the fields the app asks for, in this order. */
+export type NewItemField = 'name' | 'qty' | 'price';
+
+/** The first of name / quantity / price still empty on the card, or null when all three are there. */
+export function nextNewItemField(d: ProductDraft): NewItemField | null {
+  if (!d.name.trim()) return 'name';
+  if (!d.qty.trim()) return 'qty';
+  if (!d.rate.trim()) return 'price';
+  return null;
+}
+
+/**
+ * A spoken answer to the card's question, merged into the open card: every field the answer filled
+ * replaces the card's, the rest stays. A pack nobody said is "1 pcs" (sold per piece; editable), so
+ * "seri" can save the card. Keeps the card's barcode; new look-alikes only come with a new name.
+ */
+export function mergeProposal(prev: ProductProposal | null, next: ProductProposal): ProductProposal {
+  const base = prev ?? next;
+  const draft: ProductDraft = { ...base.draft };
+  if (prev) {
+    for (const k of ['name', 'brand', 'pack', 'rate', 'mrp', 'qty', 'expiry'] as const) {
+      if (next.draft[k].trim()) draft[k] = next.draft[k];
+    }
+    if (next.draft.pack.trim() || next.draft.is_loose) {
+      draft.is_loose = next.draft.is_loose;
+      draft.unit = next.draft.unit;
+    }
+  }
+  if (!draft.is_loose && !draft.pack.trim()) draft.pack = packText(1, 'pcs');
+  const renamed = Boolean(prev && next.draft.name.trim());
+  const out: ProductProposal = {
+    ...base,
+    draft,
+    alternatives: !prev || renamed ? next.alternatives : prev.alternatives,
+  };
+  const gtin = prev?.gtin ?? next.gtin;
+  if (gtin) out.gtin = gtin;
+  const ask = nextNewItemField(draft);
+  if (ask) out.ask = ask;
+  else delete out.ask;
+  return out;
+}
+
+/** The spoken question for a missing field ("Tiger biscuit: how many came in?"). */
+export function newItemQuestion(d: ProductDraft, field: NewItemField): string {
+  const name = cleanName(d.name.trim());
+  if (field === 'name') return t('voice.newItemAskName');
+  return t(field === 'qty' ? 'voice.newItemAskQty' : 'voice.newItemAskRate', { name });
+}
+
+/** Every field is on the card: read it back and ask for "seri". */
+export function newItemReadyText(d: ProductDraft): string {
+  const rupees = Number(d.rate.replace(/[₹,\s]/g, ''));
+  const price = Number.isFinite(rupees) ? formatINR(Math.round(rupees * 100)) : d.rate;
+  return t('voice.newItemReady', { name: cleanName(d.name.trim()), qty: `${d.qty.trim()} ${d.is_loose ? d.unit : ''}`.trim(), price });
 }
 
 /** A price picked by price (needs_confirm): one tap (or "seri" / "haan") applies it. */

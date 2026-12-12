@@ -70,6 +70,21 @@ export const VoiceContextSchema = z.object({
     })
     .optional()
     .catch(undefined),
+  /**
+   * Owner, voice new item: the new-item confirm card is open and the app asked for one of its fields
+   * ("What is its name?" / "How many came in?" / "What is the price of one?"). The next sentence
+   * answers it (voice/new-item.ts resolveNewItemAnswer): the reply is an add_product carrying only
+   * what was said, merged into the card by the app. `card: true` alone (no ask) tells the server
+   * this app can open an empty new-item card at the counter. Lenient: a bad value is ignored, never
+   * a 400; older servers ignore it.
+   */
+  new_item: z
+    .object({
+      card: z.literal(true).optional(),
+      ask: z.enum(['name', 'qty', 'price']).optional(),
+    })
+    .optional()
+    .catch(undefined),
   /** Customer mode: current cart. */
   cart: z.array(z.object({ shop_product_id: IdSchema, name: z.string(), qty: z.number() })).optional(),
 });
