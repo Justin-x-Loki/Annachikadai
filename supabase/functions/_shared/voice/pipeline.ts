@@ -212,14 +212,16 @@ export const EXPIRING_RPC = 'get_expiring';
 export const EXPIRING_DAYS = 7;
 const EXPIRING_TIMEOUT_MS = 2_000;
 
-/** get_expiring row -> ExpiringItem shape (stock -> qty, expires_on -> expiry). */
+/** get_expiring row -> ExpiringItem shape (expires_on -> expiry). The quantity is what has expired,
+ *  else what carries the nearest date (0021), else the whole stock (database without batches). */
 export function fromExpiringRow(row: unknown): unknown {
   if (!row || typeof row !== 'object') return row;
   const r = row as Record<string, unknown>;
   return {
     shop_product_id: r.shop_product_id,
     name: r.name,
-    qty: typeof r.qty === 'number' ? r.qty : typeof r.stock === 'number' ? r.stock : Number(r.stock),
+    qty: Number(r.qty ?? (Number(r.expired_qty ?? 0) > 0 ? r.expired_qty : (r.expiry_qty ?? r.stock))),
+    ...(r.unit ? { unit: r.unit } : {}),
     expiry: r.expiry ?? r.expires_on,
     days_left: r.days_left,
   };

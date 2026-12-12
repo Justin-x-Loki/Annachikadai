@@ -456,7 +456,10 @@ export function buildEcho(input: EchoInput): string {
             'expiring',
             `${w.expiring_head}: ${list
               .slice(0, 3)
-              .map((e) => `${e.name} (${formatShortDate(e.expiry, input.today)})`)
+              .map((e) => {
+                const loose = e.unit !== undefined && e.unit !== 'pcs';
+                return `${formatStockQty(e.qty, e.unit ?? 'pcs')}${loose ? '' : ' ×'} ${e.name} (${formatShortDate(e.expiry, input.today)})`;
+              })
               .join(', ')}`,
           );
         break;

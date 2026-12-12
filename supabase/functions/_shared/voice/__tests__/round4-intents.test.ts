@@ -353,8 +353,9 @@ describe('echo strings (ta / hi / en)', () => {
     expect(echo([q], 'en', { expiring: [] })).toBe('Nothing expires in the next 7 days');
     expect(echo([q], 'en', { expiring: null })).toBe('Here is what is expiring soon');
     expect(echo([q], 'en', { expiring: [{ shop_product_id: 'sp-aavin', name: 'Aavin Milk 500 ml', qty: 6, expiry: '2026-12-11', days_left: 1 }] })).toBe(
-      'Expiring soon: Aavin Milk 500 ml (11 Dec)',
+      'Expiring soon: 6 × Aavin Milk 500 ml (11 Dec)',
     );
+    expect(echo([q], 'en', { expiring: [{ shop_product_id: 'x', name: 'Paneer', qty: 2.5, unit: 'kg', expiry: '2026-12-11', days_left: 1 }] })).toBe('Expiring soon: 2.5 kg Paneer (11 Dec)');
     expect(echo([q], 'ta', { expiring: [] })).toBe('அடுத்த 7 நாளில் எதுவும் காலாவதி ஆகவில்லை');
     expect(echo([q], 'hi', { expiring: null })).toBe('जल्द एक्सपायर होने वाले आइटम ये हैं');
   });
@@ -404,8 +405,8 @@ describe('pipeline: every new phrase needs no LLM', () => {
       return { data: rows, error: null };
     });
     expect(seen).toEqual([['get_expiring', { p_days: 7 }]]);
-    expect(res.resolved?.expiring).toEqual([{ shop_product_id: 'sp-aavin', name: 'Aavin Milk 500 ml', qty: 6, expiry: '2026-12-11', days_left: 1 }]);
-    expect(res.echo_text).toBe('Expiring soon: Aavin Milk 500 ml (11 Dec)');
+    expect(res.resolved?.expiring).toEqual([{ shop_product_id: 'sp-aavin', name: 'Aavin Milk 500 ml', qty: 6, unit: 'pcs', expiry: '2026-12-11', days_left: 1 }]);
+    expect(res.echo_text).toBe('Expiring soon: 6 × Aavin Milk 500 ml (11 Dec)');
   });
 
   it('ui_language decides the reply language (echo text), not the spoken language', async () => {
@@ -450,6 +451,10 @@ describe('get_expiring row mapping (integration)', () => {
     expect(fromExpiringRow({ shop_product_id: 'a', name: 'Paneer', stock: '3', expires_on: '2026-12-12', days_left: 2 })).toEqual({
       shop_product_id: 'a', name: 'Paneer', qty: 3, expiry: '2026-12-12', days_left: 2,
     });
+    // 0021: what has expired, else what carries the nearest date; never the whole stock.
+    const lot = { shop_product_id: 'a', name: 'P', stock: 15, expires_on: '2026-12-09', days_left: -1, expiry_qty: 3 };
+    expect(fromExpiringRow({ ...lot, expired_qty: 5 })).toMatchObject({ qty: 5 });
+    expect(fromExpiringRow({ ...lot, expired_qty: 0 })).toMatchObject({ qty: 3 });
     expect(fromExpiringRow({ shop_product_id: 'a', name: 'P', qty: 1, expiry: '2026-12-12', days_left: 2 })).toMatchObject({ qty: 1, expiry: '2026-12-12' });
     expect(fromExpiringRow(null)).toBeNull();
   });

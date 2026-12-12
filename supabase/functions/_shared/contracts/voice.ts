@@ -211,7 +211,10 @@ export type StockCount = z.infer<typeof StockCountSchema>;
 export const ExpiringItemSchema = z.object({
   shop_product_id: IdSchema,
   name: z.string(),
+  /** How much has passed (expired) or reaches this date (0021); the whole stock before 0021. */
   qty: z.number(),
+  /** kg / l for loose goods, pcs for packs. */
+  unit: z.enum(UNITS).optional(),
   expiry: IsoDateSchema,
   days_left: z.number().int(),
 });
