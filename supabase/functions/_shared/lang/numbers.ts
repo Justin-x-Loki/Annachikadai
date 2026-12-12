@@ -22,7 +22,7 @@ export const NUMBER_WORDS: Readonly<Record<string, number>> = {
   // 9
   nine: 9, onbadhu: 9, onbathu: 9, onbadu: 9, nau: 9,
   // 10
-  ten: 10, pathu: 10, patthu: 10, das: 10,
+  ten: 10, pathu: 10, patthu: 10, das: 10, dus: 10,
   // 11..19, tens, hundred (prices and receipts: "irupadhu packet", "bees rupaye", "twenty")
   eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
   twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100,

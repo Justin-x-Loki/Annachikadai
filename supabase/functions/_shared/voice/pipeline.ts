@@ -115,6 +115,8 @@ export interface PipelineResult {
   };
 }
 
+/** "link this barcode to X", "save the barcode for X", "connect barcode". */
+const LINK_RE = /\b(?:link|linked|connect|attach|save|map)\b/i;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ms = (t0: number): number => Math.round(performance.now() - t0);
 
@@ -701,6 +703,23 @@ export async function runPipeline(args: {
       intents = [{ type: 'ask_clarification', question: clarifyText(replyLanguage, 'scan_hint'), options: [], spoken_phrase: transcript, then: 'receive_stock' }];
     }
     intents = capScanQuestions(intents, clarifyText(replyLanguage, 'scan_one'), transcript, validated.notes);
+    // Reliability fix 3: "bill onnukku add pannippom" in the stock sheet is a bill request, never a
+    // receipt: one line saying where bills are scanned, nothing written, no chips.
+    // ("Bill 2" alone keeps the "scanning stock" line.)
+    const saidMore = (prep?.segments ?? []).some((s) => s.type === 'item');
+    if (scanTarget === 'stock' && prep?.dropped.includes('switch_bill') && saidMore && !intents.some((i) => i.type === 'add_product')) {
+      validated.notes.push('scan: a bill was named in the stock sheet, nothing written');
+      intents = [{ type: 'ask_clarification', question: clarifyText(replyLanguage, 'scan_stock_bill'), options: [], spoken_phrase: transcript, then: 'receive_stock' }];
+    }
+    // "link this barcode to Britannia 50-50" when the barcode is already that item's: say so, and ask
+    // how many came in (the app shows the quantity chips).
+    if (gtin && barcodeItem && LINK_RE.test(transcript)) {
+      const only = intents.length === 1 ? intents[0] : undefined;
+      if (only && only.type === 'ask_clarification' && only.then === 'receive_stock' && only.qty === undefined && only.options.length === 1 && only.options[0]?.shop_product_id === barcodeItem.shop_product_id) {
+        only.question = clarifyText(replyLanguage, 'scan_linked');
+        validated.notes.push(`scan: barcode ${gtin} already linked to ${barcodeItem.shop_product_id}`);
+      }
+    }
     if (prep?.pending) validated.notes.push(prep.pending);
     // Scan UX: a barcode in view that no item of THIS shop has goes with the one thing the owner
     // named, so confirming links it (server-set from the request's barcode only: the model never

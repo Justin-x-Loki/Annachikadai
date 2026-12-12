@@ -45,6 +45,7 @@ const PRICE_PICK_FACTOR = 2;
 /** set_price on a certain item still asks when the rate moves more than this factor. */
 const PRICE_JUMP_FACTOR = 3;
 const MAX_NEAR_MATCHES = 3;
+const MEASURE: ReadonlySet<Unit> = new Set<Unit>(['g', 'kg', 'ml', 'l']);
 /** add_product alternatives ("Is this Surf Excel 500 g?"): matches at least this good. */
 export const NEAR_MATCH_SCORE = 0.4;
 const MAX_OPTIONS = 5;
@@ -150,6 +151,8 @@ interface SegList {
   /** Scan: see ItemSegmentInfo.generic / name_number. */
   generic: boolean;
   nameNumber: boolean;
+  /** The unit spoken with the number ("200 gram" -> 'g'), or null. */
+  spokenUnit: Unit | null;
 }
 
 function buildPool(input: ValidateInput): Pool {
@@ -178,6 +181,7 @@ function buildPool(input: ValidateInput): Pool {
       conflict: s.conflict ?? null,
       generic: s.generic === true,
       nameNumber: s.name_number === true,
+      spokenUnit: s.quantity.unit,
     });
     for (const c of s.candidates) {
       labels.set(c.shop_product_id, c.label);
@@ -673,7 +677,11 @@ export function roleIntents(pool: Pool, notes: string[]): PositionedIntent[] {
     }
     // receive_stock
     const expiry = l.expiry ?? undefined;
-    const heard = best && l.explicitQty && !l.suspect && !l.doubt ? best.qty : undefined;
+    // Reliability fix 4: a pack size ("two hundred gram", "200 g", "ara kilo", "one litre") selects the
+    // pack of a packed item; it is never the number of packs that came in.
+    const packOnly = best !== undefined && best.unit === 'pcs' && l.spokenUnit !== null && MEASURE.has(l.spokenUnit);
+    if (packOnly && l.explicitQty) notes.push(`stock receipt "${l.raw}": ${l.spokenQty} ${l.spokenUnit} is the pack size, not a quantity`);
+    const heard = best && l.explicitQty && !l.suspect && !l.doubt && !packOnly ? best.qty : undefined;
     if (pool.scan) {
       const scanOut = scanReceipt(pool, l, heard, notes);
       if (scanOut) {
@@ -695,7 +703,9 @@ export function roleIntents(pool: Pool, notes: string[]): PositionedIntent[] {
       lastSingle = null;
     } else if (heard === undefined) {
       notes.push(`stock receipt "${l.raw}": no plausible quantity heard`);
-      out.push(clarification(pool, { index: l.index, then: 'receive_stock', kind: 'quantity', first: { shop_product_id: best.shop_product_id, label: best.label }, expiry }));
+      // "How many came in?" about that one item (the chip opens the quantity chips), never padded.
+      // A number heard that cannot be a quantity ("4821") keeps "say the quantity again".
+      out.push(clarification(pool, { index: l.index, then: 'receive_stock', kind: l.suspect ? 'quantity' : 'scan_qty', noPad: !l.suspect, ...(l.suspect ? {} : { options: [] }), first: { shop_product_id: best.shop_product_id, label: best.label }, expiry }));
       lastSingle = null;
     } else {
       run ??= { items: [], position: l.index };

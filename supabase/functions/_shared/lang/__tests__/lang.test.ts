@@ -936,10 +936,13 @@ describe('scan sheet filler words (scan webcam test: "Indha barcode-ukku" became
     expect(scanItems('these')).toEqual([{ role: 'receive_stock', phrase: '', qty: null, deictic: true }]);
   });
 
-  it('"X new stock" / "X stock add" is a receipt of X in the scan sheet, a stock question at the counter', () => {
+  it('"X new stock" / "X stock add" is a receipt of X in the scan sheet, and (reliability fix 4) at the counter too', () => {
     expect(scanItems("Milk Biki's new stock.")).toEqual([{ role: 'receive_stock', phrase: 'milk biki s', qty: null, deictic: false }]);
     expect(scanItems('Surf stock add')).toEqual([{ role: 'receive_stock', phrase: 'surf', qty: null, deictic: false }]);
-    expect(items(segmentUtterance("Milk Biki's new stock.")).map((s) => s.role)).toEqual(['stock_query']);
+    // Was 'stock_query' at the counter ("Amul butter … new stock tin" answered a stock count in production).
+    expect(items(segmentUtterance("Milk Biki's new stock.")).map((s) => s.role)).toEqual(['receive_stock']);
+    expect(items(segmentUtterance('Surf stock evlo irukku')).map((s) => s.role)).toEqual(['stock_query']);
+    expect(items(segmentUtterance('new stock evlo irukku Surf')).map((s) => s.role)).toEqual(['stock_query']);
     // A real stock question still is one in the scan sheet.
     expect(scanItems('Surf evlo irukku')).toEqual([{ role: 'stock_query', phrase: 'surf', qty: null, deictic: false }]);
   });

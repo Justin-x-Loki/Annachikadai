@@ -222,7 +222,8 @@ describe('validate: receive_stock', () => {
   it('never writes stock without a spoken, plausible quantity', () => {
     const none = intentsFor('owner', 'Maggi aaya')[0];
     if (none?.type !== 'ask_clarification') throw new Error('expected a clarification');
-    expect(none).toMatchObject({ then: 'receive_stock', question: clarifyText('en', 'quantity') });
+    // Reliability fix 4: "How many came in?" about that item (was "How many? Please say the quantity again.").
+    expect(none).toMatchObject({ then: 'receive_stock', question: clarifyText('en', 'scan_qty') });
     expect(none.options[0]?.shop_product_id).toBe('sp-maggi');
     expect(none.qty).toBeUndefined();
 

@@ -19,14 +19,16 @@
 import type { Choice, Intent } from '../contracts/intents.ts';
 import type { BillNo, CatalogueItem, Language } from '../contracts/types.ts';
 import type { VoiceContext } from '../contracts/voice.ts';
-import { labelOf } from '../lang/match.ts';
+import { labelOf, phoneticKey } from '../lang/match.ts';
+import { productWords } from '../lang/normalise.ts';
 import { readNumberAt } from '../lang/owner-phrases.ts';
 import { fixBillHomophones, normaliseBillRefs } from '../lang/prenormalise.ts';
 import { clarifyText } from './echo-text.ts';
 import { repeatedNumber } from './scan.ts';
 import { buildSegments, type ShopLang } from './segments.ts';
-import type { ItemSegmentInfo } from './types.ts';
-import { MAX_ITEM_QTY, qtyTooLarge, WEAK_SCORE } from './validate.ts';
+import { wordLike } from './number-names.ts';
+import type { CandidateLine, ItemSegmentInfo } from './types.ts';
+import { MAX_ITEM_QTY, qtyTooLarge } from './validate.ts';
 
 const BILL_NUMBER: Readonly<Record<string, BillNo>> = {
   one: 1, two: 2, three: 3, four: 4, five: 5, onnu: 1, oru: 1, rendu: 2, randu: 2, moonu: 3, munu: 3, naalu: 4, nalu: 4, anju: 5,
@@ -115,8 +117,6 @@ export async function scanBillIntents(a: ScanBillArgs): Promise<ScanBillResult> 
   }
   if (new Set(values).size > 1) doubt = true;
   const qty = !doubt && values.length > 0 ? (values[0] as number) : null;
-  const named = items.filter((s) => !s.deictic && (s.product_phrase ?? '').trim().length > 0);
-  const onlyNumber = named.length === 0 && (qty !== null || doubt);
 
   // The item: the barcode's, or the "How many?" question this answers (its barcode re-checked).
   let item: CatalogueItem | null = null;
@@ -125,6 +125,11 @@ export async function scanBillIntents(a: ScanBillArgs): Promise<ScanBillResult> 
     item = await a.lookup(a.gtin);
     barcode = item ? { status: 'hit', gtin: a.gtin, shop_product_id: item.shop_product_id } : { status: 'unknown', gtin: a.gtin };
   }
+  // Reliability fix 3: only words that name an item CONFIDENTLY count as naming one. Leftovers that
+  // only fuzzy-match weakly ("paatha" ~ Tata, "item" ~ Salt Lite) are dropped, and words that describe
+  // the barcode's own item ("Britannia", "fifty fifty") are agreement, never a conflict.
+  const named = items.filter((s) => !s.deictic && (s.product_phrase ?? '').trim().length > 0 && namesConfidently(s, item, notes));
+  const onlyNumber = named.length === 0 && (qty !== null || doubt);
   const q = a.context.pending?.qty_for;
   let pendingBill: BillNo | null = null;
   if (q && onlyNumber && (!item || item.shop_product_id === q.shop_product_id)) {
@@ -155,7 +160,7 @@ export async function scanBillIntents(a: ScanBillArgs): Promise<ScanBillResult> 
   // Words naming a different item than the barcode: ask, never add.
   const others: Choice[] = [];
   for (const s of named) {
-    const usable = s.candidates.filter((c) => c.score >= WEAK_SCORE);
+    const usable = s.candidates.filter((c) => confident(c, contentWords(s).length));
     if (usable.length === 0 || usable.some((c) => c.shop_product_id === item.shop_product_id)) continue;
     for (const c of usable) if (!others.some((o) => o.shop_product_id === c.shop_product_id)) others.push({ shop_product_id: c.shop_product_id, label: c.label });
   }
@@ -177,6 +182,33 @@ export async function scanBillIntents(a: ScanBillArgs): Promise<ScanBillResult> 
   const add: Intent = { type: 'add_items', items: [{ shop_product_id: item.shop_product_id, qty, unit, spoken: label, confidence: 1 }] };
   // Same shape as the counter: "Bill 2, Maggi" = switch_bill then add_items to the (now) active bill.
   return { intents: bill !== null ? [{ type: 'switch_bill', bill_no: bill }, add] : [add], notes, barcode };
+}
+
+/** Words of a segment that can name a product (longer than 2 letters). */
+function contentWords(s: ItemSegmentInfo): string[] {
+  return productWords(s.product_phrase ?? '').filter((w) => w.length > 2 && !/^\d/.test(w));
+}
+
+/** A candidate named confidently: an exact name / alias, a lock, or a strong match on 2+ words / one
+ *  long distinctive word. */
+export function confident(c: CandidateLine, words: number): boolean {
+  if (c.locked || c.source === 'alias_exact') return true;
+  return c.score >= 0.75 && (words >= 2 || c.score >= 0.82);
+}
+
+/** The words name some item confidently, and not just the barcode's own item. */
+function namesConfidently(s: ItemSegmentInfo, item: CatalogueItem | null, notes: string[]): boolean {
+  const words = contentWords(s);
+  if (words.length === 0) return false;
+  if (item) {
+    const keys = productWords(`${item.name} ${item.brand ?? ''}`).map((w) => phoneticKey(w));
+    if (words.every((w) => keys.some((k) => wordLike(phoneticKey(w), k)))) return false; // describes the barcode's item
+  }
+  if (!s.candidates.some((c) => confident(c, words.length))) {
+    notes.push(`scan bill: "${s.product_phrase}" names nothing confidently, ignored`);
+    return false;
+  }
+  return true;
 }
 
 /** What the server may send for the bill target (defence in depth over the rules above). */

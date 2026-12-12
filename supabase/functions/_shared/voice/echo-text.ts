@@ -180,7 +180,8 @@ const WORDS: Record<Language, Words> = {
  *  does not have yet). scan_bill_*: the scan sheet opened from the counter (target 'bill'). */
 export type ClarifyKind =
   | 'which' | 'repeat' | 'quantity' | 'price' | 'name' | 'scan_qty' | 'scan_big' | 'scan_which' | 'scan_only' | 'scan_one'
-  | 'scan_which_new' | 'scan_hint' | 'scan_bill_qty' | 'scan_bill_point' | 'scan_bill_unknown' | 'scan_bill_only';
+  | 'scan_which_new' | 'scan_hint' | 'scan_bill_qty' | 'scan_bill_point' | 'scan_bill_unknown' | 'scan_bill_only'
+  | 'scan_linked' | 'scan_stock_bill';
 
 const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
   en: {
@@ -200,6 +201,8 @@ const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
     scan_bill_point: 'Point the camera at the barcode.',
     scan_bill_unknown: 'Not in your shop yet. Add it from Stock first.',
     scan_bill_only: 'Scan an item and say how many. Close the camera to close the bill or take payment.',
+    scan_linked: 'This barcode is already saved for this item. How many came in?',
+    scan_stock_bill: 'This camera is for receiving stock. To add to a bill, open the camera from the bill page.',
   },
   ta: {
     which: 'எது வேணும்?',
@@ -218,6 +221,8 @@ const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
     scan_bill_point: 'கேமராவை பார்கோடு மேல காட்டுங்க.',
     scan_bill_unknown: 'இது இன்னும் உங்க கடையில இல்லை. முதல்ல ஸ்டாக்ல சேருங்க.',
     scan_bill_only: 'பொருளை ஸ்கேன் பண்ணி எத்தனைன்னு சொல்லுங்க. பில் முடிக்க, பணம் வாங்க கேமராவை மூடுங்க.',
+    scan_linked: 'இந்த பார்கோடு ஏற்கனவே இந்த பொருளுக்கு சேமிச்சாச்சு. எத்தனை வந்திருக்கு?',
+    scan_stock_bill: 'இந்த கேமரா ஸ்டாக் வரவுக்கு. பில்லில் சேர்க்க, பில் பக்கத்திலிருந்து கேமராவைத் திறங்க.',
   },
   hi: {
     which: 'कौन सा चाहिए?',
@@ -236,6 +241,8 @@ const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
     scan_bill_point: 'कैमरा बारकोड की तरफ़ कीजिए।',
     scan_bill_unknown: 'यह अभी आपकी दुकान में नहीं है। पहले स्टॉक से जोड़िए।',
     scan_bill_only: 'आइटम स्कैन करके कितने बोलिए। बिल बंद करने या पैसे लेने के लिए कैमरा बंद कीजिए।',
+    scan_linked: 'यह बारकोड पहले से इसी आइटम के लिए सेव है। कितने आए?',
+    scan_stock_bill: 'यह कैमरा स्टॉक आने के लिए है। बिल में जोड़ने के लिए बिल पेज से कैमरा खोलिए।',
   },
 };
 

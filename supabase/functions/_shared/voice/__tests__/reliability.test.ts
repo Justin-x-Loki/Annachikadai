@@ -183,3 +183,144 @@ describe('fix 1: number-named items ("Britannia 50-50") at the counter', () => {
     expect(nn('seven up moonu')).toMatchObject({ item: { shop_product_id: 'sp-7up' }, chunk: { quantity: { value: 3 } } });
   });
 });
+
+const BILL = { mode: 'scan', scan_target: 'bill' } as const;
+const STOCK = { mode: 'scan', scan_target: 'stock' } as const;
+
+describe('fix 3: scan sheet, target bill: pointing words, confident conflicts only', () => {
+  it('B1 "Indha item pathu add pannikko bill two-kku." -> switch_bill 2 + 50-50 x10', async () => {
+    const { res } = await run('Indha item pathu add pannikko bill two-kku.', { ctx: BILL, barcode: GTIN });
+    expect(res.intents).toEqual([{ type: 'switch_bill', bill_no: 2 }, { type: 'add_items', items: [expect.objectContaining({ shop_product_id: P5050, qty: 10 })] }]);
+  });
+
+  it('B2 "Idha paatha add pannikko." -> "How many?" for 50-50 (never a guessed 10, no conflict)', async () => {
+    const { res } = await run('Idha paatha add pannikko.', { ctx: BILL, barcode: GTIN });
+    expect(res.intents).toEqual([expect.objectContaining({ type: 'ask_clarification', question: 'How many?', options: [{ shop_product_id: P5050, label: 'Britannia 50-50 100 pcs' }], then: 'add_items' })]);
+    expect(asks(res.intents)[0]!.qty).toBeUndefined();
+  });
+
+  for (const said of ['idhu rendu', 'this one, rendu', 'these two', 'yeh wala do packet', 'isko rendu add pannu', 'idhai rendu podu', 'rendu bill-la podu', 'ivan rendu', 'this item two', 'add pannunga rendu', 'two daalo']) {
+    it(`pointing / filler words: "${said}" -> 50-50 x2`, async () => {
+      const { res } = await run(said, { ctx: BILL, barcode: GTIN });
+      expect(adds(res.intents), said).toEqual([expect.objectContaining({ shop_product_id: P5050, qty: 2 })]);
+    });
+  }
+
+  it('"this one" alone is not a quantity: "How many?"', async () => {
+    const { res } = await run('add this one', { ctx: BILL, barcode: GTIN });
+    expect(asks(res.intents)[0]).toMatchObject({ question: 'How many?' });
+  });
+
+  it('the barcode item\'s own words agree ("Britannia fifty fifty rendu", "Britannia rendu"): added', async () => {
+    for (const said of ['Britannia fifty fifty rendu', 'Britannia rendu', 'Britannia 50-50 two']) {
+      const { res } = await run(said, { ctx: BILL, barcode: GTIN });
+      expect(adds(res.intents), said).toEqual([expect.objectContaining({ shop_product_id: P5050, qty: 2 })]);
+    }
+  });
+
+  it('words that confidently name ANOTHER item still raise the conflict question, nothing added', async () => {
+    for (const said of ['Parle-G rendu', 'Good Day pathu', 'Tata Salt Lite rendu', 'Amul butter rendu']) {
+      const { res } = await run(said, { ctx: BILL, barcode: GTIN });
+      expect(adds(res.intents), said).toEqual([]);
+      expect(asks(res.intents)[0]?.question, said).toBe('The barcode and what you said do not match. Which one is it?');
+    }
+  });
+
+  it('K1 "Indha barcode-la irukkiradha bill onnukku add pannippom." in the STOCK sheet: one line, nothing written', async () => {
+    const { res } = await run('Indha barcode-la irukkiradha bill onnukku add pannippom.', { ctx: STOCK, barcode: GTIN });
+    expect(res.intents).toEqual([expect.objectContaining({ type: 'ask_clarification', question: 'This camera is for receiving stock. To add to a bill, open the camera from the bill page.', options: [] })]);
+  });
+
+  it('K1 in the BILL sheet (fix 6 opens it from the bill page): bill 1, "How many?" for 50-50', async () => {
+    const { res } = await run('Indha barcode-la irukkiradha bill onnukku add pannippom.', { ctx: BILL, barcode: GTIN });
+    expect(res.intents).toEqual([expect.objectContaining({ type: 'ask_clarification', question: 'How many?', options: [{ shop_product_id: P5050, label: 'Britannia 50-50 100 pcs' }], bill_no: 1 })]);
+  });
+
+  it('K2 "Britannia fifty fifty, link this barcode to Britannia fifty fifty." (stock sheet, already linked): says so, asks how many', async () => {
+    const { res } = await run('Britannia fifty fifty, link this barcode to Britannia fifty fifty.', { ctx: STOCK, barcode: GTIN });
+    expect(res.intents).toEqual([expect.objectContaining({ type: 'ask_clarification', question: 'This barcode is already saved for this item. How many came in?', options: [{ shop_product_id: P5050, label: 'Britannia 50-50 100 pcs' }], then: 'receive_stock' })]);
+  });
+
+  it('K2 with a barcode the shop does not know: the 50-50 question carries it (the app saves it with the receipt)', async () => {
+    const { res } = await run('Britannia fifty fifty, link this barcode to Britannia fifty fifty.', { ctx: STOCK, barcode: '8901234567890' });
+    expect(res.intents).toEqual([expect.objectContaining({ question: 'How many came in?', options: [{ shop_product_id: P5050, label: 'Britannia 50-50 100 pcs' }], gtin: '8901234567890' })]);
+  });
+
+  it('stock sheet: "Britannia fifty fifty pathu" is received into the 50-50 (not a doubt, not Good Day)', async () => {
+    const { res } = await run('Britannia fifty fifty pathu', { ctx: STOCK });
+    expect(res.intents).toEqual([{ type: 'receive_stock', items: [{ shop_product_id: P5050, qty: 10 }] }]);
+  });
+});
+
+describe('fix 4: stock receipts by voice', () => {
+  it('S1 "Amul butter two hundred gram new stock tin." -> "How many came in?" for Amul Butter 200 g (nothing written)', async () => {
+    const { res } = await run('Amul butter two hundred gram new stock tin.');
+    expect(res.intents).toEqual([expect.objectContaining({ type: 'ask_clarification', question: 'How many came in?', options: [{ shop_product_id: 'sp-butter200', label: 'Amul Butter 200 g' }], then: 'receive_stock' })]);
+    expect(asks(res.intents)[0]!.qty).toBeUndefined();
+  });
+
+  it('S2 "Amul Fresh Paneer two hundred gram pathu quantity vandhirukku, update pannikko." -> receive x10 only', async () => {
+    const { res } = await run('Amul Fresh Paneer two hundred gram pathu quantity vandhirukku, update pannikko.');
+    expect(res.intents).toEqual([{ type: 'receive_stock', items: [{ shop_product_id: 'sp-paneer200', qty: 10 }] }]);
+  });
+
+  const ten = [
+    'Amul Fresh Paneer 200 g ten quantity vandhuchu',
+    'Amul Fresh Paneer 200 g quantity pathu vandhurukku',
+    'Amul Fresh Paneer two hundred gram pathu number vandhu irukku',
+    'Amul Fresh Paneer 200 g ten nos came',
+    'Amul Fresh Paneer 200 g pathu pieces aaya',
+    'Amul Fresh Paneer 200 g ten pcs arrived',
+    'Amul Fresh Paneer 200 g dus peti aa gaya',
+    'Amul Fresh Paneer 200 g dus packet received',
+    'Amul Fresh Paneer 200 g pathu vandhirukku, note pannikko',
+    'Amul Fresh Paneer 200 g pathu vandhirukku, stock update',
+    'Amul Fresh Paneer 200 g dus aaya, update kar do',
+    'Amul Fresh Paneer 200 g pathu vandhirukku, add pannikko',
+    'Amul Fresh Paneer 200 g ten came in',
+  ];
+  for (const t of ten) {
+    it(`"${t}" -> receive Paneer 200 g x10, nothing else`, async () => {
+      const { res } = await run(t);
+      expect(res.intents, t).toEqual([{ type: 'receive_stock', items: [{ shop_product_id: 'sp-paneer200', qty: 10 }] }]);
+    });
+  }
+
+  it('a pack size alone is never the quantity: "Amul butter 200 gram vandhuchu" asks', async () => {
+    for (const t of ['Amul butter two hundred gram vandhuchu', 'Amul butter 200 g aaya', 'Amul Fresh Paneer 200 g new stock']) {
+      const { res } = await run(t);
+      expect(types(res.intents), t).toEqual(['ask_clarification']);
+      expect(asks(res.intents)[0]!.question, t).toBe('How many came in?');
+    }
+  });
+
+  it('"X new stock" without a number: a receipt question for X (was query_stock)', async () => {
+    const { res } = await run('Amul Fresh Paneer new stock');
+    expect(res.intents).toEqual([expect.objectContaining({ question: 'How many came in?', options: [{ shop_product_id: 'sp-paneer200', label: 'Amul Fresh Paneer 200 g' }] })]);
+  });
+
+  it('stock questions stay questions', async () => {
+    for (const t of ['Amul Fresh Paneer evlo irukku', 'Amul Fresh Paneer kitna hai', 'how many Amul Fresh Paneer', 'Amul Fresh Paneer stock evlo']) {
+      const { res } = await run(t);
+      expect(types(res.intents), t).toEqual(['query_stock']);
+    }
+  });
+
+  it('"tin" is never a quantity in a receipt; a clear "teen" is', async () => {
+    const tin = await run('Amul Fresh Paneer 200 g tin vandhuchu');
+    expect(types(tin.res.intents)).toEqual(['ask_clarification']);
+    const teen = await run('Amul Fresh Paneer 200 g teen aaya');
+    expect(teen.res.intents).toEqual([{ type: 'receive_stock', items: [{ shop_product_id: 'sp-paneer200', qty: 3 }] }]);
+  });
+
+  it('loose goods keep their measure as the quantity', async () => {
+    const loose: CatalogueItem = { ...prodBritannia5050(), shop_product_id: 'sp-sugar', product_id: 'p-sugar', name: 'Sugar', brand: null, pack_size: null, unit: 'kg', is_loose: true, gtin: null };
+    const { res } = await run('sugar anju kilo vandhuchu', { extra: [loose] });
+    expect(res.intents).toEqual([{ type: 'receive_stock', items: [{ shop_product_id: 'sp-sugar', qty: 5 }] }]);
+  });
+
+  it('scan sheet: the same receipt phrases', async () => {
+    const { res } = await run('Amul Fresh Paneer two hundred gram pathu quantity vandhirukku, update pannikko.', { ctx: STOCK });
+    expect(res.intents).toEqual([{ type: 'receive_stock', items: [{ shop_product_id: 'sp-paneer200', qty: 10 }] }]);
+  });
+});

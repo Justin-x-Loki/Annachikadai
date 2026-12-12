@@ -101,6 +101,8 @@ const QUERY_Q = new Set(['evlo', 'evalo', 'evvalavu', 'evlavu', 'yevlo', 'ethana
 const QUERY_LEFT = new Set([
   'irukku', 'iruku', 'irukkudhu', 'irukkuthu', 'irukudhu', 'irukkum', 'bacha', 'bache', 'bachi', 'bachaa', 'baaki', 'baki',
   'stock', 'left', 'remaining', 'balance', 'micham', 'meedhi', 'pada',
+  // reliability fix 4: "Surf kitna hai" (only with a question word: kitna / evlo / ...)
+  'hai', 'hain',
 ]);
 const QUERY_DROP = new Set([
   ...QUERY_Q, ...QUERY_LEFT, 'how', 'many', 'much', 'is', 'are', 'there', 'do', 'we', 'have', 'of', 'the', 'in', 'hai', 'hain',
@@ -111,6 +113,8 @@ const ARRIVAL = new Set([
   'vanthuchu', 'vandachu', 'vandhurchu', 'vandhirichu', 'received', 'arrived',
   // round 4: "pathu Aavin paal vandhuruku"
   'vandhuruku', 'vandhurukku', 'vandhurku', 'vanthuruku', 'vanthirukku',
+  // reliability fix 4: "ten came", "vandhuchu", "aa gaya" (above), "came in"
+  'came', 'vanthurukku', 'vandhirukkudhu',
 ]);
 const ARRIVAL_SECOND = new Set(['gaya', 'gayi', 'gaye', 'chuka']); // "aa gaya"
 const RECEIVE_NOUN = new Set(['maal', 'stock', 'saaman', 'saman', 'samaan', 'sarakku', 'load', 'delivery', 'supply']);
@@ -122,16 +126,30 @@ const CLOSE_SINGLE = new Set(['close', 'closed', 'clos', 'mudinjathu', 'mudinjad
 const CANCEL_SINGLE = new Set(['cancel', 'cancelled', 'canceled', 'raddu', 'radhu', 'ratthu', 'raddhu']);
 // "do it" verb endings after a command: "Bill close panniru", "close pannidu", "band kar do".
 // They must never be read as an item ("panniru" was matched to Paneer in a live test).
+/** Words that end a stock receipt as a command ("update pannikko", "note pannikko", "stock update",
+ *  "kar do", "add pannikko"): a piece made only of these is dropped after a receipt. */
+const RECEIPT_TAIL = new Set([
+  'update', 'updated', 'note', 'stock', 'add', 'kar', 'karo', 'kardo', 'do', 'pannikko', 'panniko', 'pannikonga', 'pannikkonga', 'pannu', 'pannunga',
+  'pannidu', 'pannunga', 'please', 'pls', 'seri', 'ok', 'okay', 'save', 'entry', 'podu', 'podunga', 'likh', 'likho', 'lo', 'le', 'ezhudhu',
+]);
 const COMMAND_TAIL = new Set(['pannu', 'pannunga', 'pannungo', 'panniru', 'pannirunga', 'pannidu', 'pannidunga', 'pannidungo', 'pannikko', 'pannikka', 'pannikkavo', 'pannikonga', 'panniko', 'pannirukken', 'panniten', 'pannitten', 'panniyachu', 'pannirlam', 'pannalam', 'seyyu', 'seiyu', 'karo', 'kardo', 'kar', 'karna', 'kariye', 'kijiye', 'kijie', 'kardijiye', 'do', 'please', 'pls']);
 
 // ---- scan sheet filler (scan webcam test: "Indha barcode-ukku" became an unknown item) ---------
 /** "indha barcode-ukku", "to this barcode", "is barcode ko", "barcode": the item the camera sees. */
 const SCAN_BARCODE_RE =
   /(?:\b(?:to|for|on|in|into)\s+)?(?:\b(?:indha|intha|inda|idhu|ithu|idha|itha|this|the|is|iss|isi|ye|yeh|that)\s+)?\bbar[\s-]?codes?(?:[\s-]*(?:ukkaga|ukku|kku|ku|ko|ke|pe|par|mein|me|la|le|kaga))?\b/gi;
-/** Pointing words of the scan sheet ("add those to X", "these"), on top of isDeicticWord. */
-const SCAN_POINTING = new Set(['those', 'them', 'that']);
+/** Pointing words of the scan sheet ("add those to X", "these", "indha item", "ye wala"), on top of
+ *  isDeicticWord. Reliability fix 3: "item" and the Tamil / Hindi pointing and "put it" words too. */
+const SCAN_POINTING = new Set([
+  'those', 'them', 'that', 'item', 'items', 'ivan', 'iva', 'ivai', 'ithai', 'idhai', 'isse', 'iske', 'wala', 'wali', 'vala', 'waala',
+  'irukkiradha', 'irukkiradhu', 'irukradha', 'irukradhu', 'irukuradhu', 'irukkuradhu', 'irukkira', 'podu', 'podunga', 'daalo', 'dalo',
+]);
+/** "this one" / "that one": pointing, the "one" is not a quantity (scan sheet only). */
+const SCAN_THIS_ONE_RE = /\b(this|that|idhu|idha)\s+one\b/gi;
+/** "bill-la", "bill la", "bill mein" with no number: "on the bill", never a product (scan sheet only). */
+const SCAN_ON_BILL_RE = /\b(?:bill|bil)[\s-]?(?:la|le|lae|il|ile|mein|me|pe|ku|kku|ukku)\b/gi;
 /** Words that never name an item in the scan sheet: "new stock", "more", "add … to", "stock add". */
-const SCAN_DROP = new Set(['more', 'extra', 'to', 'too', 'for', 'into', 'came', 'come', 'in']);
+const SCAN_DROP = new Set(['more', 'extra', 'to', 'too', 'for', 'into', 'came', 'come', 'in', 'link', 'linked', 'linking', 'connect', 'attach', 'same', 'as', 'screen', 'with']);
 /** Scan sheet small talk (phone test: "Can you scan this barcode?" offered Chana Dal for "can"; "No,
  *  it's named …"): conversational words that never name an item there. Scan mode only. */
 const SCAN_CHAT = new Set(['can', 'could', 'you', 'scan', 'scanning', 'please', 'pls', 'plz', "it's", 'its', 'named', 'called', 'no', 'ok', 'okay', 'hello', 'hey', 'just']);
@@ -294,7 +312,17 @@ function tryBriefing(cl: string[], i: number): Matched | null {
 }
 
 /** Does this piece announce that goods arrived? "maal aaya", "10 Surf aaya", "stock vandhachu 5 Fortune", "stock add". */
+/** "new stock", "pudhu stock", "naya maal", "fresh stock": goods arrived (a stock question is not). */
+const NEW_STOCK_ADJ = new Set(['new', 'pudhu', 'puthu', 'pudhiya', 'naya', 'nayi', 'naye', 'fresh']);
+function isNewStockPiece(cl: string[]): boolean {
+  if (!cl.some((w, k) => NEW_STOCK_ADJ.has(w) && (cl[k + 1] === 'stock' || cl[k + 1] === 'maal' || cl[k + 1] === 'stocks'))) return false;
+  const has = (set: ReadonlySet<string>): boolean => cl.some((w) => set.has(w));
+  // "new stock evlo irukku", "how many new stock": still a question.
+  return !(has(QUERY_Q) && has(QUERY_LEFT)) && !(cl.includes('how') && (cl.includes('many') || cl.includes('much')));
+}
+
 function isReceivePiece(cl: string[]): boolean {
+  if (isNewStockPiece(cl)) return true;
   const arrival = cl.some(
     (w, k) =>
       ARRIVAL.has(w) ||
@@ -505,7 +533,7 @@ export function segmentUtterance(text: string, opts: SegmentOptions = {}): Segme
     draft = null;
   };
   for (const rawPiece of splitPieces(text)) {
-    const piece = scan ? rawPiece.replace(SCAN_BARCODE_RE, ' idha ').trim() : rawPiece;
+    const piece = scan ? rawPiece.replace(SCAN_BARCODE_RE, ' idha ').replace(SCAN_THIS_ONE_RE, ' $1 ').replace(SCAN_ON_BILL_RE, ' ').trim() : rawPiece;
     if (!piece) continue;
     let words = piece.split(/\s+/).filter(Boolean);
     /** Scan sheet: this piece is a receipt, its filler already dropped. */
@@ -545,6 +573,9 @@ export function segmentUtterance(text: string, opts: SegmentOptions = {}): Segme
         }
         finishDraft();
       }
+      // Reliability fix 4: a piece that is only a command tail after a receipt ("…, update pannikko",
+      // "…, note pannikko", "…, stock update", "…, update kar do") is never an item.
+      if ((receiving || scan) && cl.length > 0 && cl.every((w) => RECEIPT_TAIL.has(w))) continue;
       // Scan sheet: filler and pointing words go ("Twenty five more new stock add to this barcode" =
       // "twenty five"); a piece left with no product words points at the scanned item ("idha").
       if (scan && cl.length && !isScanStockQuery(cl) && !tryPay(cl, 0) && !tryBriefing(cl, 0)) {
@@ -553,7 +584,7 @@ export function segmentUtterance(text: string, opts: SegmentOptions = {}): Segme
         words = words.filter((_, k) => keep[k]);
         cl = cl.filter((_, k) => keep[k]);
         scanReceipt = true;
-        const named = cl.some((_, k) => isProductWord(cl, k));
+        const named = cl.some((w, k) => isProductWord(cl, k) && !BILL_WORDS.has(w));
         if (pointing && !named && !parsePricePiece(words, cl)) {
           words.push('idha');
           cl.push('idha');

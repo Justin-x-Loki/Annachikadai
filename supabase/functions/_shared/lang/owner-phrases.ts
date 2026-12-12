@@ -270,4 +270,8 @@ export function parseNewProduct(words: readonly string[]): { draft: NewProductDr
 }
 
 /** Words dropped from a stock-receipt piece in round 4 ("add panniko", "vandhu iruku", "load la"). */
-export const RECEIVE_EXTRA_DROP = ['panniko', 'pannikko', 'pannu', 'pannunga', 'vandhu', 'vanthu', 'iruku', 'irukku', 'ho', 'gaya', 'lo', 'le', 'la'];
+export const RECEIVE_EXTRA_DROP = [
+  'panniko', 'pannikko', 'pannu', 'pannunga', 'vandhu', 'vanthu', 'iruku', 'irukku', 'ho', 'gaya', 'lo', 'le', 'la',
+  // reliability fix 4: "came in", "pathu number", "note pannikko", "stock update", "kar do" ("do" stays: it can be 2)
+  'in', 'number', 'numbers', 'note', 'update', 'kar',
+];

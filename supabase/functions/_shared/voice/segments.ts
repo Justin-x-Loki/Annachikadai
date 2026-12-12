@@ -73,7 +73,11 @@ export function buildSegments(transcript: string, shop: ShopLang, opts: BuildOpt
     // Reliability fix 1: "Britannia fifty fifty rendu" names "Britannia 50-50" (x2), never 50 of
     // whatever the brand alias names. A doubled number no item name holds is never a quantity.
     const nn = !s.deictic && s.role !== 'add_product' ? findNumberNamed(s.chunk, shop.catalogue, shop.aliases) : null;
-    const chunk = nn ? nn.chunk : s.chunk;
+    let chunk = nn ? nn.chunk : s.chunk;
+    // Reliability fix 4: "Amul butter … new stock tin": "tin" is how speech-to-text writes both
+    // "teen" (3) and a misheard "ten". In a receipt it is never trusted as the quantity: asked.
+    const tinOnly = s.role === 'receive_stock' && chunk.quantity.explicit && chunk.quantity.value === 3 && /\btin\b/i.test(s.raw) && !/\b(3|three|teen|moonu|munu|mooru)\b/i.test(s.raw);
+    if (tinOnly) chunk = { ...chunk, quantity: { ...chunk.quantity, explicit: false } };
     const doubled = !nn && !s.deictic && s.role !== 'add_product' && s.role !== 'stock_query' && s.role !== 'set_price' && hasDoubledNumber(s.chunk.raw);
     // "idha" / "this": nothing to match by words; the camera (or a clarification) names the product.
     const candidates = (s.deictic ? [] : matchSegment(chunk, shop.catalogue, shop.aliases, { limit: 5 })).flatMap((c) => {
@@ -130,7 +134,7 @@ export function buildSegments(transcript: string, shop: ShopLang, opts: BuildOpt
       candidates,
       product_phrase: chunk.product_phrase,
       ...(qty_suspect ? { qty_suspect } : {}),
-      ...((doubled && !opts.scan) || nn?.doubt ? { qty_doubt: true as const } : {}),
+      ...((doubled && !opts.scan) || nn?.doubt || tinOnly ? { qty_doubt: true as const } : {}),
       ...(nn ? { number_named: true as const } : {}),
       ...(weak ? { weak } : {}),
       ...(s.role ? { role: s.role } : {}),

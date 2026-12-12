@@ -26,6 +26,8 @@ const UNIT_WORDS: Readonly<Record<string, Unit>> = {
   ml: 'ml', millilitre: 'ml', milliliter: 'ml', millilitres: 'ml', milliliters: 'ml', mililitre: 'ml',
   packet: 'pcs', packets: 'pcs', paaket: 'pcs', paket: 'pcs', pack: 'pcs', packs: 'pcs', pkt: 'pcs', pkts: 'pcs',
   pcs: 'pcs', piece: 'pcs', pieces: 'pcs', dabba: 'pcs', dabbe: 'pcs', dabbas: 'pcs',
+  // reliability fix 4: "dus peti" (ten boxes)
+  peti: 'pcs', petti: 'pcs', petis: 'pcs', box: 'pcs', boxes: 'pcs',
 };
 
 /** Short units that only count directly after a number. */
