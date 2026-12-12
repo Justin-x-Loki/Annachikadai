@@ -336,3 +336,58 @@ describe('fix 4: an unparsed remainder never lets a receipt be written', () => {
     expect(res.intents[0]).toEqual({ type: 'receive_stock', items: [{ shop_product_id: 'sp-paneer200', qty: 10 }] });
   });
 });
+
+describe('expiry / damage / discount talk never adds a bill line (audit addendum)', () => {
+  const EXP = 'To set an expiry date, say it when stock comes in, or use the Stock screen.';
+  const OFF = 'Discounts, offers and damaged stock are not supported by voice yet. Nothing was added.';
+  const cases: [string, string][] = [
+    ['Maggi expire aagiduchu', EXP],
+    ['Maggi expiry date 15 January', EXP],
+    ['Parle-G expired', EXP],
+    ['Parle-G kaalavadhi mudinjiduchu', EXP],
+    ['Surf 5 rupees discount', OFF],
+    ['Maggi pathu kammi pannu', OFF],
+    ['2 vaangina 1 free', OFF],
+    ['naalu Maggi damage', OFF],
+    ['Parle-G kettu pochu', OFF],
+    ['Parle-G offer podu', OFF],
+    ['Maggi thallupadi', OFF],
+    ['Maggi pe chhoot do', OFF],
+  ];
+  const maggi: CatalogueItem = { ...prodBritannia5050(), shop_product_id: 'sp-maggi', product_id: 'p-maggi', name: 'Maggi Noodles 70 g', brand: 'Maggi', pack_size: 70, unit: 'g', price_paise: 1400, gtin: '8901058000016' };
+  const surf: CatalogueItem = { ...prodBritannia5050(), shop_product_id: 'sp-surf', product_id: 'p-surf', name: 'Surf Excel 500 g', brand: 'Surf', pack_size: 500, unit: 'g', price_paise: 6500, gtin: null };
+  for (const [said, q] of cases) {
+    for (const [where, ctx] of [['counter', {}], ['scan stock', STOCK]] as const) {
+      it(`${where}: "${said}" -> no add_items, one honest line`, async () => {
+        const llm: Llm = () => [{ name: 'add_items', args: { items: [{ shop_product_id: 'sp-maggi', qty: 1, unit: 'pcs', spoken: 'Maggi', confidence: 0.9 }] } }];
+        const { res } = await run(said, { ctx, extra: [maggi, surf], llm });
+        expect(types(res.intents), said).not.toContain('add_items');
+        if (where === 'counter') expect(asks(res.intents).map((a) => a.question), said).toContain(q);
+      });
+    }
+  }
+
+  it('scan bill sheet: "Maggi damage rendu" with the Maggi barcode adds nothing', async () => {
+    const { res } = await run('Maggi damage rendu', { ctx: BILL, barcode: '8901058000016', extra: [maggi] });
+    expect(types(res.intents)).not.toContain('add_items');
+    expect(asks(res.intents).map((a) => a.question)).toContain(OFF);
+  });
+
+  it('ta / hi lines', async () => {
+    expect((await run('Maggi expire aagiduchu', { extra: [maggi], language: 'ta' })).res.echo_text).toContain('காலாவதி தேதியை');
+    expect((await run('naalu Maggi damage', { extra: [maggi], language: 'hi' })).res.echo_text).toContain('कुछ नहीं जोड़ा');
+  });
+
+  it('still working: expiring questions, a receipt with an expiry, "bill free" = bill 3, plain sales', async () => {
+    for (const t of ['enna expire aagudhu', 'expiry list kaattu', 'which items expired']) {
+      const { res } = await run(t, { extra: [maggi] });
+      expect(types(res.intents), t).toEqual(['query_expiring']);
+    }
+    const r = await run('maal aaya pathu Maggi Noodles expiry March', { extra: [maggi] });
+    expect(r.res.intents).toEqual([{ type: 'receive_stock', items: [{ shop_product_id: 'sp-maggi', qty: 10, expiry: expect.stringMatching(/^2027-03-/) }] }]);
+    const b = await run('bill free Maggi Noodles rendu', { extra: [maggi] });
+    expect(b.res.intents).toEqual([{ type: 'switch_bill', bill_no: 3 }, { type: 'add_items', items: [expect.objectContaining({ shop_product_id: 'sp-maggi', qty: 2 })] }]);
+    const sale = await run('rendu Maggi Noodles', { extra: [maggi] });
+    expect(types(sale.res.intents)).toEqual(['add_items']);
+  });
+});

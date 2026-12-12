@@ -30,7 +30,7 @@ import { buildEcho, clarifyText, languageOf } from './echo-text.ts';
 import { resolveNewItem, resolveNewItemAnswer, detectNewItem } from './new-item.ts';
 import { scanBillIntents, scanBillSafe } from './scan-bill.ts';
 import { applyScanBarcode, bindScanPrices, capScanQuestions, isScanChatter, extractOrdinal, prepareScan, scanIntents } from './scan.ts';
-import { fastPathCalls } from './fastpath.ts';
+import { fastPathCalls, unsupportedKind } from './fastpath.ts';
 import { callLlm, LlmError, type LlmResult } from './llm.ts';
 import { systemPrompt, userPrompt } from './prompt.ts';
 import { buildSegments, catalogueDigest } from './segments.ts';
@@ -309,7 +309,19 @@ export async function runPipeline(args: {
     vision: PipelineResult['debug']['vision'];
     replyLanguage: Language;
   }): Promise<PipelineResult> {
-    const { intents, normalised, replyLanguage } = f;
+    const { normalised, replyLanguage } = f;
+    let intents = f.intents;
+    // Expiry changes, damage, discounts, offers ("Maggi expire aagiduchu", "naalu Maggi damage",
+    // "2 vaangina 1 free"): never a bill line, counter or scan. The line is dropped for one honest
+    // question; receipts with an expiry and expiring-list questions are not bill lines and stay.
+    const unsupported = req.mode === 'owner' ? unsupportedKind(transcript) : null;
+    if (unsupported && intents.some((i) => i.type === 'add_items' || (i.type === 'ask_clarification' && i.then === 'add_items'))) {
+      f.notes.push(`unsupported by voice (${unsupported}): bill lines dropped`);
+      intents = [
+        ...intents.filter((i) => i.type !== 'add_items' && !(i.type === 'ask_clarification' && i.then === 'add_items')),
+        { type: 'ask_clarification', question: clarifyText(replyLanguage, unsupported === 'expiry' ? 'voice_expiry' : 'voice_offer'), options: [], spoken_phrase: transcript, then: 'add_items' },
+      ];
+    }
     // ---- customer query_stock
     let stockAnswers: StockAnswer[] = [];
     if (req.mode === 'customer') {

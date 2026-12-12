@@ -13,6 +13,13 @@ import type { ItemSegmentInfo, ProposedCall, SegmentInfo } from './types.ts';
 
 export const FAST_PATH_MIN_SCORE = 0.9;
 
+const EXPIRY_TALK: ReadonlySet<string> = new Set(['expire', 'expired', 'expires', 'expiring', 'expiry', 'expiri', 'expairy', 'ekspayar', 'kaalavadhi', 'kalavadhi', 'kaalavathi']);
+const OFFER_TALK: ReadonlySet<string> = new Set([
+  'damage', 'damaged', 'damages', 'demage', 'kettupochu', 'discount', 'discounts', 'diskount', 'discaunt', 'offer', 'offers', 'ofer', 'free',
+  'kammi', 'kami', 'thallupadi', 'thallubadi', 'thalupadi', 'chhoot', 'choot', 'chhut', 'chut',
+]);
+const UNSUPPORTED_WORDS = [...EXPIRY_TALK, ...OFFER_TALK, 'kettu'];
+
 /** Words that make an utterance depend on what is already on the bill. */
 export const CONTEXT_WORDS: ReadonlySet<string> = new Set([
   // the list from the audit
@@ -20,7 +27,17 @@ export const CONTEXT_WORDS: ReadonlySet<string> = new Set([
   // close relatives heard at the counter
   'hata', 'hatado', 'hatana', 'nikalo', 'nikaal', 'delete', 'venda', 'vendam', 'vendaam', 'illai', 'nahin', 'mat',
   'aakkunga', 'aakunga', 'maathu', 'maatru', 'badlo', 'badal', 'instead', 'wrong', 'galat', 'thappu', 'minus', 'kam', 'not',
+  // expiry / damage / discount talk is never a plain sale (audit: "Maggi expire aagiduchu" added 1 Maggi)
+  ...UNSUPPORTED_WORDS,
 ]);
+
+/** Expiry changes, damage, discounts, offers: not a sale, and not supported by voice (pipeline.ts). */
+export function unsupportedKind(text: string): 'expiry' | 'offer' | null {
+  const w = text.toLowerCase().replace(/\bbill\s+free\b/g, 'bill 3').split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
+  if (w.some((x) => EXPIRY_TALK.has(x))) return 'expiry';
+  if (w.some((x, i) => OFFER_TALK.has(x) || (x === 'kettu' && /^(pochu|poyiduchu|poiduchu|pochi|pogiduchu)$/.test(w[i + 1] ?? '')))) return 'offer';
+  return null;
+}
 
 export function hasContextWord(text: string): boolean {
   return text

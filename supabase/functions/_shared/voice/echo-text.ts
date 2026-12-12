@@ -181,7 +181,7 @@ const WORDS: Record<Language, Words> = {
 export type ClarifyKind =
   | 'which' | 'repeat' | 'quantity' | 'price' | 'name' | 'scan_qty' | 'scan_big' | 'scan_which' | 'scan_only' | 'scan_one'
   | 'scan_which_new' | 'scan_hint' | 'scan_bill_qty' | 'scan_bill_point' | 'scan_bill_unknown' | 'scan_bill_only'
-  | 'scan_linked' | 'scan_stock_bill';
+  | 'scan_linked' | 'scan_stock_bill' | 'voice_expiry' | 'voice_offer';
 
 const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
   en: {
@@ -203,6 +203,8 @@ const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
     scan_bill_only: 'Scan an item and say how many. Close the camera to close the bill or take payment.',
     scan_linked: 'This barcode is already saved for this item. How many came in?',
     scan_stock_bill: 'This camera is for receiving stock. To add to a bill, open the camera from the bill page.',
+    voice_expiry: 'To set an expiry date, say it when stock comes in, or use the Stock screen.',
+    voice_offer: 'Discounts, offers and damaged stock are not supported by voice yet. Nothing was added.',
   },
   ta: {
     which: 'எது வேணும்?',
@@ -223,6 +225,8 @@ const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
     scan_bill_only: 'பொருளை ஸ்கேன் பண்ணி எத்தனைன்னு சொல்லுங்க. பில் முடிக்க, பணம் வாங்க கேமராவை மூடுங்க.',
     scan_linked: 'இந்த பார்கோடு ஏற்கனவே இந்த பொருளுக்கு சேமிச்சாச்சு. எத்தனை வந்திருக்கு?',
     scan_stock_bill: 'இந்த கேமரா ஸ்டாக் வரவுக்கு. பில்லில் சேர்க்க, பில் பக்கத்திலிருந்து கேமராவைத் திறங்க.',
+    voice_expiry: 'காலாவதி தேதியை ஸ்டாக் வரும்போதே சொல்லுங்க, இல்லை ஸ்டாக் திரையில போடுங்க.',
+    voice_offer: 'தள்ளுபடி, ஆஃபர், சேதமான ஸ்டாக் இன்னும் குரல் வழியா செய்ய முடியாது. எதுவும் சேர்க்கல.',
   },
   hi: {
     which: 'कौन सा चाहिए?',
@@ -243,6 +247,8 @@ const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
     scan_bill_only: 'आइटम स्कैन करके कितने बोलिए। बिल बंद करने या पैसे लेने के लिए कैमरा बंद कीजिए।',
     scan_linked: 'यह बारकोड पहले से इसी आइटम के लिए सेव है। कितने आए?',
     scan_stock_bill: 'यह कैमरा स्टॉक आने के लिए है। बिल में जोड़ने के लिए बिल पेज से कैमरा खोलिए।',
+    voice_expiry: 'एक्सपायरी डेट स्टॉक आते समय बोलिए, या स्टॉक स्क्रीन पर डालिए।',
+    voice_offer: 'छूट, ऑफ़र और खराब माल अभी आवाज़ से नहीं होता। कुछ नहीं जोड़ा।',
   },
 };
 
