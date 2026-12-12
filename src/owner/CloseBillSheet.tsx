@@ -35,7 +35,7 @@ import {
 import { closedAtNewTotal, useCloseFlow } from './closeFlow';
 import { localizeError } from './errors';
 import { isDemoUpi } from './settings';
-import { payModeLabel } from './voiceActions';
+import { paidText, payModeLabel } from './voiceActions';
 
 export interface CloseBillSheetProps {
   /** Overlay inside the parent view instead of a Modal (the owner dock stays usable). */
@@ -123,12 +123,12 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
     async (mode: PaymentMode) => {
       try {
         await flow().pay(mode);
-        showToast(t('close.paidToast', { n: billNo, mode: payModeLabel(mode) }));
+        showToast(paidText(billNo, mode));
       } catch (e) {
         showToast(errMsg(e), 'error');
       }
     },
-    [billNo, flow, t],
+    [billNo, flow],
   );
 
   const share = useCallback(async () => {
@@ -265,7 +265,9 @@ function SheetBody({ inline = false }: { inline?: boolean }) {
                       <Icon name="check" size={28} color="#FFFFFF" strokeWidth={3.5} />
                     </View>
                     <Text style={styles.successText} testID="close-bill-paid">
-                      {t('close.paid', { mode: paidMode ? payModeLabel(paidMode) : '' })}
+                      {paidMode === 'credit'
+                        ? t('pay.creditUnpaid')
+                        : t('close.paid', { mode: paidMode ? payModeLabel(paidMode) : '' })}
                     </Text>
                   </View>
                 ) : phase === 'countdown' ? (

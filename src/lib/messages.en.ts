@@ -104,7 +104,6 @@ export const en = {
   'close.newTotal': 'New total for Bill {n}: {total}',
   'close.qrA11y': 'UPI QR for {amount}',
   'close.share': 'Share receipt',
-  'close.paidToast': 'Bill {n} paid: {mode}',
   'close.copied': 'Receipt copied',
   'close.noShare': 'Sharing is not available here',
   'close.shareFailed': 'Could not share the receipt',
@@ -119,6 +118,8 @@ export const en = {
   'pay.upi': 'UPI',
   'pay.cash': 'Cash',
   'pay.credit': 'Credit',
+  'pay.creditUnpaid': 'Credit (unpaid)',
+  'pay.onCredit': 'Bill {n}: credit (unpaid)',
   'pay.unpaid': 'Unpaid',
 
   // --- orders ---

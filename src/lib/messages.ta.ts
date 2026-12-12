@@ -106,7 +106,6 @@ export const ta: Messages = {
   'close.newTotal': 'பில் {n} புது மொத்தம்: {total}',
   'close.qrA11y': '{amount} க்கான UPI QR',
   'close.share': 'ரசீது அனுப்பு',
-  'close.paidToast': 'பில் {n} கட்டியாச்சு: {mode}',
   'close.copied': 'ரசீது காப்பி ஆனது',
   'close.noShare': 'இங்கே அனுப்ப வசதி இல்லை',
   'close.shareFailed': 'ரசீதை அனுப்ப முடியவில்லை',
@@ -121,6 +120,8 @@ export const ta: Messages = {
   'pay.upi': 'UPI',
   'pay.cash': 'கேஷ்',
   'pay.credit': 'கடன்',
+  'pay.creditUnpaid': 'கடன் (பணம் வரவில்லை)',
+  'pay.onCredit': 'பில் {n}: கடன் (பணம் வரவில்லை)',
   'pay.unpaid': 'கட்டவில்லை',
 
   // --- orders ---

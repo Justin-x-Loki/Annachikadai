@@ -47,6 +47,6 @@ export function todaySummary(bills: readonly TodayBill[]): { count: number; tota
 export function paymentLabel(mode: string | null): string {
   if (mode === 'upi') return t('pay.upi');
   if (mode === 'cash') return t('pay.cash');
-  if (mode === 'credit') return t('pay.credit');
+  if (mode === 'credit') return t('pay.creditUnpaid'); // khata: the money has not come in
   return t('pay.unpaid');
 }

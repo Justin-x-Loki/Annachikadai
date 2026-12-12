@@ -106,7 +106,6 @@ export const hi: Messages = {
   'close.newTotal': 'बिल {n} का नया कुल: {total}',
   'close.qrA11y': '{amount} का UPI QR',
   'close.share': 'रसीद भेजो',
-  'close.paidToast': 'बिल {n} के पैसे मिले: {mode}',
   'close.copied': 'रसीद कॉपी हो गई',
   'close.noShare': 'यहाँ भेजने की सुविधा नहीं है',
   'close.shareFailed': 'रसीद नहीं भेज पाए',
@@ -121,6 +120,8 @@ export const hi: Messages = {
   'pay.upi': 'UPI',
   'pay.cash': 'कैश',
   'pay.credit': 'उधार',
+  'pay.creditUnpaid': 'उधार (पैसे बाकी)',
+  'pay.onCredit': 'बिल {n}: उधार (पैसे बाकी)',
   'pay.unpaid': 'बाकी',
 
   // --- orders ---

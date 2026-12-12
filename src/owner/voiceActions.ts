@@ -288,6 +288,11 @@ function countLine(c: StockCount): StockLine {
   };
 }
 
+/** "Bill 1 paid: Cash", or for khata / udhaar "Bill 1: credit (unpaid)". */
+export function paidText(billNo: number, mode: PaymentMode): string {
+  return mode === 'credit' ? t('pay.onCredit', { n: billNo }) : t('voice.paid', { n: billNo, mode: payModeLabel(mode) });
+}
+
 /** UPI / Cash / Credit in the UI language. */
 export function payModeLabel(mode: PaymentMode): string {
   return t(mode === 'upi' ? 'pay.upi' : mode === 'cash' ? 'pay.cash' : 'pay.credit');
@@ -387,7 +392,7 @@ export async function runSteps(
             undo = null; // a payment is final
             const changed = deps.newTotal?.();
             if (changed) says.push(changed);
-            (changed ? says : notes).push(t('voice.paid', { n: waiting.billNo, mode: payModeLabel(step.mode) }));
+            (changed ? says : notes).push(paidText(waiting.billNo, step.mode));
           } catch (e) {
             errors.push(errText(e));
           }

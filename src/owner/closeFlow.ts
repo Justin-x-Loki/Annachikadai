@@ -168,6 +168,7 @@ export const useCloseFlow = create<CloseFlowState>((set, get) => ({
     const s = get();
     if (!s.bill || s.phase === null) throw new Error(t('close.noneWaiting'));
     if (s.paying) throw new Error(t('close.paying'));
+    if (s.phase === 'paid' && s.paidMode === 'credit') throw new Error(t('pay.onCredit', { n: s.bill.bill_no }));
     if (s.phase === 'paid') throw new Error(t('close.alreadyPaid', { n: s.bill.bill_no, mode: (s.paidMode ?? '').toUpperCase() }));
     const result = s.result ?? (await get().confirm());
     if (!result) throw new Error(get().error ?? t('close.failed', { n: s.bill.bill_no }));

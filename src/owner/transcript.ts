@@ -90,7 +90,7 @@ export function summariseIntents(
         parts.push(t('heard.orderPickup', { code: intent.order_code }));
         break;
       case 'mark_paid':
-        parts.push(intent.mode_inferred ? t('heard.paid') : t('heard.paidMode', { mode: intent.mode.toUpperCase() }));
+        parts.push(intent.mode_inferred ? t('heard.paid') : intent.mode === 'credit' ? t('pay.creditUnpaid') : t('heard.paidMode', { mode: intent.mode.toUpperCase() }));
         break;
       case 'query_stock': {
         const names = intent.shop_product_ids.map(nameOf).filter((n): n is string => n !== null);
