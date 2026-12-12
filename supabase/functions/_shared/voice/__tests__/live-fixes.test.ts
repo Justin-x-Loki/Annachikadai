@@ -254,3 +254,33 @@ describe('6: a customer is never told that expired stock is available', () => {
     expect((await ask({})).res.resolved?.stock_answers?.[0]?.stock_band).toBe('in_stock');
   });
 });
+
+describe('8a: the bill total is read out', () => {
+  const total = (text: string, ctx: Record<string, unknown> = onBill()) => runShop(text, { ctx, llm: () => [{ name: 'close_bill', args: {} }] });
+  for (const [t, no] of [
+    ['Bill 1 total evlo', 1], ['total evlo', undefined], ['kitna hua', undefined], ['total kitna hua', undefined], ['Bill 1 total evlo?', 1],
+    ['பில் 1 டோட்டல் எவ்வளவு', 1], ['மொத்தம் எவ்வளவு', undefined], ['कितना हुआ', undefined], ['टोटल कितना हुआ', undefined],
+  ] as const)
+    it(`"${t}" reads the total, without the model and without chips`, async () => {
+      const { res, fm } = await total(t);
+      expect(res.intents).toEqual([{ type: 'bill_total', ...(no ? { bill_no: no } : {}) }]);
+      expect(res.fast_path).toBe(true);
+      expect(fm.llmCalls()).toBe(0);
+      expect(res.echo_text).toMatch(/^Bill 1, 3 items, ₹\d+$/);
+    });
+  it('an item called "Total", a stock question and "total karo" keep their meaning', () => {
+    const kinds = (t: string) => segmentUtterance(t).map((s) => (s.type === 'item' ? (s.role ?? 'item') : s.command.kind));
+    for (const t of ['Lifebuoy Total rendu', 'Surf evlo irukku', 'total karo', 'Bill 1 close', 'Surf kitna bacha']) expect(kinds(t), t).not.toContain('bill_total');
+    expect(kinds('Surf rendu, total evlo')).toEqual(['item', 'bill_total']);
+  });
+});
+
+describe('8b: customer replies follow the language the customer picked', () => {
+  it('Tamil speech with the English screen gets an English reply, in text and voice', async () => {
+    for (const ui of ['en', 'ta', 'hi'] as const) {
+      const { res } = await runShop('மேகி ரெண்டு', { mode: 'customer', language: ui });
+      expect(res.reply_language).toBe(ui);
+      if (ui === 'en') expect(res.echo_text).not.toMatch(/[\u0900-\u097f\u0b80-\u0bff]/);
+    }
+  });
+});

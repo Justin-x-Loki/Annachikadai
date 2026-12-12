@@ -46,7 +46,7 @@ import {
 } from '@/ui';
 import { TalkButton } from '@/voice/TalkButton';
 import { createTts } from '@/voice/tts';
-import { resolveCustomerLanguage, setUiLanguage, t as tr, useT } from '@/lib/i18n';
+import { getUiLanguage, resolveCustomerLanguage, setUiLanguage, t as tr, useT } from '@/lib/i18n';
 
 type Clarification = Extract<Intent, { type: 'ask_clarification' }>;
 
@@ -184,7 +184,7 @@ export default function ShopScreen() {
       const sa = res.resolved?.stock_answers;
       if (sa && sa.length > 0) setAnswers(sa);
       if (res.echo_text && (spokeAnswer || res.intents.length > 0)) {
-        tts.speak(res.echo_text, ttsLanguage(res.language));
+        tts.speak(res.echo_text, res.reply_language ?? ttsLanguage(res.language));
       }
     },
     [byId, cart, tts],
@@ -193,6 +193,8 @@ export default function ShopScreen() {
   const voiceBase = () => ({
     mode: 'customer' as const,
     shop_id: shopId,
+    // Replies (text and voice) follow the language the customer picked, not the one spoken.
+    ui_language: getUiLanguage(),
     context: {
       ...(loadedAt !== null ? { catalogue_changed_at: loadedAt } : {}),
       open_bills: [],

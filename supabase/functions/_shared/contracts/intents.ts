@@ -188,6 +188,15 @@ export const QueryExpiringIntent = z.object({
   type: z.literal('query_expiring'),
 });
 
+/**
+ * Owner: read a bill's total aloud ("Bill 1 total evlo", "kitna hua"). Changes nothing. Comes from the
+ * segmenter only, so it is not in OWNER_INTENTS (the model's tools).
+ */
+export const BillTotalIntent = z.object({
+  type: z.literal('bill_total'),
+  bill_no: BillNoSchema.optional(),
+});
+
 /** Owner: play ("briefing", "inniku enna", "aaj ka hisaab") or stop ("stop", "chup") the spoken briefing. */
 export const BriefingIntent = z.object({
   type: z.literal('briefing'),
@@ -235,6 +244,7 @@ export const IntentSchema = z.discriminatedUnion('type', [
   AddProductIntent,
   NavigateIntent,
   QueryExpiringIntent,
+  BillTotalIntent,
 ]);
 export type Intent = z.infer<typeof IntentSchema>;
 export type IntentType = Intent['type'];

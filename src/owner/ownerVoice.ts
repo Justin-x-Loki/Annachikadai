@@ -242,6 +242,12 @@ export function liveDeps(index: CatalogueIndex): OwnerVoiceDeps {
         payingByVoice = false;
       }
     },
+    dueTotal() {
+      const n = billAwaitingPayment();
+      const s = useCloseFlow.getState();
+      if (n === null || !s.bill) return null;
+      return { billNo: n, totalPaise: s.result?.total_paise ?? s.bill.lines.reduce((sum, l) => sum + l.amount_paise, 0) };
+    },
     newTotal: newTotalText,
     receive: (id, qty, expiresOn) => withTimeout(receiveStock(id, qty, 'Stock received (voice)', expiresOn)),
     unreceive: (id, qty) => withTimeout(removeStock(id, qty, 'Undo voice stock receipt')),

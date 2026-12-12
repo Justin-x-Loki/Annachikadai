@@ -356,6 +356,13 @@ describe('echo strings (ta / hi / en)', () => {
       'Expiring soon: 6 × Aavin Milk 500 ml (11 Dec)',
     );
     expect(echo([q], 'en', { expiring: [{ shop_product_id: 'x', name: 'Paneer', qty: 2.5, unit: 'kg', expiry: '2026-12-11', days_left: 1 }] })).toBe('Expiring soon: 2.5 kg Paneer (11 Dec)');
+    // Past its date: said as expired, never as "soon".
+    const old = { shop_product_id: 'p', name: 'Amul Fresh Paneer 200 g', qty: 37, expiry: '2026-12-08', days_left: -2 };
+    const soon = { shop_product_id: 'sp-aavin', name: 'Aavin Milk 500 ml', qty: 6, expiry: '2026-12-11', days_left: 1 };
+    expect(echo([q], 'en', { expiring: [old, soon] })).toBe('Already expired: 37 × Amul Fresh Paneer 200 g (8 Dec). Expiring soon: 6 × Aavin Milk 500 ml (11 Dec)');
+    expect(echo([q], 'en', { expiring: [old] })).toBe('Already expired: 37 × Amul Fresh Paneer 200 g (8 Dec)');
+    expect(echo([q], 'ta', { expiring: [old] })).toMatch(/^ஏற்கனவே காலாவதி ஆனது: /);
+    expect(echo([q], 'hi', { expiring: [old] })).toMatch(/^एक्सपायर हो चुके: /);
     expect(echo([q], 'ta', { expiring: [] })).toBe('அடுத்த 7 நாளில் எதுவும் காலாவதி ஆகவில்லை');
     expect(echo([q], 'hi', { expiring: null })).toBe('जल्द एक्सपायर होने वाले आइटम ये हैं');
   });

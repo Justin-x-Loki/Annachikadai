@@ -33,8 +33,11 @@ export interface ToolDef {
   function: { name: IntentType; description: string; parameters: Record<string, unknown> };
 }
 
+/** What the model may call. bill_total comes from the segmenter only. */
+export type ToolIntentType = Exclude<IntentType, 'bill_total'>;
+
 // Argument schemas: the intent schema minus `type` (and minus fields only the server computes).
-const ARG_SCHEMAS: Record<IntentType, z.ZodType> = {
+const ARG_SCHEMAS: Record<ToolIntentType, z.ZodType> = {
   switch_bill: SwitchBillIntent.omit({ type: true }),
   add_items: AddItemsIntent.omit({ type: true, alternatives: true }),
   remove_item: RemoveItemIntent.omit({ type: true }),
@@ -55,7 +58,7 @@ const ARG_SCHEMAS: Record<IntentType, z.ZodType> = {
   query_expiring: QueryExpiringIntent.omit({ type: true }),
 };
 
-const DESCRIPTIONS: Record<IntentType, string> = {
+const DESCRIPTIONS: Record<ToolIntentType, string> = {
   switch_bill: 'The speaker named a bill number ("Bill 2", "bill rendu") and nothing else for it. Makes it the active bill.',
   add_items:
     'Add items to the active bill (owner) or the cart (customer). One call per run of items that share a bill. ' +
@@ -89,13 +92,13 @@ const DESCRIPTIONS: Record<IntentType, string> = {
   query_expiring: 'Owner asks what is expiring soon ("enna expire aagudhu", "kya expire ho raha hai", "what is expiring"). No arguments.',
 };
 
-function schemaOf(type: IntentType): Record<string, unknown> {
+function schemaOf(type: ToolIntentType): Record<string, unknown> {
   const json = z.toJSONSchema(ARG_SCHEMAS[type], { target: 'draft-7', io: 'input' }) as Record<string, unknown>;
   delete json.$schema;
   return json;
 }
 
-export function intentTypesFor(mode: VoiceMode): readonly IntentType[] {
+export function intentTypesFor(mode: VoiceMode): readonly ToolIntentType[] {
   return mode === 'owner' ? OWNER_INTENTS : CUSTOMER_INTENTS;
 }
 

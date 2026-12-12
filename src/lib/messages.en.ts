@@ -313,6 +313,7 @@ export const en = {
   'voice.nothingToClose': 'Bill {n} has no items to close.',
   'voice.noBillToClose': 'No bill is open to close.',
   'voice.orderToBill': 'Order {code} → Bill {n}',
+  'voice.billTotal': 'Bill {n}: {total}',
   'voice.noBillForCredit': 'There is no closed bill to put on credit. Say “Bill 1 close” first.',
   'voice.noBillWaiting': 'No bill is waiting for payment. Say “Bill 1 close” first.',
   'voice.upiOrCash': 'Bill {n}: UPI or cash?',

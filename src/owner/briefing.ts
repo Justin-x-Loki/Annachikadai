@@ -197,6 +197,33 @@ export function expiringLine(b: Pick<Briefing, 'expiring' | 'expiring_count'>, l
   return w.expiring(list, n, n - shown.length);
 }
 
+/** The heads of the answer to "enna expire aagudhu". */
+const EXPIRY_HEADS: Record<Language, { expired: string; soon: string; more: (n: number) => string }> = {
+  en: { expired: 'Already expired', soon: 'Expiring soon', more: (n) => ` and ${n} more` },
+  ta: { expired: 'ஏற்கனவே காலாவதி ஆனது', soon: 'சீக்கிரம் காலாவதி ஆகும்', more: (n) => `, மேலும் ${n}` },
+  hi: { expired: 'एक्सपायर हो चुके', soon: 'जल्द एक्सपायर होंगे', more: (n) => `, और ${n}` },
+};
+
+/**
+ * The answer to "enna expire aagudhu": "Already expired: Amul Fresh Paneer 37 packs. Expiring soon:
+ * Aavin Milk 5 packs tomorrow." At most `k` names in each part; null when there is nothing.
+ */
+export function expiringAnswer(items: readonly ExpiringItem[], lang: Language, k = 3): string | null {
+  const w = WORDS[lang];
+  const h = EXPIRY_HEADS[lang];
+  const part = (head: string, rows: readonly ExpiringItem[], when: boolean): string | null => {
+    if (rows.length === 0) return null;
+    const list = rows.slice(0, k).map((it) => {
+      const n = expiringQty(it);
+      const qty = n === null ? null : `${num(n)} ${w.unit(it.is_loose ? it.unit : 'pcs', n)}`;
+      const tail = !when ? qty : qty === null ? w.when(it.days_left) : w.qtyWhen(qty, it.days_left);
+      return [shortName(it.name), tail].filter(Boolean).join(' ');
+    });
+    return `${head}: ${list.join(', ')}${rows.length > k ? h.more(rows.length - k) : ''}.`;
+  };
+  return [part(h.expired, items.filter((i) => i.days_left < 0), false), part(h.soon, items.filter((i) => i.days_left >= 0), true)].filter(Boolean).join(' ') || null;
+}
+
 /** Symbols a speech voice stumbles on, spelled out. */
 export function toSpeech(text: string, lang: Language): string {
   return lang === 'en' ? text.replace(/(\d)×/g, '$1 times') : text;

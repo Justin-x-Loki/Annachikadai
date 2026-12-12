@@ -148,3 +148,34 @@ describe('6: billing expired stock', () => {
     expect(voice().feedback?.text).toMatch(/₹87.*only expired stock left/);
   });
 });
+
+describe('8: the total, and what is expiring', () => {
+  it('"total evlo" speaks the open bill, changes nothing', async () => {
+    await say([add('surf', 1), add('parle', 3)]);
+    await say([{ type: 'bill_total' }], 'Bill 1, 2 items, ₹90', 'total evlo');
+    expect(voice().feedback?.text).toBe('Bill 1, 2 items, ₹90');
+    expect(voice().clarifications).toEqual([]);
+    expect(lines()).toEqual(['surf', 'parle']);
+  });
+  it('after "Bill 1 close" it reads the bill on the payment sheet, not an empty one', async () => {
+    await say([add('surf', 1), add('parle', 3)]);
+    await say([{ type: 'close_bill', bill_no: 1 }], 'Bill 1 closed, ₹90');
+    await say([{ type: 'bill_total' }], 'Bill 1, empty', 'kitna hua');
+    expect(voice().feedback?.text).toBe('Bill 1: ₹90');
+  });
+  it('"enna expire aagudhu": expired first, then expiring soon', async () => {
+    const expiring = [
+      { shop_product_id: 'p', name: 'Amul Fresh Paneer 200 g', qty: 37, unit: 'pcs', expiry: '2026-12-10', days_left: -2 },
+      { shop_product_id: 'm', name: 'Aavin Milk 500 ml', qty: 6, unit: 'pcs', expiry: '2026-12-13', days_left: 1 },
+    ];
+    invokeVoice.mockResolvedValue({ transcript: 'x', language: 'en-IN', intents: [{ type: 'query_expiring' }], echo_text: 'e', model: null, fast_path: true, timings: {}, resolved: { stock_answers: [], expiring } });
+    await voice().sendText('enna expire aagudhu');
+    expect(voice().feedback?.text).toBe('Already expired: Amul Fresh Paneer 37 packs. Expiring soon: Aavin Milk 6 packs tomorrow.');
+    setUiLanguage('ta');
+    await voice().sendText('enna expire aagudhu');
+    expect(voice().feedback?.text).toMatch(/^ஏற்கனவே காலாவதி ஆனது: .*சீக்கிரம் காலாவதி ஆகும்: /);
+    setUiLanguage('hi');
+    await voice().sendText('enna expire aagudhu');
+    expect(voice().feedback?.text).toMatch(/^एक्सपायर हो चुके: .*जल्द एक्सपायर होंगे: /);
+  });
+});

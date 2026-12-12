@@ -617,10 +617,10 @@ describe('navigate and query_expiring', () => {
     const h = harness();
     const server = [{ shop_product_id: 'm', name: 'Maggi 70 g', qty: 5, unit: 'pcs' as const, expiry: '2026-12-11', days_left: -1 }];
     const a = await runIntents(reply([{ type: 'query_expiring' }], 'x', { resolved: { stock_answers: [], expiring: server } }), h.deps);
-    expect(a.speak).toContain('Maggi: 5 already expired');
+    expect(a.speak).toBe('Already expired: Maggi 5 packs.');
     h.setExpiring([{ shop_product_id: 'p', name: 'Paneer', days_left: 1, unit: 'kg', is_loose: true, expiry_qty: 2.5, expired_qty: 0 }]);
     const b = await runIntents(reply([{ type: 'query_expiring' }], 'x'), h.deps);
-    expect(b.speak).toContain('Paneer: 2.5 kg tomorrow');
+    expect(b.speak).toBe('Expiring soon: Paneer 2.5 kg tomorrow.');
   });
 
   it('query_expiring without a server list reads get_expiring on the client', async () => {

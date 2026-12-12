@@ -15,7 +15,7 @@ import { unitLabel } from '@/lib/lineQty.ts';
 import type { ExpiringItem, PriceChange, StockAdjustment } from '@/lib/rpcTypes.ts';
 
 import type { ApplyResult, CatalogueIndex } from './applyIntents.ts';
-import { expiringLine } from './briefing.ts';
+import { expiringAnswer } from './briefing.ts';
 import { echoFor } from './echo.ts';
 import { istToday } from './expiry.ts';
 import { packText, type ProductDraft } from './productDraft.ts';
@@ -36,7 +36,8 @@ export type Step =
   | { kind: 'set_price'; intent: IntentOf<'set_price'> }
   | { kind: 'add_product'; intent: IntentOf<'add_product'> }
   | { kind: 'navigate'; screen: OwnerScreen }
-  | { kind: 'query_expiring' };
+  | { kind: 'query_expiring' }
+  | { kind: 'bill_total'; billNo: BillNo | null };
 
 export type OwnerScreen = IntentOf<'navigate'>['screen'];
 
@@ -79,6 +80,9 @@ export function splitIntents(intents: readonly Intent[]): Step[] {
       case 'query_expiring':
         steps.push({ kind: 'query_expiring' });
         break;
+      case 'bill_total':
+        steps.push({ kind: 'bill_total', billNo: (i.bill_no as BillNo | undefined) ?? null });
+        break;
       case 'place_order':
         break; // customer only
       default:
@@ -104,6 +108,8 @@ export interface OwnerVoiceDeps {
   awaitingPayment(): { billNo: BillNo } | null;
   /** Closes now if still counting down, then rpc mark_bill_paid. Throws on failure. */
   pay(mode: PaymentMode): Promise<void>;
+  /** The bill on the payment sheet (closed, not paid yet): "total evlo" then means that bill. */
+  dueTotal?(): { billNo: BillNo; totalPaise: number } | null;
   /** "New total for Bill 1: ₹124" once, when the server closed the bill at another total than was
    *  shown or said; null otherwise. */
   newTotal?(): string | null;
@@ -273,7 +279,7 @@ export function draftFromIntent(i: IntentOf<'add_product'>): ProductDraft {
 /** The spoken "what is expiring" line (at most 3 names), in the UI language. */
 export function expiringSpeech(items: readonly Omit<SpokenExpiring, 'shop_product_id'>[]): string {
   if (items.length === 0) return t('voice.expiringNone');
-  return expiringLine({ expiring: items as ExpiringItem[], expiring_count: items.length }, getUiLanguage(), 3) ?? t('voice.expiringNone');
+  return expiringAnswer(items as ExpiringItem[], getUiLanguage()) ?? t('voice.expiringNone');
 }
 
 /** Server-shaped expiring rows -> the fields the client list needs. */
@@ -414,6 +420,12 @@ export async function runSteps(
             errors.push(errText(e));
           }
         }
+        break;
+      }
+      case 'bill_total': {
+        // The server's echo has the open bills; a closed one waiting for payment only this device knows.
+        const due = deps.dueTotal?.();
+        if (due && (step.billNo ?? due.billNo) === due.billNo) says.push(t('voice.billTotal', { n: due.billNo, total: formatINR(due.totalPaise) }));
         break;
       }
       case 'stock_query': {

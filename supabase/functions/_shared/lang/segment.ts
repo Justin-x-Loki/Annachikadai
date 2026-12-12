@@ -35,6 +35,7 @@ import type { Command, ItemRole, NewProductDraft, Segment } from '../contracts/l
 import type { BillNo, PaymentMode } from '../contracts/types.ts';
 import { isFillerWord, isSizeWord, isUnitWord, parseChunk } from './normalise.ts';
 import { isAmbiguousNumberWord, parseNumber, parseNumberToken } from './numbers.ts';
+import { parseTotalPiece } from './total-phrases.ts';
 import { CREDIT_WORDS, isCreditPhrase } from './credit-phrases.ts';
 import { indiaToday, parseSpokenDate } from './dates.ts';
 import { hasRemoveWord, isOnlyRemoveWords, isRefusal, parseRemovePiece } from './remove-phrases.ts';
@@ -624,6 +625,11 @@ export function segmentUtterance(text: string, opts: SegmentOptions = {}): Segme
           else if (r.kind === 'unclear') out.push({ type: 'command', raw, command: { kind: 'remove_unclear' } });
           else out.push({ type: 'item', raw, chunk: parseChunk(r.words.join(' ')), role: 'remove', ...(r.bill_no ? { bill_no: r.bill_no } : {}) });
         }
+        continue;
+      }
+      const total = !scan ? parseTotalPiece(cl) : null;
+      if (total) {
+        out.push({ type: 'command', raw: words.join(' '), command: { kind: 'bill_total', bill_no: total.bill_no } });
         continue;
       }
       const price = cl.length && !isStockQueryPiece(cl) ? parsePricePiece(words, cl) : null;

@@ -52,7 +52,9 @@ export type Command =
   /** Round 4 (owner): "stock kaattu", "orders dikhao", "open settings", "bill screen". */
   | { kind: 'navigate'; screen: 'counter' | 'orders' | 'stock' | 'settings' }
   /** Round 4 (owner): "enna expire aagudhu", "kya expire ho raha hai", "what is expiring". */
-  | { kind: 'query_expiring' };
+  | { kind: 'query_expiring' }
+  /** "Bill 1 total evlo" (read only; null = the active bill). */
+  | { kind: 'bill_total'; bill_no: BillNo | null };
 
 /**
  * What an item chunk is for, when the words around it say so (owner mode only; ignored for customers):

@@ -49,6 +49,7 @@ interface Words {
   already: (label: string) => string;
   packets: (n: number) => string;
   screen: Record<'counter' | 'orders' | 'stock' | 'settings', string>;
+  expired_head: string;
   expiring_head: string;
   expiring_none: string;
   expiring_check: string;
@@ -88,6 +89,7 @@ const WORDS: Record<Language, Words> = {
     already: (label) => `Already in your shop: ${label}. Add stock to it, or confirm to create a new item.`,
     packets: (n) => `${n} ${n === 1 ? 'packet' : 'packets'}`,
     screen: { counter: 'Opening the counter', orders: 'Opening orders', stock: 'Opening stock', settings: 'Opening settings' },
+    expired_head: 'Already expired',
     expiring_head: 'Expiring soon',
     expiring_none: 'Nothing expires in the next 7 days',
     expiring_check: 'Here is what is expiring soon',
@@ -125,6 +127,7 @@ const WORDS: Record<Language, Words> = {
     already: (label) => `ஏற்கனவே உங்க கடையில இருக்கு: ${label}. அதுக்கு ஸ்டாக் சேருங்க, இல்லை புது பொருளா சேர்க்க உறுதி செய்யுங்க.`,
     packets: (n) => `${n} பாக்கெட்`,
     screen: { counter: 'பில் திரை திறக்கிறேன்', orders: 'ஆர்டர்கள் திறக்கிறேன்', stock: 'ஸ்டாக் திறக்கிறேன்', settings: 'செட்டிங்ஸ் திறக்கிறேன்' },
+    expired_head: 'ஏற்கனவே காலாவதி ஆனது',
     expiring_head: 'சீக்கிரம் காலாவதி ஆகுது',
     expiring_none: 'அடுத்த 7 நாளில் எதுவும் காலாவதி ஆகவில்லை',
     expiring_check: 'காலாவதி ஆகும் பொருட்கள் இதோ',
@@ -162,6 +165,7 @@ const WORDS: Record<Language, Words> = {
     already: (label) => `आपकी दुकान में पहले से है: ${label}. उसमें स्टॉक जोड़िए, या नया आइटम बनाने के लिए कन्फर्म कीजिए।`,
     packets: (n) => `${n} पैकेट`,
     screen: { counter: 'बिल स्क्रीन खोल रहा हूँ', orders: 'ऑर्डर खोल रहा हूँ', stock: 'स्टॉक खोल रहा हूँ', settings: 'सेटिंग्स खोल रहा हूँ' },
+    expired_head: 'एक्सपायर हो चुके',
     expiring_head: 'जल्द एक्सपायर होंगे',
     expiring_none: 'अगले 7 दिन में कुछ एक्सपायर नहीं हो रहा',
     expiring_check: 'जल्द एक्सपायर होने वाले आइटम ये हैं',
@@ -399,6 +403,11 @@ export function buildEcho(input: EchoInput): string {
         );
         break;
       }
+      case 'bill_total': {
+        const t = linesOf(intent.bill_no);
+        put(`bill:${t.no}`, summary(w, t.no, t.lines, byId));
+        break;
+      }
       case 'cancel_bill':
         put(`bill:${intent.bill_no}`, `${w.bill(intent.bill_no)} ${w.cancelled}`);
         break;
@@ -478,17 +487,22 @@ export function buildEcho(input: EchoInput): string {
         const list = input.expiring;
         if (list === undefined || list === null) put('expiring', w.expiring_check);
         else if (list.length === 0) put('expiring', w.expiring_none);
-        else
-          put(
-            'expiring',
-            `${w.expiring_head}: ${list
-              .slice(0, 3)
-              .map((e) => {
-                const loose = e.unit !== undefined && e.unit !== 'pcs';
-                return `${formatStockQty(e.qty, e.unit ?? 'pcs')}${loose ? '' : ' ×'} ${e.name} (${formatShortDate(e.expiry, input.today)})`;
-              })
-              .join(', ')}`,
-          );
+        else {
+          // What is past its date is never called "soon".
+          const say = (head: string, rows: readonly ExpiringItem[]): string[] =>
+            rows.length === 0
+              ? []
+              : [
+                  `${head}: ${rows
+                    .slice(0, 3)
+                    .map((e) => {
+                      const loose = e.unit !== undefined && e.unit !== 'pcs';
+                      return `${formatStockQty(e.qty, e.unit ?? 'pcs')}${loose ? '' : ' ×'} ${e.name} (${formatShortDate(e.expiry, input.today)})`;
+                    })
+                    .join(', ')}`,
+                ];
+          put('expiring', [...say(w.expired_head, list.filter((e) => e.days_left < 0)), ...say(w.expiring_head, list.filter((e) => e.days_left >= 0))].join('. '));
+        }
         break;
       }
     }

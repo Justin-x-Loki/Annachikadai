@@ -485,7 +485,7 @@ function validateCall(call: ProposedCall, input: ValidateInput, pool: Pool, note
     return null;
   }
   const type = call.name as IntentType;
-  if (!intentTypesFor(mode).includes(type)) {
+  if (!(intentTypesFor(mode) as readonly IntentType[]).includes(type)) {
     notes.push(`${call.name}: not allowed in ${mode} mode`);
     return null;
   }
@@ -748,6 +748,9 @@ export function commandIntents(segments: readonly SegmentInfo[], ctx: VoiceConte
         break;
       case 'query_expiring':
         out.push({ position: s.index, intent: { type: 'query_expiring' } });
+        break;
+      case 'bill_total':
+        out.push({ position: s.index, intent: { type: 'bill_total', ...(c.bill_no ? { bill_no: c.bill_no } : {}) } });
         break;
     }
   }
