@@ -65,3 +65,23 @@ export function scanAliases(): Alias[] {
 export function ownBritannia5050(name = 'britannia 50 50'): CatalogueItem {
   return { ...item('own5050', name, 'Britannia', 'snacks', 100, 'g', 1000), brand: null };
 }
+
+/** Reliability fixes (finale): the production item as saved: "Britannia 50-50", brand Britannia,
+ *  pack 100, unit pcs, ₹25, barcode 6291007901085 linked. The global alias "britannia" still names
+ *  Good Day Cashew 75 g (scanAliases). */
+export const PROD_5050_GTIN = '6291007901085';
+export function prodBritannia5050(): CatalogueItem {
+  return { ...item('prod5050', 'Britannia 50-50', 'Britannia', 'snacks', 100, 'pcs', 2500), gtin: PROD_5050_GTIN };
+}
+
+/** Reliability fixes: the other items today's production log named (stock receipts, scan conflicts). */
+export function reliabilityItems(): CatalogueItem[] {
+  return [
+    item('butter100', 'Amul Butter 100 g', 'Amul', 'dairy', 100, 'g', 5800),
+    item('butter200', 'Amul Butter 200 g', 'Amul', 'dairy', 200, 'g', 11500),
+    item('paneer200', 'Amul Fresh Paneer 200 g', 'Amul', 'dairy', 200, 'g', 9000),
+    item('saltlite', 'Tata Salt Lite 1 kg', 'Tata', 'staples', 1, 'kg', 4500),
+    item('teagold', 'Tata Tea Gold 250 g', 'Tata', 'beverages', 250, 'g', 16000),
+    item('toordal', 'Tata Sampann Toor Dal 1 kg', 'Tata Sampann', 'staples', 1, 'kg', 18000),
+  ];
+}

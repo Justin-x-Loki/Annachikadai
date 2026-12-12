@@ -49,6 +49,9 @@ export interface ItemSegmentInfo {
    *  catalogue item has in its name: it may be the name of an item the shop does not have yet, so
    *  the match is not certain and the question offers "say 'new item'". */
   name_number?: true;
+  /** Reliability fix 1: the words named an item whose NAME holds numbers ("Britannia fifty fifty" =
+   *  "Britannia 50-50"); those numbers are the name, `quantity` is only the separate number said. */
+  number_named?: true;
 }
 
 export interface CommandSegmentInfo {

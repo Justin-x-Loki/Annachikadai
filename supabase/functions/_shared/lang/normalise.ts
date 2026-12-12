@@ -55,6 +55,10 @@ const FILLER_LIST = [
   'irukka', 'irukkaa', 'iruka', 'irukku', 'iruku', 'irika', 'irikka', 'irukkuma', 'hai', 'hain', 'kya', 'kaya',
   'how', 'much', 'price', 'rate', 'enna', 'evlo', 'evvalavu', 'kitna', 'kitne', 'available', 'is', 'there', 'any',
   'you', 'have', 'what',
+  // reliability fixes (production log): "Bill two-la vandhu adhe maadhiri Britannia fifty fifty one
+  // add pannikkonga", "… one ad" (= add), "add pannippom", "update pannikko", "pathu quantity"
+  'vandhu', 'adhe', 'athe', 'adhey', 'maadhiri', 'madhiri', 'mathiri', 'maathiri', 'ad', 'pannikkonga', 'pannippom',
+  'pannuvom', 'pannalaam', 'update', 'updated', 'quantity', 'quantities', 'qty', 'nos',
 ];
 const FILLERS: ReadonlySet<string> = new Set(FILLER_LIST);
 

@@ -21,6 +21,7 @@ import type { BillNo, CatalogueItem, Language } from '../contracts/types.ts';
 import type { VoiceContext } from '../contracts/voice.ts';
 import { labelOf } from '../lang/match.ts';
 import { readNumberAt } from '../lang/owner-phrases.ts';
+import { fixBillHomophones, normaliseBillRefs } from '../lang/prenormalise.ts';
 import { clarifyText } from './echo-text.ts';
 import { repeatedNumber } from './scan.ts';
 import { buildSegments, type ShopLang } from './segments.ts';
@@ -36,13 +37,15 @@ const NUM_ALT = Object.keys(BILL_NUMBER).sort((a, b) => b.length - a.length).joi
 const BILL_RE = new RegExp(`\\b(?:bill|bil|beel|bills|order|oder)\\s*(?:number\\s+|no\\.?\\s+|num\\s+)?(${NUM_ALT})(?:-?(?:ukku|kku|ku|ko|ke|la|le|kaga))?(?:\\s+(?:ukku|kku|ku|ko|ke|la|le|mein|me|pe|par))?\\b`, 'gi');
 
 /** The bill named in the sentence (last one wins) and the sentence without it. */
-export function extractBillNo(text: string): { text: string; bill_no: BillNo | null } {
+export function extractBillNo(input: string): { text: string; bill_no: BillNo | null } {
   let bill: BillNo | null = null;
+  // "bill two-kku", "bill onnukku", "rendavadhu bill", "bill to" -> "bill N" first (prenormalise.ts).
+  const text = normaliseBillRefs(fixBillHomophones(input));
   const out = text.replace(BILL_RE, (_m, n: string) => {
     bill = BILL_NUMBER[n.toLowerCase()] ?? bill;
     return ' , ';
   });
-  return { text: bill === null ? text : out, bill_no: bill };
+  return { text: bill === null ? input : out, bill_no: bill };
 }
 
 export interface ScanBillArgs {
@@ -87,6 +90,13 @@ export async function scanBillIntents(a: ScanBillArgs): Promise<ScanBillResult> 
   const values: number[] = [];
   let doubt = false;
   for (const s of items) {
+    // "Britannia fifty fifty rendu" with a "Britannia 50-50" in the shop: the numbers are its name,
+    // the quantity is only the separate number (segments.ts / number-names.ts).
+    if (s.number_named) {
+      if (s.qty_doubt) doubt = true;
+      else if (s.quantity.explicit) values.push(s.quantity.value);
+      continue;
+    }
     if (repeatedNumber(s.raw) !== null) doubt = true;
     // Every number of the segment (bare numbers of several pieces are merged into one segment).
     const w = s.raw.toLowerCase().split(/[\s,;]+/).map((x) => x.replace(/[^a-z0-9.ऀ-෿]/g, '')).filter(Boolean);

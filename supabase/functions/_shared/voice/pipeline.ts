@@ -23,6 +23,7 @@ import {
 } from '../contracts/voice.ts';
 import { indiaToday } from '../lang/dates.ts';
 import { labelOf } from '../lang/match.ts';
+import { normaliseBillRefs } from '../lang/prenormalise.ts';
 import { stockBand } from '../stock.ts';
 import { loadCatalogue, peekCatalogue, findByGtin, shopProductSelect, toCatalogueItem, type ShopCatalogue, type ShopProductRow } from './catalogue-cache.ts';
 import { buildEcho, clarifyText, languageOf } from './echo-text.ts';
@@ -391,7 +392,8 @@ export async function runPipeline(args: {
   // Speech-to-text echoed our keyterm hints back ("Parle-G, Gold Winner, Idhayam, …"): nothing was said.
   const echoed = isKeytermEcho(transcript, [...buildKeyterms(warm?.brands ?? []), ...shop.brands]);
   // Scan follow-up: "the first one" picks a chip of the question on screen, it is never an item.
-  const ord = scan && !echoed ? extractOrdinal(transcript) : { text: transcript, ordinal: null };
+  // "rendavadhu bill" / "doosra bill" name a bill, not a chip: bill references are read first.
+  const ord = scan && !echoed ? extractOrdinal(normaliseBillRefs(transcript)) : { text: transcript, ordinal: null };
   const pending = scan ? req.context.pending : undefined;
   // Scan to bill: the sheet opened from the counter's camera. Only the barcode's item is ever added.
   const scanTarget = scan ? (req.context.scan_target ?? 'stock') : null;
@@ -617,7 +619,8 @@ export async function runPipeline(args: {
   // ---- LLM (skipped when there is nothing for it to decide)
   // A segment whose number cannot be a quantity ("4821") is never shown to the LLM: validate.ts asks about it.
   // Stock questions and stock receipts (item roles) are resolved by validate.ts without the LLM.
-  const forLlm = usable.filter((s) => s.type !== 'item' || (!s.qty_suspect && !s.role));
+  // A bill item named only by "idhu" / "this" is asked about by validate.ts (nothing to match).
+  const forLlm = usable.filter((s) => s.type !== 'item' || (!s.qty_suspect && !s.role && !s.deictic));
   // Deterministic fast path: every item locked by the matcher and nothing context-dependent said.
   const fastCalls = fastPathCalls(req.mode, normalised, forLlm);
   // Scan mode never asks the text LLM: every item is a receipt / rate / new item, resolved by validate.ts.

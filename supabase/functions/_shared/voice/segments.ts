@@ -8,6 +8,7 @@ import { labelOf, matchSegment, resolveLineQuantity } from '../lang/match.ts';
 import { parseChunk } from '../lang/normalise.ts';
 import { prenormalise, type PrenormaliseResult } from '../lang/prenormalise.ts';
 import { segmentUtterance } from '../lang/segment.ts';
+import { findNumberNamed, hasDoubledNumber } from './number-names.ts';
 import type { SegmentInfo } from './types.ts';
 import { isSuspectQuantity, MAX_ITEM_QTY, MAX_RECEIVE_QTY, WEAK_SCORE } from './validate.ts';
 
@@ -69,13 +70,37 @@ export function buildSegments(transcript: string, shop: ShopLang, opts: BuildOpt
   const segments = raw.map((s, index): SegmentInfo => {
     if (s.type === 'command') return { type: 'command', index, raw: s.raw, command: s.command };
     if (s.chunk.language) chunkLanguages.push(s.chunk.language);
+    // Reliability fix 1: "Britannia fifty fifty rendu" names "Britannia 50-50" (x2), never 50 of
+    // whatever the brand alias names. A doubled number no item name holds is never a quantity.
+    const nn = !s.deictic && s.role !== 'add_product' ? findNumberNamed(s.chunk, shop.catalogue, shop.aliases) : null;
+    const chunk = nn ? nn.chunk : s.chunk;
+    const doubled = !nn && !s.deictic && s.role !== 'add_product' && s.role !== 'stock_query' && s.role !== 'set_price' && hasDoubledNumber(s.chunk.raw);
     // "idha" / "this": nothing to match by words; the camera (or a clarification) names the product.
-    const candidates = (s.deictic ? [] : matchSegment(s.chunk, shop.catalogue, shop.aliases, { limit: 5 })).flatMap((c) => {
+    const candidates = (s.deictic ? [] : matchSegment(chunk, shop.catalogue, shop.aliases, { limit: 5 })).flatMap((c) => {
       const item = shop.byId.get(c.shop_product_id);
       if (!item) return [];
-      const { qty, unit } = resolveLineQuantity(s.chunk, item);
+      const { qty, unit } = resolveLineQuantity(chunk, item);
       return [{ ...c, qty, unit, price_paise: item.price_paise }];
     });
+    if (nn) {
+      // The named item first; other words said ("maska chaska") or two leftover numbers: not certain.
+      const at = candidates.findIndex((c) => c.shop_product_id === nn.item.shop_product_id);
+      if (at > 0) candidates.unshift(...candidates.splice(at, 1));
+      if (nn.extra.length || nn.doubt) {
+        for (const c of candidates) {
+          delete c.locked;
+          c.score = Math.min(c.score, 0.7);
+        }
+      }
+    }
+    if (doubled && !opts.scan) {
+      // Counter / non-scan receipts: never locked, never shown to the text model as a quantity
+      // (scan mode has its own doubt handling, scan.ts).
+      for (const c of candidates) {
+        delete c.locked;
+        c.score = Math.min(c.score, 0.7);
+      }
+    }
     // A new product spoken with a pack size ("Good Day 200 g") is not the stocked 100 g pack: never locked onto it.
     const np = s.new_product;
     if (np && np.pack_size !== null && np.unit) {
@@ -86,11 +111,13 @@ export function buildSegments(transcript: string, shop: ShopLang, opts: BuildOpt
       }
     }
     // A stock question has no quantity to doubt; a receipt may be larger than any sale.
-    const qty_suspect = s.role !== 'stock_query' && s.role !== 'set_price' && s.role !== 'add_product' && isSuspectQuantity(s.chunk.quantity, s.role === 'receive_stock' ? MAX_RECEIVE_QTY : MAX_ITEM_QTY);
-    const weak = !qty_suspect && s.chunk.product_phrase.length > 0 && (candidates[0]?.score ?? 0) < WEAK_SCORE;
-    if (candidates.length === 0 && s.chunk.product_phrase && s.role !== 'add_product') {
+    const qty_suspect =
+      ((doubled || nn?.doubt === true) && !opts.scan) ||
+      (s.role !== 'stock_query' && s.role !== 'set_price' && s.role !== 'add_product' && isSuspectQuantity(chunk.quantity, s.role === 'receive_stock' ? MAX_RECEIVE_QTY : MAX_ITEM_QTY));
+    const weak = !qty_suspect && chunk.product_phrase.length > 0 && (candidates[0]?.score ?? 0) < WEAK_SCORE;
+    if (candidates.length === 0 && chunk.product_phrase && s.role !== 'add_product') {
       // Nothing above the normal floor: keep whatever faint matches exist as chips of last resort.
-      for (const c of matchSegment(s.chunk, shop.catalogue, shop.aliases, { limit: 3, minScore: 0.05 })) {
+      for (const c of matchSegment(chunk, shop.catalogue, shop.aliases, { limit: 3, minScore: 0.05 })) {
         if (!loose.some((o) => o.shop_product_id === c.shop_product_id)) loose.push({ shop_product_id: c.shop_product_id, label: c.label });
       }
     }
@@ -98,11 +125,13 @@ export function buildSegments(transcript: string, shop: ShopLang, opts: BuildOpt
       type: 'item',
       index,
       raw: s.raw,
-      quantity: s.chunk.quantity,
-      size_hint: s.chunk.size_hint,
+      quantity: chunk.quantity,
+      size_hint: chunk.size_hint,
       candidates,
-      product_phrase: s.chunk.product_phrase,
+      product_phrase: chunk.product_phrase,
       ...(qty_suspect ? { qty_suspect } : {}),
+      ...((doubled && !opts.scan) || nn?.doubt ? { qty_doubt: true as const } : {}),
+      ...(nn ? { number_named: true as const } : {}),
       ...(weak ? { weak } : {}),
       ...(s.role ? { role: s.role } : {}),
       ...(s.price_paise !== undefined ? { price_paise: s.price_paise } : {}),

@@ -400,7 +400,7 @@ function splitItems(words: string[]): string[][] {
   return chunks;
 }
 
-function emitItems(buf: string[], out: Segment[], role: ItemRole | null): void {
+function emitItems(buf: string[], out: Segment[], role: ItemRole | null, owner = true): void {
   if (buf.length === 0) return;
   for (const words of splitItems(buf)) {
     const raw = words.join(' ');
@@ -408,8 +408,12 @@ function emitItems(buf: string[], out: Segment[], role: ItemRole | null): void {
     const hasContent = chunk.normalised.length > 0;
     if (!hasContent) continue;
     const named = chunk.product_phrase.split(' ').filter(Boolean);
-    const deictic = role === 'receive_stock' && named.length > 0 && named.every(isDeicticWord);
-    if (deictic) out.push({ type: 'item', raw, chunk: { ...chunk, product_phrase: '' }, role, deictic: true });
+    // A bill item named only by "idhu" / "this" ("idhu pathu bill 1 add pannikko" at the counter) is
+    // flagged too: there is nothing to match, the owner is asked which item (validate.ts).
+    const deictic =
+      named.length > 0 &&
+      ((role === 'receive_stock' && named.every(isDeicticWord)) || (role === null && owner && named.every((w) => isDeicticWord(w) && w !== 'it')));
+    if (deictic) out.push({ type: 'item', raw, chunk: { ...chunk, product_phrase: '' }, ...(role ? { role } : {}), deictic: true });
     else out.push(role ? { type: 'item', raw, chunk, role } : { type: 'item', raw, chunk });
   }
 }
@@ -574,7 +578,9 @@ export function segmentUtterance(text: string, opts: SegmentOptions = {}): Segme
     let role: ItemRole | null = null;
     if (!whole) {
       // "idha add panniko": add THIS (the camera names it) is a stock receipt too (round 4, owner).
-      const deicticAdd = owner && cl.some(isDeicticWord) && cl.some((w) => DEICTIC_ADD.has(w));
+      // "idhu pathu bill 1 add pannikko" names a bill: an add to that bill, not a stock receipt.
+      const namesBill = cl.some((w, k) => BILL_WORDS.has(w) && billNumber(cl[k + 1], cl[k + 2]) !== null);
+      const deicticAdd = owner && !namesBill && cl.some(isDeicticWord) && cl.some((w) => DEICTIC_ADD.has(w));
       const drop = scanReceipt ? null : isReceivePiece(cl) || deicticAdd ? RECEIVE_DROP : isStockQueryPiece(cl) ? QUERY_DROP : null;
       if (drop === RECEIVE_DROP) {
         role = 'receive_stock';
@@ -590,7 +596,7 @@ export function segmentUtterance(text: string, opts: SegmentOptions = {}): Segme
 
     let buf: string[] = [];
     const flush = (): void => {
-      emitItems(buf, out, role);
+      emitItems(buf, out, role, owner);
       buf = [];
     };
     let i = 0;

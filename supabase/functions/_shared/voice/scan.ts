@@ -333,7 +333,8 @@ export function prepareScan(
 
   // Doubled numbers ("Parle-G fifty fifty") are never a quantity.
   for (const s of segs) {
-    if (!isReceipt(s)) continue;
+    // "Britannia fifty fifty" = the shop's "Britannia 50-50" (segments.ts): the numbers are its name.
+    if (!isReceipt(s) || s.number_named) continue;
     const n = repeatedNumber(s.raw);
     if (n === null) continue;
     setDoubt(s);

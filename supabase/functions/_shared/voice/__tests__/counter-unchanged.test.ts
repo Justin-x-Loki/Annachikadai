@@ -37,12 +37,20 @@ it('counter utterances: byte-identical intents and echo to 72f7370', async () =>
   // New-item reply fix (case 3): an utterance that says "new item" (strict counter phrases) is now a
   // new-item card at the counter. Only those expectations changed; every other utterance is still
   // byte-identical to the 72f7370 baseline (the baseline file itself is untouched).
-  const isNew = (key: string): boolean => detectNewItem(key.split('|').slice(2).join('|'), { strict: true }) !== null;
+  // Reliability fixes (finale): the utterances in RELIABILITY_CHANGED changed on purpose (fixes 1, 2,
+  // 4); they are checked one by one below. Every other utterance is still byte-identical.
+  const textOf = (key: string): string => key.split('|').slice(2).join('|');
+  const isNew = (key: string): boolean => detectNewItem(textOf(key), { strict: true }) !== null || textOf(key) in RELIABILITY_CHANGED;
   const keep = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([k]) => !isNew(k)));
   expect(JSON.stringify(keep(out), null, 1)).toBe(JSON.stringify(keep(BASELINE), null, 1));
   const changed = COUNTER_UTTERANCES.filter((t) => detectNewItem(t, { strict: true }) !== null);
   expect(changed).toEqual(NEW_ITEM_UTTERANCES);
   for (const [k, v] of Object.entries(out)) {
+    const check = RELIABILITY_CHANGED[textOf(k)];
+    if (check) {
+      check((v as { intents: Intent[] }).intents, k);
+      continue;
+    }
     if (!isNew(k)) continue;
     const { intents } = v as { intents: Intent[] };
     expect(intents, k).toHaveLength(1);
@@ -67,3 +75,29 @@ const NEW_ITEM_UTTERANCES = [
   'Add a new item for this barcode please.',
   'naya saman Tiger biscuit, anju rubai, irupadhu packet',
 ];
+
+const types = (intents: readonly Intent[]) => intents.map((i) => i.type);
+const ask = (intents: readonly Intent[]) => intents.find((i): i is Extract<Intent, { type: 'ask_clarification' }> => i.type === 'ask_clarification');
+
+/** Reliability fixes: counter utterances whose result changed on purpose, each with its new check.
+ *  Before -> after (and why) is listed in /home/claude/repo/handoff-reliability.md. */
+const RELIABILITY_CHANGED: Record<string, (intents: Intent[], key: string) => void> = {
+  // Fix 1: a doubled number is never a quantity. Main catalogue: same question, the text model is no
+  // longer asked (llm 1 -> 0). Scan catalogue: was add_items 50 x Good Day (the production bug).
+  'Britannia fifty fifty': (intents, k) => {
+    expect(types(intents), k).toEqual(['ask_clarification']);
+    expect(ask(intents)!.question, k).toBe('Which one did you mean?');
+    expect(ask(intents)!.qty, k).toBeUndefined();
+  },
+  // Fix 2 (+ "this" at the counter): "bill one" / "bill onnukku" name the bill, so the chip adds the
+  // number heard to that bill (was: a stock receipt chip, and "onnukku" asked as an unknown item).
+  'add ten of these to bill one': (intents, k) => {
+    expect(types(intents), k).toEqual(['ask_clarification', 'switch_bill']);
+    expect(ask(intents), k).toMatchObject({ question: 'Which item is it? Please say the item name.', then: 'add_items', qty: 10 });
+  },
+  'idhu pathu bill onnukku add pannikko': (intents, k) => {
+    expect(types(intents), k).toEqual(['ask_clarification', 'switch_bill']);
+    expect(intents[1], k).toEqual({ type: 'switch_bill', bill_no: 1 });
+    expect(ask(intents), k).toMatchObject({ question: 'Which item is it? Please say the item name.', then: 'add_items', qty: 10 });
+  },
+};

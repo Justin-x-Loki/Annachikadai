@@ -123,6 +123,8 @@ export interface Pool {
   brands: readonly string[];
   scan: boolean;
   keepNewItems: boolean;
+  /** Bill numbers said as bill references in this utterance ("bill 2", "bill two-la"). */
+  billNumbers: Set<number>;
 }
 
 interface SegList {
@@ -199,6 +201,11 @@ function buildPool(input: ValidateInput): Pool {
     brands: input.brands ?? [],
     scan: input.scan === true,
     keepNewItems: input.keepNewItems === true,
+    billNumbers: new Set(
+      segments.flatMap((s) =>
+        s.type === 'command' && (s.command.kind === 'switch_bill' || s.command.kind === 'close_bill' || s.command.kind === 'cancel_bill') && s.command.bill_no ? [s.command.bill_no as number] : [],
+      ),
+    ),
   };
 }
 
@@ -352,7 +359,7 @@ function fixAddItems(args: Record<string, unknown>, pool: Pool, mode: VoiceMode,
         }),
       );
     } else if (pool.labels.has(it.shop_product_id)) {
-      items.push(it);
+      items.push(billNumberQty(pool, it, notes));
     } else {
       const weak = pool.digest?.has(it.shop_product_id) ? claimWeak(pool, it.spoken) : undefined;
       if (weak) {
@@ -401,6 +408,21 @@ function fixAddItems(args: Record<string, unknown>, pool: Pool, mode: VoiceMode,
   // Items we had to drop still deserve a question, so the speaker is not silently ignored.
   if (rejected) out.push(clarification(pool, { hintIds: rejectedIds, phrase: rejectedPhrase }));
   return out;
+}
+
+/**
+ * Reliability fix 1 (production: "Bill two-la … Britannia fifty fifty one" came back as 2 packs): a
+ * number consumed as a bill reference ("bill N") is not available as a quantity. When the model's
+ * quantity equals such a bill number and the words of the item's segment said otherwise (another
+ * number, or none at all), the words win: the segment's own line quantity.
+ */
+function billNumberQty<T extends { shop_product_id: string; qty: number }>(pool: Pool, it: T, notes: string[]): T {
+  if (pool.billNumbers.size === 0 || !pool.billNumbers.has(it.qty)) return it;
+  const lists = pool.lists.filter((l) => !l.role && l.candidates.some((c) => c.shop_product_id === it.shop_product_id));
+  const line = lists[0]?.candidates.find((c) => c.shop_product_id === it.shop_product_id);
+  if (!line || lists.some((l) => l.explicitQty && l.spokenQty === it.qty) || line.qty === it.qty) return it;
+  notes.push(`add_items: quantity ${it.qty} for ${it.shop_product_id} is the bill number said, not a quantity; ${line.qty} from the words`);
+  return { ...it, qty: line.qty };
 }
 
 /** Turns one proposed call into a validated intent, or null (caller downgrades to a clarification). */
@@ -510,7 +532,10 @@ function validateCall(call: ProposedCall, input: ValidateInput, pool: Pool, note
           : mode === 'owner' && (args.then === 'query_stock' || args.then === 'receive_stock')
             ? args.then
             : 'add_items',
-      ...(typeof args.qty === 'number' && args.qty > 0 && !qtyTooLarge(args.qty, null) ? { qty: args.qty } : {}),
+      // A bill number said as "bill N" is never the chip's quantity (unless the item's words said it too).
+      ...(typeof args.qty === 'number' && args.qty > 0 && !qtyTooLarge(args.qty, null) && !(pool.billNumbers.has(args.qty) && !pool.lists.some((l) => l.explicitQty && l.spokenQty === args.qty))
+        ? { qty: args.qty }
+        : {}),
       ...(mode === 'owner' && validBillNo(args.bill_no) ? { bill_no: args.bill_no } : {}),
     };
     const parsed = IntentSchema.safeParse(candidate);
@@ -877,13 +902,24 @@ export function validateCalls(input: ValidateInput): ValidateResult {
     }
   }
 
+  // A bill item named only by "idhu" / "this" (no camera at the counter): which item? The chip adds
+  // the number heard to the bill. Never left out silently.
+  if (input.mode === 'owner' && !pool.scan) {
+    for (const l of pool.lists) {
+      if (l.role || !l.deictic) continue;
+      notes.push(`segment ${l.index} "${l.raw}": bill item named only by "this"`);
+      out.push(clarification(pool, { index: l.index, kind: 'name', then: 'add_items', qty: l.explicitQty && !l.suspect ? l.spokenQty : undefined }));
+    }
+  }
+
   // A segment whose number cannot be a quantity ("4821", "500 Maggi") always gets a question, even
   // when the LLM was never asked about it or silently skipped it.
   for (const l of pool.lists) {
     if (!l.suspect || l.role) continue;
     if (out.some((p) => p.intent.type === 'ask_clarification' && p.position === l.index)) continue;
-    notes.push(`segment ${l.index} "${l.raw}": number is not a plausible quantity`);
-    out.push(clarification(pool, { index: l.index, kind: l.candidates.length ? 'quantity' : 'repeat' }));
+    notes.push(`segment ${l.index} "${l.raw}": ${l.doubt ? 'a doubled number is never a quantity' : 'number is not a plausible quantity'}`);
+    // "Britannia fifty fifty" and no item is called "50-50": which item, and how many, are both open.
+    out.push(clarification(pool, { index: l.index, kind: l.doubt ? (l.candidates.length ? 'which' : 'repeat') : l.candidates.length ? 'quantity' : 'repeat' }));
   }
 
   // Merge with deterministic commands in spoken order (stable).

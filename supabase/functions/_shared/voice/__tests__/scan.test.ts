@@ -72,13 +72,15 @@ const ids = (i: Extract<Intent, { type: 'ask_clarification' }>) => i.options.map
 beforeEach(() => clearCatalogueCache());
 
 describe('root cause (counter mode, before the fix had a scan context)', () => {
-  it('REAL_1 without context.mode goes to the text LLM, whose add_items lands on the bill', async () => {
-    const { res, textLlmCalls } = await run(REAL_1, {
+  // Was: the text LLM's add_items (50 Parle-G) landed on the bill. Reliability fix 1: a doubled
+  // number is never a quantity at the counter either, so the model's 50 is not accepted: a question.
+  it('REAL_1 without context.mode: the model\'s 50 x Parle-G never lands on the bill, the owner is asked', async () => {
+    const { res } = await run(REAL_1, {
       scan: false,
       llm: [{ name: 'add_items', args: { items: [{ shop_product_id: 'sp-parle55', qty: 50, unit: 'pcs', spoken: 'Parle-G fifty fifty', confidence: 0.9 }] } }],
     });
-    expect(textLlmCalls).toBe(1);
-    expect(types(res.intents)).toContain('add_items');
+    expect(types(res.intents)).not.toContain('add_items');
+    expect(types(res.intents)).toContain('ask_clarification');
   });
 });
 

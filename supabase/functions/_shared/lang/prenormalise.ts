@@ -284,6 +284,54 @@ export function fixBillHomophones(text: string): string {
 }
 
 // ---------------------------------------------------------------------------------------------
+// 2b. Bill references with case suffixes (reliability fix 2, production log)
+// ---------------------------------------------------------------------------------------------
+
+/** Bill numbers 1..5 as speech-to-text writes them after "bill". "do" is 2 here (only after "bill"). */
+const BILL_REF_NUMBERS: Readonly<Record<string, number>> = {
+  one: 1, onnu: 1, oru: 1, ondru: 1, ek: 1, '1': 1,
+  two: 2, rendu: 2, randu: 2, irandu: 2, rendhu: 2, do: 2, '2': 2,
+  three: 3, moonu: 3, munu: 3, teen: 3, '3': 3,
+  four: 4, naalu: 4, nalu: 4, chaar: 4, char: 4, '4': 4,
+  five: 5, anju: 5, paanch: 5, panch: 5, '5': 5,
+};
+/** Tamil / Hindi case endings on a bill number: "two-la", "twola", "onnukku", "one-ukku", "rendukku",
+ *  "2 ku", "do mein". Longest first so "ukku" wins over "ku". */
+const BILL_SUFFIXES = ['ukkaga', 'kkaga', 'ukku', 'kku', 'ku', 'kaga', 'lae', 'la', 'le', 'il', 'ile', 'ko', 'ke', 'mein', 'me', 'pe', 'par'];
+/** "rendavadhu bill", "doosra bill", "second bill": the n-th bill. */
+const BILL_ORDINALS: Readonly<Record<string, number>> = {
+  first: 1, mudhal: 1, mudhalavadhu: 1, mudhalavathu: 1, modhal: 1, pehla: 1, pehli: 1, pehle: 1, pahla: 1,
+  second: 2, rendavadhu: 2, randavadhu: 2, rendavathu: 2, irandavadhu: 2, doosra: 2, dusra: 2, doosre: 2, dusre: 2, doosri: 2,
+  third: 3, moonavadhu: 3, munavadhu: 3, moonavathu: 3, teesra: 3, tisra: 3, teesre: 3,
+  fourth: 4, naalavadhu: 4, chautha: 4, chauthe: 4,
+  fifth: 5, anjavadhu: 5,
+};
+const altOf = (xs: readonly string[]): string => [...xs].sort((a, b) => b.length - a.length).join('|');
+const SUFFIX_ALT = altOf(BILL_SUFFIXES);
+/** "bill [number|no|nambar] <n><suffix>" / "bill <n> <suffix>". The suffix must end the word. */
+const BILL_SUFFIX_RE = new RegExp(
+  `\\b(bill|bil|beel|pil)(\\s+)(?:(?:number|no\\.?|nambar|numbar)\\s+)?(${altOf(Object.keys(BILL_REF_NUMBERS))})(?:-|\\s+)?(${SUFFIX_ALT})\\b`,
+  'gi',
+);
+/** "bill number two": the "number" word goes (tryBill already skips it; the scan sheet needs it gone). */
+const BILL_NUMBER_WORD_RE = new RegExp(`\\b(bill|bil|beel)\\s+(?:number|no\\.|nambar|numbar)\\s+(?=(?:${altOf(Object.keys(BILL_REF_NUMBERS))})\\b)`, 'gi');
+const BILL_ORDINAL_RE = new RegExp(`\\b(?:the\\s+)?(${altOf(Object.keys(BILL_ORDINALS))})\\s+(?:bill|bil|beel)(?:(?:-|\\s+)?(?:${SUFFIX_ALT}))?\\b`, 'gi');
+
+/**
+ * Bill references as speech-to-text writes them in Tamil / Hindi speech: "Bill two-la", "bill twola",
+ * "bill one-ukku", "bill onnukku", "bill rendukku", "bill 2 ku", "bill do mein", "bill ek mein",
+ * "bill number two", "rendavadhu bill", "doosra bill" -> "bill N" (digits), which segment.ts reads
+ * as a bill command, never as a quantity or part of an item name. Only right after "bill" (or an
+ * ordinal right before it); "two-la" anywhere else is left alone.
+ */
+export function normaliseBillRefs(text: string): string {
+  return text
+    .replace(BILL_ORDINAL_RE, (_m, o: string) => `bill ${BILL_ORDINALS[o.toLowerCase()] as number}`)
+    .replace(BILL_SUFFIX_RE, (_m, b: string, sp: string, n: string) => `${/^bil/i.test(b) ? b : 'bill'}${sp}${BILL_REF_NUMBERS[n.toLowerCase()] as number}`)
+    .replace(BILL_NUMBER_WORD_RE, (_m, b: string) => `${b} `);
+}
+
+// ---------------------------------------------------------------------------------------------
 // 3. Order-code digit runs
 // ---------------------------------------------------------------------------------------------
 
@@ -429,6 +477,7 @@ export function prenormalise(raw: string, opts: PrenormaliseOptions = {}): Preno
   let s = raw;
   s = step('native_script', s, romaniseNativeScript(s));
   s = step('bill_homophone', s, fixBillHomophones(s));
+  s = step('bill_suffix', s, normaliseBillRefs(s));
   s = step('order_code', s, joinOrderCodes(s));
   s = step('word_repair', s, repairWords(s, opts.score));
   return { text: s.replace(/[ \t]+/g, ' ').trim(), raw, changes, native_script };
