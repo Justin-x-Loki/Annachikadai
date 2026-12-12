@@ -159,9 +159,9 @@ export default function ShopScreen() {
   const shown = filtered.slice(0, limit);
 
   const addById = useCallback(
-    (id: string) => {
+    (id: string, qty = 1) => {
       const item = byId.get(id);
-      if (item) cart.getState().add(item, 1);
+      if (item) cart.getState().add(item, qty);
     },
     [byId, cart],
   );
@@ -318,7 +318,8 @@ export default function ShopScreen() {
                   label: o.label,
                 }))}
                 onSelect={(id) => {
-                  addById(id);
+                  // "2 litre oil": the number said goes with the oil picked.
+                  addById(id, clarification.qty);
                   setClarification(null);
                 }}
               />

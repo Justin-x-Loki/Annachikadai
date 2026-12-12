@@ -186,3 +186,54 @@ describe('4: a fraction of a packed item is asked, never billed', () => {
     }
   });
 });
+
+describe('5: an amount that fits no pack is asked; plain "oil" asks which oil', () => {
+  const ids = (i: readonly Intent[]) => asks(i)[0]?.options.map((o) => o.shop_product_id);
+
+  it('"250 ml oil" adds nothing and offers the oils', async () => {
+    const { res, fm } = await runShop('250 ml oil');
+    expect(res.intents).toHaveLength(1);
+    expect(asks(res.intents)[0]).toMatchObject({ question: 'Which oil?', then: 'add_items' });
+    expect(fm.llmCalls()).toBe(0);
+  });
+
+  for (const [t, packs, size] of [
+    ['250 ml Fortune oil', ['fortune1', 'fortune5'], '250 ml'],
+    ['250 ml Fortune Sunflower oil', ['fortune1', 'fortune5'], '250 ml'],
+    ['1.5 litre Gold Winner', ['goldwinner1', 'goldwinner5'], '1.5 L'],
+    ['100 g Parle-G', ['parle56', 'parle130', 'parle250', 'parle800'], '100 g'],
+    ['300 g Maggi', ['maggi70', 'maggi4', 'maggi12'], '300 g'],
+    ['750 g Surf Excel', ['surf500', 'surf1000', 'surf2000'], '750 g'],
+  ] as const)
+    it(`"${t}" asks which pack`, async () => {
+      const { res, fm } = await runShop(t);
+      expect(res.intents).toHaveLength(1);
+      expect(ids(res.intents)).toEqual(packs);
+      expect(asks(res.intents)[0]?.question).toContain(`There is no ${size} pack of `);
+      expect(fm.llmCalls()).toBe(0);
+    });
+
+  it('"oil", "ennai", "tel", "cooking oil", "rendu oil", "2 litre oil": which oil, with the number kept', async () => {
+    for (const [t, qty] of [['oil', undefined], ['ennai', undefined], ['tel', undefined], ['cooking oil', undefined], ['எண்ணெய்', undefined], ['तेल', undefined], ['rendu oil', 2], ['2 litre oil', 2], ['1 litre oil', 1]] as const) {
+      const { res } = await runShop(t);
+      expect(res.intents, t).toHaveLength(1);
+      expect(asks(res.intents)[0]?.question, t).toBe('Which oil?');
+      expect(ids(res.intents)?.length, t).toBeGreaterThan(1);
+      expect(asks(res.intents)[0]?.qty, t).toBe(qty);
+    }
+    expect(ids((await runShop('2 litre oil')).res.intents)).not.toContain('fortune5');
+  });
+
+  it('plain "oil" is never a receipt or a rate of one brand either', async () => {
+    expect(asks((await runShop('oil 10 vandhuchu')).res.intents)[0]).toMatchObject({ then: 'receive_stock' });
+    expect((await runShop('oil rate 170')).res.intents.map((i) => i.type)).toEqual(['ask_clarification']);
+  });
+
+  it('whole packs are billed as before', async () => {
+    for (const [t, id, qty] of [
+      ['1 litre Fortune oil', 'fortune1', 1], ['rendu litre Fortune oil', 'fortune1', 2], ['Fortune oil', 'fortune1', 1], ['half kg Surf Excel', 'surf500', 1],
+      ['2 kg Surf Excel', 'surf2000', 1], ['200 g paneer', 'paneer', 1], ['half litre Idhayam', 'idhayam500', 1], ['coconut oil', 'coconut500', 1], ['Gold Winner oil', 'goldwinner1', 1],
+    ] as const)
+      expect((await runShop(t)).res.intents, t).toMatchObject([{ type: 'add_items', items: [{ shop_product_id: id, qty }] }]);
+  });
+});

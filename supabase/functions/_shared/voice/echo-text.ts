@@ -183,7 +183,7 @@ export type ClarifyKind =
   | 'scan_which_new' | 'scan_hint' | 'scan_bill_qty' | 'scan_bill_point' | 'scan_bill_unknown' | 'scan_bill_only'
   | 'scan_linked' | 'scan_stock_bill' | 'voice_expiry' | 'voice_offer'
   | 'remove_what' | 'remove_which' | 'remove_qty' | 'remove_absent' | 'remove_empty'
-  | 'packets';
+  | 'packets' | 'which_pack' | 'which_oil';
 
 const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
   en: {
@@ -213,6 +213,8 @@ const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
     remove_absent: '{item} is not on Bill {n}. Nothing was removed.',
     remove_empty: 'Bill {n} is empty. Nothing to remove.',
     packets: '{item} is sold per packet. How many packets?',
+    which_pack: 'There is no {size} pack of {item}. Which pack?',
+    which_oil: 'Which oil?',
   },
   ta: {
     which: 'எது வேணும்?',
@@ -241,6 +243,8 @@ const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
     remove_absent: '{item} பில் {n}-ல இல்லை. எதுவும் எடுக்கல.',
     remove_empty: 'பில் {n} காலியா இருக்கு. எடுக்க எதுவும் இல்லை.',
     packets: '{item} பாக்கெட் கணக்குல தான். எத்தனை பாக்கெட்?',
+    which_pack: '{item} {size} பாக்கெட் இல்லை. எந்த பாக்கெட்?',
+    which_oil: 'எந்த எண்ணெய்?',
   },
   hi: {
     which: 'कौन सा चाहिए?',
@@ -269,6 +273,8 @@ const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
     remove_absent: '{item} बिल {n} में नहीं है। कुछ नहीं हटाया।',
     remove_empty: 'बिल {n} खाली है। हटाने को कुछ नहीं।',
     packets: '{item} पैकेट में मिलता है। कितने पैकेट?',
+    which_pack: '{item} का {size} वाला पैकेट नहीं है। कौन सा पैकेट?',
+    which_oil: 'कौन सा तेल?',
   },
 };
 

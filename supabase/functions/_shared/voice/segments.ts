@@ -9,7 +9,7 @@ import { parseChunk } from '../lang/normalise.ts';
 import { prenormalise, type PrenormaliseResult } from '../lang/prenormalise.ts';
 import { segmentUtterance } from '../lang/segment.ts';
 import { findNumberNamed, hasDoubledNumber } from './number-names.ts';
-import { packDoubt } from './pack-doubt.ts';
+import { oilChoices, packDoubt } from './pack-doubt.ts';
 import { matchBillLines } from './remove-lines.ts';
 import type { SegmentInfo } from './types.ts';
 import { isSuspectQuantity, MAX_ITEM_QTY, MAX_RECEIVE_QTY, WEAK_SCORE } from './validate.ts';
@@ -94,6 +94,13 @@ export function buildSegments(transcript: string, shop: ShopLang, opts: BuildOpt
       const doubt = s.role ? null : packDoubt(chunk, item, shop.catalogue);
       return [{ ...c, qty, unit, price_paise: item.price_paise, ...(doubt ? { pack_doubt: doubt } : {}) }];
     });
+    // Plain "oil" names no item: the shop's oils are offered, none is certain.
+    const oil = s.deictic || s.role === 'remove' || s.role === 'add_product' ? null : oilChoices(chunk, shop.catalogue, candidates[0]?.shop_product_id);
+    if (oil) {
+      candidates.splice(0, candidates.length, ...oil.items.map((item) => ({
+        shop_product_id: item.shop_product_id, product_id: item.product_id, score: 0.7, label: labelOf(item), source: 'alias_exact' as const, in_stock: item.stock > 0, ...resolveLineQuantity(chunk, item), price_paise: item.price_paise,
+      })));
+    }
     if (nn) {
       // The named item first; other words said ("maska chaska") or two leftover numbers: not certain.
       const at = candidates.findIndex((c) => c.shop_product_id === nn.item.shop_product_id);
@@ -143,7 +150,7 @@ export function buildSegments(transcript: string, shop: ShopLang, opts: BuildOpt
     const onePack = close.length > 1 && top !== undefined && top.score >= PACK_TIE_SCORE && close.every((c) => c && bestItem && familyKey(c) === familyKey(bestItem));
     const certain = !!top && (top.locked === true || onePack);
     const amountDoubt = certain && top.pack_doubt?.kind === 'packets' && onePack ? { ...top.pack_doubt, options: candidates.slice(0, close.length).map((c) => ({ shop_product_id: c.shop_product_id, label: c.label })) } : top?.pack_doubt;
-    const pack_doubt = s.role || s.deictic || qty_suspect || opts.scan ? undefined : (certain ? amountDoubt : undefined);
+    const pack_doubt = s.role || s.deictic || qty_suspect || opts.scan ? undefined : (oil?.doubt ?? (certain ? amountDoubt : undefined));
     // A receipt of "half Maggi" has no number of packets either.
     const part_receipt = s.role === 'receive_stock' && chunk.quantity.explicit && bestItem?.is_loose === false && !Number.isInteger(chunk.quantity.value) && resolveLineQuantity(chunk, bestItem).qty === chunk.quantity.value;
     return {
