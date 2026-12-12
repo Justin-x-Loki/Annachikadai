@@ -100,7 +100,10 @@ Migrations 0015 to 0019 have only been run against a local PostgreSQL 16, not ag
    4-argument `adjust_stock`, `set_expiry`), `create_product`, `set_price` `above_mrp`, and barcodes
    (`products.gtin`, `create_product` with `p_gtin`, `set_product_gtin`). The app keeps working on a
    database without them (settings, expiry and "Add item" then fail with a clear message; barcode
-   chips always say "new item" and saving a barcode fails).
+   chips always say "new item" and saving a barcode fails). Then **0020** (running bill numbers) and
+   **0021** (`stock_batches`: stock by delivery, each with its own expiry; it backfills itself, and
+   `npm run seed -- --reset-demo` rebuilds the batches). The app also runs without 0021: expiry is
+   then one date per item, without quantities.
 4. **Deploy the voice function after the migrations, 0019 included**: `supabase secrets set
    LLM_VISION_MODEL=...` (optional; the default is used when unset), then `supabase functions deploy
    voice`. The new voice function selects `products.gtin` (0019; if the column is missing it falls
