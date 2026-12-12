@@ -6,6 +6,7 @@ import type { ExpiringItem, StockAnswer, StockCount, VoiceContext, VoiceMode } f
 import { formatShortDate } from '../lang/dates.ts';
 import { labelOf } from '../lang/match.ts';
 import { formatINR, lineAmountPaise } from '../money.ts';
+import { sameName } from './alt-rank.ts';
 
 interface Words {
   bill: (n: number) => string;
@@ -44,6 +45,8 @@ interface Words {
   /** Scan to bill: the empty new-item card ("Add a new item for this barcode"). */
   new_item_blank: string;
   is_this: (label: string) => string;
+  /** A new-item card whose first alternative is an item of the same name. */
+  already: (label: string) => string;
   packets: (n: number) => string;
   screen: Record<'counter' | 'orders' | 'stock' | 'settings', string>;
   expiring_head: string;
@@ -82,6 +85,7 @@ const WORDS: Record<Language, Words> = {
     new_item: (d) => `New item: ${d}. Please confirm`,
     new_item_blank: 'New item: say or type its name.',
     is_this: (label) => `Is this ${label}?`,
+    already: (label) => `Already in your shop: ${label}. Add stock to it, or confirm to create a new item.`,
     packets: (n) => `${n} ${n === 1 ? 'packet' : 'packets'}`,
     screen: { counter: 'Opening the counter', orders: 'Opening orders', stock: 'Opening stock', settings: 'Opening settings' },
     expiring_head: 'Expiring soon',
@@ -118,6 +122,7 @@ const WORDS: Record<Language, Words> = {
     new_item: (d) => `புது பொருள்: ${d}. உறுதி செய்யுங்க`,
     new_item_blank: 'புது பொருள்: பெயரைச் சொல்லுங்க, இல்லை டைப் பண்ணுங்க.',
     is_this: (label) => `இது ${label} ஆ?`,
+    already: (label) => `ஏற்கனவே உங்க கடையில இருக்கு: ${label}. அதுக்கு ஸ்டாக் சேருங்க, இல்லை புது பொருளா சேர்க்க உறுதி செய்யுங்க.`,
     packets: (n) => `${n} பாக்கெட்`,
     screen: { counter: 'பில் திரை திறக்கிறேன்', orders: 'ஆர்டர்கள் திறக்கிறேன்', stock: 'ஸ்டாக் திறக்கிறேன்', settings: 'செட்டிங்ஸ் திறக்கிறேன்' },
     expiring_head: 'சீக்கிரம் காலாவதி ஆகுது',
@@ -154,6 +159,7 @@ const WORDS: Record<Language, Words> = {
     new_item: (d) => `नया आइटम: ${d}. कन्फर्म कीजिए`,
     new_item_blank: 'नया आइटम: नाम बोलिए या टाइप कीजिए।',
     is_this: (label) => `क्या यह ${label} है?`,
+    already: (label) => `आपकी दुकान में पहले से है: ${label}. उसमें स्टॉक जोड़िए, या नया आइटम बनाने के लिए कन्फर्म कीजिए।`,
     packets: (n) => `${n} पैकेट`,
     screen: { counter: 'बिल स्क्रीन खोल रहा हूँ', orders: 'ऑर्डर खोल रहा हूँ', stock: 'स्टॉक खोल रहा हूँ', settings: 'सेटिंग्स खोल रहा हूँ' },
     expiring_head: 'जल्द एक्सपायर होंगे',
@@ -402,9 +408,20 @@ export function buildEcho(input: EchoInput): string {
           put('new:', w.new_item_blank);
           break;
         }
-        if (intent.alternatives?.length) {
-          put(`new:${intent.name}`, w.is_this((intent.alternatives[0] as { label: string }).label));
-          break;
+        // The reply describes the CARD; alternatives are on the card only (new-item reply fix). Two
+        // exceptions: an item of the same name already in the shop is said first (confirming would
+        // make a duplicate), and a photo read keeps "Is this <near match>?" (the pack may be it).
+        const first = intent.alternatives?.[0];
+        if (first) {
+          const item = byId.get(first.shop_product_id);
+          if (sameName(intent.name, item?.name ?? first.label, item?.brand ?? null)) {
+            put(`new:${intent.name}`, w.already(first.label));
+            break;
+          }
+          if (intent.source === 'image') {
+            put(`new:${intent.name}`, w.is_this(first.label));
+            break;
+          }
         }
         const size = intent.pack_size ? ` ${intent.pack_size} ${intent.unit === 'l' ? 'L' : (intent.unit ?? '')}`.trimEnd() : '';
         const bits = [`${intent.name}${size}`];

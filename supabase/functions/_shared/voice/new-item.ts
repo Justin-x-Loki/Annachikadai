@@ -28,11 +28,12 @@ import { z } from 'zod';
 
 import { AddProductIntent, PriceSchema, type Choice, type Intent } from '../contracts/intents.ts';
 import type { NewProductDraft } from '../contracts/lang.ts';
-import { UNITS, type Unit } from '../contracts/types.ts';
+import { UNITS, type CatalogueItem, type Unit } from '../contracts/types.ts';
 import { parseSpokenDate } from '../lang/dates.ts';
-import { matchSegment, phoneticKey } from '../lang/match.ts';
+import { labelOf, matchSegment, phoneticKey } from '../lang/match.ts';
 import { parseChunk } from '../lang/normalise.ts';
 import { CURRENCY_WORDS, findExpiryMarker, LOOSE_WORDS, MEASURE_UNITS, MRP_WORDS, PACK_UNITS, PRICE_WORDS, readNumberAt } from '../lang/owner-phrases.ts';
+import { rankAlternatives, type AltCandidate } from './alt-rank.ts';
 import { callLlm, type GenericTool, type LlmConfig, type LlmResult } from './llm.ts';
 import type { ShopLang } from './segments.ts';
 import { brandOf, MAX_RECEIVE_QTY, NEAR_MATCH_SCORE } from './validate.ts';
@@ -327,16 +328,20 @@ export interface NewItemOutcome {
   notes: string[];
 }
 
-/** Up to 3 items of the shop that look like the new name (offered, never picked). */
+/** Up to 3 items of the shop that look like the new name (offered, never picked), ranked by NAME
+ *  (alt-rank.ts): a same-named item first ("britannia 50 50" for "Britannia 50-50"), a bare brand /
+ *  alias hit ("britannia" -> Good Day) after real name matches. */
 function lookAlikes(name: string, shop: ShopLang): Choice[] {
   if (!name.trim()) return [];
-  const out: Choice[] = [];
+  const toCand = (item: CatalogueItem, score: number): AltCandidate => ({ shop_product_id: item.shop_product_id, label: labelOf(item), name: item.name, brand: item.brand ?? null, score });
+  const byId = new Map(shop.catalogue.map((c) => [c.shop_product_id, c]));
+  const matched: AltCandidate[] = [];
   for (const c of matchSegment(parseChunk(name), shop.catalogue, shop.aliases, { limit: 5 })) {
-    if (c.score < NEAR_MATCH_SCORE || out.some((o) => o.shop_product_id === c.shop_product_id)) continue;
-    out.push({ shop_product_id: c.shop_product_id, label: c.label });
-    if (out.length === 3) break;
+    if (c.score < NEAR_MATCH_SCORE) continue;
+    const item = byId.get(c.shop_product_id);
+    matched.push(item ? { ...toCand(item, c.score), label: c.label } : { shop_product_id: c.shop_product_id, label: c.label, name: c.label, brand: null, score: c.score });
   }
-  return out;
+  return rankAlternatives(name, matched, shop.catalogue.map((item) => toCand(item, 0)));
 }
 
 function toIntent(d: NewProductDraft & { expiry: string | null; brand?: string | null }, shop: ShopLang & { brands?: readonly string[] }): Extract<Intent, { type: 'add_product' }> {

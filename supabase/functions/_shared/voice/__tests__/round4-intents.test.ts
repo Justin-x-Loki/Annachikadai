@@ -330,8 +330,12 @@ describe('echo strings (ta / hi / en)', () => {
     expect(echo([ap])).toBe('New item: Tiger biscuit, ₹5, 20 packets. Please confirm');
     expect(echo([ap], 'ta')).toBe('புது பொருள்: Tiger biscuit, ₹5, 20 பாக்கெட். உறுதி செய்யுங்க');
     expect(echo([ap], 'hi')).toBe('नया आइटम: Tiger biscuit, ₹5, 20 पैकेट. कन्फर्म कीजिए');
-    expect(echo([{ ...ap, alternatives: [{ shop_product_id: 'sp-surf500', label: 'Surf Excel 500 g' }] } as Intent])).toBe('Is this Surf Excel 500 g?');
-    expect(echo([{ ...ap, alternatives: [{ shop_product_id: 'sp-surf500', label: 'Surf Excel 500 g' }] } as Intent], 'hi')).toBe('क्या यह Surf Excel 500 g है?');
+    // New-item reply fix: a voice card's alternatives are shown on the card, not spoken (was "Is this
+    // Surf Excel 500 g?"); a photo read still asks.
+    expect(echo([{ ...ap, alternatives: [{ shop_product_id: 'sp-surf500', label: 'Surf Excel 500 g' }] } as Intent])).toBe('New item: Tiger biscuit, ₹5, 20 packets. Please confirm');
+    expect(echo([{ ...ap, alternatives: [{ shop_product_id: 'sp-surf500', label: 'Surf Excel 500 g' }] } as Intent], 'hi')).toBe('नया आइटम: Tiger biscuit, ₹5, 20 पैकेट. कन्फर्म कीजिए');
+    expect(echo([{ ...ap, source: 'image', alternatives: [{ shop_product_id: 'sp-surf500', label: 'Surf Excel 500 g' }] } as Intent])).toBe('Is this Surf Excel 500 g?');
+    expect(echo([{ ...ap, source: 'image', alternatives: [{ shop_product_id: 'sp-surf500', label: 'Surf Excel 500 g' }] } as Intent], 'hi')).toBe('क्या यह Surf Excel 500 g है?');
   });
 
   it('receive with expiry', () => {

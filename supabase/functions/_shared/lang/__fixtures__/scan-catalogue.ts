@@ -59,3 +59,9 @@ export function scanAliases(): Alias[] {
     alias('parle', 'parle130'), alias('parle g', 'parle130'), alias('biscuit', 'parle130'),
   ];
 }
+
+/** New-item reply fix, case 2: the live shop's owner-created item "britannia 50 50" (pack 100 g, no
+ *  brand set). `name` lets a test use either spelling ("britannia 50 50" / "Britannia 50-50"). */
+export function ownBritannia5050(name = 'britannia 50 50'): CatalogueItem {
+  return { ...item('own5050', name, 'Britannia', 'snacks', 100, 'g', 1000), brand: null };
+}

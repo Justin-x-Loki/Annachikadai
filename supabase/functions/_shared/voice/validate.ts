@@ -15,6 +15,7 @@
 //    with a role (stock question, stock receipt; owner mode) are resolved here without the LLM:
 //    query_stock for a usable match, receive_stock only for a locked match with a spoken quantity,
 //    anything less certain becomes a clarification whose `then` says what the chip should do.
+import { rankAlternatives } from './alt-rank.ts';
 import type { ItemRole, NewProductDraft, ParsedQuantity } from '../contracts/lang.ts';
 import type { Language, Unit } from '../contracts/types.ts';
 import {
@@ -810,7 +811,13 @@ function newProductIntents(
     if (intents.length === 0) intents.push(clarification(pool, { index: l.index, then: 'receive_stock', kind: 'quantity', first: { shop_product_id: best.shop_product_id, label: best.label } }));
     return { intents, single: { id: best.shop_product_id } };
   }
-  const near = optionsFrom(l.candidates.filter((c) => c.score >= NEAR_MATCH_SCORE)).slice(0, MAX_NEAR_MATCHES);
+  // Ranked by name (alt-rank.ts): a same-named item first, a bare brand / alias hit last.
+  const near = rankAlternatives(
+    d.name,
+    l.candidates.filter((c) => c.score >= NEAR_MATCH_SCORE).map((c) => ({ shop_product_id: c.shop_product_id, label: c.label, name: c.label, brand: brandOf(c.label, pool.brands), score: c.score })),
+    [],
+    MAX_NEAR_MATCHES,
+  );
   const okPrice = (p: number | null): number | null => (p !== null && PriceSchema.safeParse(p).success ? p : null);
   const candidate = {
     type: 'add_product' as const,
