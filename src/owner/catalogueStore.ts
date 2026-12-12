@@ -14,6 +14,9 @@ export interface OwnerCatalogueState {
   /** Resolves to the index once loaded; voice replies wait on it. */
   ready: Promise<CatalogueIndex>;
   error: string | null;
+  /** When this device last loaded the catalogue or changed an item / a rate (epoch ms). Sent with
+   *  every voice request, so the voice server does not answer from an older copy. */
+  changedAt: number | null;
   load(shopId: Uuid | null): Promise<CatalogueIndex>;
   /** Re-fetch the current shop's catalogue (after a price change or a new item). Keeps the old
    *  rows on screen until the new ones arrive. */
@@ -29,12 +32,13 @@ export const useOwnerCatalogue = create<OwnerCatalogueState>((set, get) => ({
   index: empty,
   ready: Promise.resolve(empty),
   error: null,
+  changedAt: null,
 
   load(shopId) {
     if (shopId === get().shopId && get().items.length > 0) return get().ready;
     const mine = ++seq;
     if (!shopId) {
-      set({ shopId: null, items: [], index: empty, ready: Promise.resolve(empty), error: null });
+      set({ shopId: null, items: [], index: empty, ready: Promise.resolve(empty), error: null, changedAt: null });
       return get().ready;
     }
     const ready = getCatalogue(shopId).then(
@@ -48,7 +52,7 @@ export const useOwnerCatalogue = create<OwnerCatalogueState>((set, get) => ({
         return empty;
       },
     );
-    set({ shopId, ready, ...(shopId !== get().shopId ? { items: [], index: empty } : {}) });
+    set({ shopId, ready, changedAt: Date.now(), ...(shopId !== get().shopId ? { items: [], index: empty } : {}) });
     return ready;
   },
 
@@ -64,7 +68,7 @@ export const useOwnerCatalogue = create<OwnerCatalogueState>((set, get) => ({
       },
       () => get().index,
     );
-    set({ ready });
+    set({ ready, changedAt: Date.now() });
     return ready;
   },
 }));

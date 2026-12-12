@@ -60,6 +60,8 @@ export default function ShopScreen() {
   const { shopId } = useLocalSearchParams<{ shopId: string }>();
   const [shop, setShop] = useState<Shop | null>(null);
   const [catalogue, setCatalogue] = useState<CatalogueItem[] | null>(null);
+  /** When this list was loaded: the voice server must not answer from an older copy. */
+  const [loadedAt, setLoadedAt] = useState<number | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
@@ -85,11 +87,13 @@ export default function ShopScreen() {
     if (!shopId) return;
     cart.getState().setShop(shopId);
     let cancelled = false;
+    const startedAt = Date.now();
     Promise.all([getShop(shopId), getCatalogue(shopId)])
       .then(([s, items]) => {
         if (cancelled) return;
         setShop(s);
         setCatalogue(items);
+        setLoadedAt(startedAt);
         // No language chosen on this device yet: use the shop's first language.
         if (s) setUiLanguage(resolveCustomerLanguage(s.languages));
       })
@@ -188,6 +192,7 @@ export default function ShopScreen() {
     mode: 'customer' as const,
     shop_id: shopId,
     context: {
+      ...(loadedAt !== null ? { catalogue_changed_at: loadedAt } : {}),
       open_bills: [],
       cart: cart
         .getState()

@@ -263,7 +263,7 @@ export async function runPipeline(args: {
   // the shop's brands are appended when the catalogue is already warm.
   const warm = peekCatalogue(req.shop_id);
   const profileP = authorise(client, userId, req);
-  const catP = timed(loadCatalogue(client, req.shop_id));
+  const catP = timed(loadCatalogue(client, req.shop_id, req.context.catalogue_changed_at));
   const sttP: Promise<{ value: SttResult; ms: number } | null> = req.audio_base64
     ? timed(
         transcribe({

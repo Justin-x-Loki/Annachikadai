@@ -60,6 +60,13 @@ describe('request fields', () => {
     expect(ownerVoiceRequest().context?.last_action).toEqual(useOwnerVoice.getState().lastAction);
   });
 
+  it('sends when the catalogue last changed on this device (catalogue_changed_at), and nothing before a load', () => {
+    useOwnerCatalogue.setState({ changedAt: null });
+    expect(ownerVoiceRequest().context).not.toHaveProperty('catalogue_changed_at');
+    useOwnerCatalogue.setState({ changedAt: 1234 });
+    expect(ownerVoiceRequest().context?.catalogue_changed_at).toBe(1234);
+  });
+
   it('speaks the server echo in reply_language (the UI language), not the detected one', async () => {
     invokeVoice.mockResolvedValue(reply([{ type: 'navigate', screen: 'stock' }], 'ஸ்டாக்', { language: 'hi-IN', reply_language: 'ta' }));
     await useOwnerVoice.getState().sendText('stock dikhao');

@@ -5,6 +5,12 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Alias, CatalogueItem, Language, Unit } from '../contracts/types.ts';
 
 export const CATALOGUE_TTL_MS = 60_000;
+/**
+ * The app's `catalogue_changed_at` is a device clock, this module's is the server's. A change less
+ * than this long before the copy was read still refetches once, so a device clock that runs behind is
+ * covered; a clock that runs ahead refetches once per value, not on every request (`covers`).
+ */
+export const CLOCK_SKEW_MS = 60_000;
 const PAGE = 1000;
 
 export interface ShopCatalogue {
@@ -16,8 +22,19 @@ export interface ShopCatalogue {
   loadedAt: number;
 }
 
-const cache = new Map<string, ShopCatalogue>();
-const inflight = new Map<string, Promise<ShopCatalogue>>();
+/** When a read of the shop started, and the `catalogue_changed_at` values known by then: the copy has those changes. */
+interface ReadInfo {
+  startedAt: number;
+  covers: readonly number[];
+}
+const cache = new Map<string, ReadInfo & { shop: ShopCatalogue }>();
+const inflight = new Map<string, ReadInfo & { promise: Promise<ShopCatalogue> }>();
+const MAX_COVERS = 50;
+
+/** Does a read include the change the app made at `changedAt`? */
+function includes(read: ReadInfo, changedAt: number | undefined): boolean {
+  return changedAt === undefined || read.covers.includes(changedAt) || changedAt + CLOCK_SKEW_MS <= read.startedAt;
+}
 
 export function clearCatalogueCache(): void {
   cache.clear();
@@ -26,7 +43,7 @@ export function clearCatalogueCache(): void {
 
 /** Synchronous look at the cache: lets STT use keyterms only when the catalogue is already warm. */
 export function peekCatalogue(shopId: string, now = Date.now()): ShopCatalogue | null {
-  const hit = cache.get(shopId);
+  const hit = cache.get(shopId)?.shop;
   return hit && now - hit.loadedAt < CATALOGUE_TTL_MS ? hit : null;
 }
 
@@ -134,19 +151,29 @@ async function fetchShop(client: SupabaseClient, shopId: string): Promise<ShopCa
   };
 }
 
-export async function loadCatalogue(client: SupabaseClient, shopId: string, now = Date.now()): Promise<ShopCatalogue> {
+/**
+ * The shop's catalogue: the cached copy while it is under 60 s old, unless the app changed something
+ * after that copy was read (`changedAt`, the request's `catalogue_changed_at`).
+ */
+export async function loadCatalogue(client: SupabaseClient, shopId: string, changedAt?: number, now = Date.now()): Promise<ShopCatalogue> {
   const hit = peekCatalogue(shopId, now);
-  if (hit) return hit;
+  const cached = cache.get(shopId);
+  if (hit && cached && includes(cached, changedAt)) return hit;
   const pending = inflight.get(shopId);
-  if (pending) return pending;
-  const p = fetchShop(client, shopId)
-    .then((c) => {
-      cache.set(shopId, c);
-      return c;
+  if (pending && includes(pending, changedAt)) return pending.promise;
+  const known = pending?.covers ?? cached?.covers ?? [];
+  const read: ReadInfo = { startedAt: now, covers: changedAt === undefined ? known : [...known, changedAt].slice(-MAX_COVERS) };
+  const promise = fetchShop(client, shopId)
+    .then((shop) => {
+      // A slower read that started earlier never replaces a newer copy.
+      if ((cache.get(shopId)?.startedAt ?? 0) <= read.startedAt) cache.set(shopId, { ...read, shop });
+      return shop;
     })
-    .finally(() => inflight.delete(shopId));
-  inflight.set(shopId, p);
-  return p;
+    .finally(() => {
+      if (inflight.get(shopId)?.promise === promise) inflight.delete(shopId);
+    });
+  inflight.set(shopId, { ...read, promise });
+  return promise;
 }
 
 /**

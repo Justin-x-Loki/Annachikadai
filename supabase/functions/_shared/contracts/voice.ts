@@ -22,6 +22,13 @@ export const VoiceContextSchema = z.object({
    * can open an empty new-item card (add_product with name '').
    */
   scan_target: z.enum(['bill', 'stock']).optional().catch(undefined),
+  /**
+   * When the app last loaded its catalogue, added an item or changed a rate (epoch ms, device clock).
+   * The function re-reads the shop's catalogue when its cached copy is older, so an item added seconds
+   * ago can be billed at once (voice/catalogue-cache.ts). Optional and lenient: absent or malformed =
+   * the plain 60 s cache; older servers ignore it.
+   */
+  catalogue_changed_at: z.number().int().positive().optional().catch(undefined),
   /** Owner mode: the sticky bill, or null when none is active. */
   active_bill: BillNoSchema.nullable().optional(),
   open_bills: z.array(BillNoSchema).default([]),

@@ -346,6 +346,7 @@ export function ownerVoiceRequest(): Omit<VoiceRequest, 'audio_base64' | 'audio_
   const pending = scan ? scanPending() : null;
   const ask = useOwnerVoice.getState().proposal?.ask;
   const values = cardValues();
+  const changedAt = useOwnerCatalogue.getState().changedAt;
   return {
     ...(barcode ? { barcode } : {}),
     mode: 'owner',
@@ -361,6 +362,7 @@ export function ownerVoiceRequest(): Omit<VoiceRequest, 'audio_base64' | 'audio_
       // Voice new item: this app opens an empty card at the counter; `ask` = the card's open question;
       // `values` = the open card as it is now (one sentence may fill several of its fields).
       new_item: { card: true as const, ...(ask ? { ask } : {}), ...(values ? { values } : {}) },
+      ...(changedAt !== null ? { catalogue_changed_at: changedAt } : {}),
       active_bill: s.active,
       open_bills: open,
       bill_lines: open.map((n) => ({
