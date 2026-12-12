@@ -11,7 +11,7 @@ import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-nativ
 
 import { Icon } from './Icon';
 import { nativeDriver } from './motion';
-import { colors, fontSize, radius, shadow, space, fonts } from './theme';
+import { colors, fontSize, radius, shadow, space, fonts, ms } from './theme';
 
 type ToastKind = 'info' | 'error';
 export interface ToastOptions {
@@ -150,8 +150,8 @@ const styles = StyleSheet.create({
   },
   hostTop: { bottom: undefined, top: 10 },
   action: {
-    minHeight: 56,
-    minWidth: 72,
+    minHeight: ms(56),
+    minWidth: ms(72),
     marginLeft: space.sm,
     paddingHorizontal: space.md,
     borderRadius: radius.pill,
@@ -176,9 +176,9 @@ const styles = StyleSheet.create({
     maxWidth: 640,
   },
   iconWrap: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: ms(34),
+    height: ms(34),
+    borderRadius: ms(17),
     alignItems: 'center',
     justifyContent: 'center',
   },

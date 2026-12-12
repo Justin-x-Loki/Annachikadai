@@ -21,7 +21,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import type { Unit } from '@shared/contracts/types.ts';
 
 import { useT } from '@/lib/i18n';
-import { ChoiceChips, colors, fonts, fontSize, Icon, PressableScale, radius, space } from '@/ui';
+import { ChoiceChips, colors, fonts, fontSize, Icon, PressableScale, radius, space, ms } from '@/ui';
 
 import { CameraSheet, type CameraSheetHandle } from './CameraSheet';
 import { useOwnerCatalogue } from './catalogueStore';
@@ -214,8 +214,8 @@ const styles = StyleSheet.create({
     gap: 2,
     maxWidth: '100%',
     paddingHorizontal: space.md,
-    paddingVertical: 10,
-    minHeight: 44,
+    paddingVertical: ms(10),
+    minHeight: ms(44),
     borderRadius: radius.lg,
     backgroundColor: 'rgba(8,58,68,0.92)',
   },

@@ -35,6 +35,7 @@ import {
   space,
   type IconName,
   fonts,
+  ms,
 } from '@/ui';
 import { type MsgKey, t as tr, type TFn, useT } from '@/lib/i18n';
 
@@ -286,13 +287,13 @@ const styles = StyleSheet.create({
   content: { padding: space.md, gap: space.md, width: '100%', maxWidth: 900, alignSelf: 'center' },
   flex: { flex: 1 },
   pickup: { gap: space.md, padding: space.md, borderRadius: radius.lg + 4, overflow: 'hidden' },
-  blob: { position: 'absolute', borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.10)' },
-  blobA: { width: 220, height: 220, top: -100, right: -60 },
+  blob: { position: 'absolute', borderRadius: ms(999), backgroundColor: 'rgba(255,255,255,0.10)' },
+  blobA: { width: ms(220), height: ms(220), top: -100, right: -60 },
   pickupHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm + 4 },
   pickupIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: ms(48),
+    height: ms(48),
+    borderRadius: ms(24),
     backgroundColor: 'rgba(255,255,255,0.22)',
     alignItems: 'center',
     justifyContent: 'center',
@@ -312,8 +313,8 @@ const styles = StyleSheet.create({
   pickupRow: { flexDirection: 'row', gap: space.sm, alignItems: 'center', flexWrap: 'wrap' },
   codeInput: {
     fontFamily: fonts.body,
-    minHeight: 60,
-    width: 160,
+    minHeight: ms(60),
+    width: ms(160),
     borderRadius: radius.md,
     paddingHorizontal: space.md,
     fontSize: fontSize.large + 4,
@@ -362,8 +363,8 @@ const styles = StyleSheet.create({
   },
   itemRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   qty: {
-    minWidth: 34,
-    height: 30,
+    minWidth: ms(34),
+    height: ms(30),
     paddingHorizontal: 6,
     borderRadius: 8,
     backgroundColor: colors.primarySoft,

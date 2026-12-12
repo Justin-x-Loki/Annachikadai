@@ -17,6 +17,7 @@ import {
   space,
   fonts,
   LanguageButtons,
+  ms,
 } from '@/ui';
 import { saveCustomerLanguage, t as tr, useT, useUiLanguage } from '@/lib/i18n';
 
@@ -119,13 +120,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: space.md,
     padding: space.md,
-    minHeight: 104,
+    minHeight: ms(104),
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
   },
-  icon: { width: 64, height: 64, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  icon: { width: ms(64), height: ms(64), borderRadius: ms(20), alignItems: 'center', justifyContent: 'center' },
   text: { flex: 1, gap: 4 },
   name: {
     fontFamily: fonts.body,
@@ -141,9 +142,9 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   go: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: ms(44),
+    height: ms(44),
+    borderRadius: ms(22),
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',

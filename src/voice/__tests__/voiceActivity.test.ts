@@ -2,7 +2,17 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createNoopWakeWord, picovoiceAccessKey } from '../wakeWord';
 import { loadWakeWordEngine } from '../wakeWordLoader';
-import { getVoiceActivity, onVoiceActivity, resetVoiceActivity, setManualCapture, ttsStarted } from '../voiceActivity';
+import {
+  getVoiceActivity,
+  onVoiceActivity,
+  isSpeechMuted,
+  registerSpeechStopper,
+  resetVoiceActivity,
+  setManualCapture,
+  setSpeechMuted,
+  stopAllSpeech,
+  ttsStarted,
+} from '../voiceActivity';
 
 afterEach(() => {
   resetVoiceActivity();
@@ -39,5 +49,38 @@ describe('wake word defaults', () => {
     expect(createNoopWakeWord().active).toBe(false);
     expect(picovoiceAccessKey()).toBe('');
     expect(await loadWakeWordEngine()).toEqual({ engine: null, status: 'not_configured' });
+  });
+});
+
+describe('stop speaking', () => {
+  it('cancels every registered voice, even when one throws, and skips unregistered ones', () => {
+    const a = vi.fn();
+    const bad = vi.fn(() => {
+      throw new Error('boom');
+    });
+    const gone = vi.fn();
+    const offA = registerSpeechStopper(a);
+    const offBad = registerSpeechStopper(bad);
+    registerSpeechStopper(gone)();
+    stopAllSpeech();
+    expect(a).toHaveBeenCalledTimes(1);
+    expect(bad).toHaveBeenCalledTimes(1);
+    expect(gone).not.toHaveBeenCalled();
+    offA();
+    offBad();
+  });
+});
+
+describe('no talkback', () => {
+  it('turning it on cuts off current speech; turning it off does not', () => {
+    const cancel = vi.fn();
+    const off = registerSpeechStopper(cancel);
+    setSpeechMuted(true);
+    expect(isSpeechMuted()).toBe(true);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    setSpeechMuted(false);
+    expect(isSpeechMuted()).toBe(false);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    off();
   });
 });

@@ -3,8 +3,8 @@
 // Phone: briefing row, the one feedback line with Undo, open-bill switcher + "Add item", the active
 // bill (each line a card with a − / + stepper) and "Close Bill N · ₹X". The talk button lives in the
 // owner layout's dock.
-// Desktop (≥ DESKTOP_MIN_WIDTH): the bill as a table on the left; feedback, briefing and today's
-// recent bills on the right. Item search sits in the owner top bar.
+// Desktop (≥ DESKTOP_MIN_WIDTH): the bill as a table on the left; feedback and briefing on the
+// right. Item search sits in the owner top bar. Closed bills live in the Bills tab (bills.tsx).
 // Voice runs in src/owner/ownerVoice.ts; this screen shows its results and keeps the tap paths.
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
@@ -27,7 +27,6 @@ import { maybeAutoStart, useHandsFree } from '@/owner/handsFree';
 import { useOwnerUi } from '@/owner/ownerUi';
 import { applyTapIntents, useOwnerVoice } from '@/owner/ownerVoice';
 import { stockTag } from '@/owner/stock';
-import { paymentLabel, useToday } from '@/owner/todayStore';
 import { RECEIVE_QTY_CHOICES } from '@/owner/voiceActions';
 import { useSession } from '@/session';
 import {
@@ -48,6 +47,7 @@ import {
   shadow,
   showToast,
   space,
+  ms,
 } from '@/ui';
 
 /** What to say, in the owner's language only (i18n keys). */
@@ -517,7 +517,7 @@ export default function Counter() {
   );
 
   // ---------------------------------------------------------------------------------------------
-  // Desktop: bill on the left, feedback / briefing / recent bills on the right
+  // Desktop: bill on the left, feedback / briefing on the right
   // ---------------------------------------------------------------------------------------------
   if (desktop) {
     return (
@@ -549,7 +549,6 @@ export default function Counter() {
               onToggle={() => setBriefingOpen((o) => !o)}
             />
           ) : null}
-          <RecentBills />
         </View>
       </ScrollView>
     );
@@ -607,41 +606,6 @@ export default function Counter() {
   );
 }
 
-/** Desktop right column: today's closed bills, newest first. */
-function RecentBills() {
-  const bills = useToday((s) => s.bills);
-  const loaded = useToday((s) => s.loaded);
-  const recent = bills.slice(0, 5);
-  const t = useT();
-  return (
-    <View style={[styles.card, shadow.sm]} testID="recent-bills">
-      <Text style={styles.cardTitle}>{t('counter.recentBills')}</Text>
-      {!loaded ? (
-        <Text style={styles.muted}>{t('common.loading')}</Text>
-      ) : recent.length === 0 ? (
-        <Text style={styles.muted}>{t('counter.noBillsToday')}</Text>
-      ) : (
-        recent.map((b, i) => (
-          <View key={b.id} style={[styles.recentRow, i > 0 && styles.recentRowRule]}>
-            <View style={styles.flex}>
-              <Text style={styles.recentTitle}>{t('common.billNo', { n: b.bill_no })}</Text>
-              <Text style={styles.muted}>
-                {t.n('common.item1', 'common.itemN', b.item_count)} ·{' '}
-                {paymentLabel(b.payment_mode)} ·{' '}
-                {new Date(b.created_at).toLocaleTimeString('en-IN', {
-                  hour: 'numeric',
-                  minute: '2-digit',
-                })}
-              </Text>
-            </View>
-            <Text style={styles.recentAmount}>{formatINR(b.total_paise)}</Text>
-          </View>
-        ))
-      )}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   scroll: {
@@ -673,7 +637,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.sm + 4,
-    minHeight: 72,
+    minHeight: ms(72),
     padding: space.sm + 4,
     paddingLeft: space.md,
     borderRadius: radius.lg,
@@ -686,7 +650,7 @@ const styles = StyleSheet.create({
   feedbackText: {
     fontFamily: fonts.body,
     fontSize: fontSize.base,
-    lineHeight: 30,
+    lineHeight: ms(30),
     fontWeight: '600',
     color: colors.onMint,
   },
@@ -700,7 +664,7 @@ const styles = StyleSheet.create({
   undo: {
     flexDirection: 'row',
     gap: space.xs,
-    minHeight: 56,
+    minHeight: ms(56),
     paddingHorizontal: space.sm + 4,
     borderRadius: radius.sm,
     borderWidth: 1,
@@ -753,7 +717,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: space.sm,
     // 56 px: bill tabs are tapped mid-rush (phone fix, round 4).
-    minHeight: 56,
+    minHeight: ms(56),
     paddingHorizontal: space.md,
     borderRadius: radius.sm,
   },
@@ -771,7 +735,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.xs,
-    minHeight: 56,
+    minHeight: ms(56),
     paddingHorizontal: space.md,
     borderRadius: radius.sm,
     backgroundColor: colors.surface,
@@ -840,7 +804,7 @@ const styles = StyleSheet.create({
     paddingTop: space.md,
     backgroundColor: colors.surfaceAlt,
   },
-  closeWide: { minWidth: 360 },
+  closeWide: { minWidth: ms(360) },
   examples: { gap: space.sm, padding: space.md },
   examplesWide: { paddingHorizontal: space.lg, paddingVertical: space.lg },
   examplesHead: {
@@ -858,48 +822,10 @@ const styles = StyleSheet.create({
   },
   exampleEn: { fontFamily: fonts.body, fontSize: fontSize.small, color: colors.textMuted },
 
-  card: {
-    borderRadius: radius.lg,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: space.md,
-    gap: space.sm,
-  },
-  cardTitle: {
-    fontFamily: fonts.body,
-    fontSize: fontSize.small + 2,
-    fontWeight: '700',
-    color: colors.text,
-    paddingBottom: space.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  recentRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: space.sm,
-  },
-  recentRowRule: { borderTopWidth: 1, borderTopColor: colors.surfaceMuted },
-  recentTitle: {
-    fontFamily: fonts.body,
-    fontSize: fontSize.small,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  recentAmount: {
-    fontFamily: fonts.body,
-    fontSize: fontSize.small + 2,
-    fontWeight: '700',
-    color: colors.text,
-    fontVariant: ['tabular-nums'],
-  },
-
   moreToggle: {
     alignSelf: 'center',
-    minHeight: 56,
-    minWidth: 120,
+    minHeight: ms(56),
+    minWidth: ms(120),
     paddingHorizontal: space.md,
     flexDirection: 'row',
     alignItems: 'center',
@@ -926,7 +852,7 @@ const styles = StyleSheet.create({
     gap: space.sm,
     paddingLeft: space.md,
     paddingRight: 4,
-    minHeight: 60,
+    minHeight: ms(60),
     borderRadius: radius.md,
     backgroundColor: colors.surface,
     borderWidth: 1,
@@ -936,20 +862,20 @@ const styles = StyleSheet.create({
     fontFamily: fonts.body,
     flex: 1,
     minWidth: 0,
-    minHeight: 56,
+    minHeight: ms(56),
     fontSize: fontSize.small + 2,
     color: colors.text,
   },
   send: {
-    width: 56,
-    height: 52,
+    width: ms(56),
+    height: ms(52),
     borderRadius: radius.sm,
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
   clearAll: {
-    minHeight: 56,
+    minHeight: ms(56),
     paddingHorizontal: space.md,
     borderRadius: radius.pill,
     borderWidth: 2,

@@ -1,4 +1,4 @@
-// Today's closed bills for the counter: the "N bills · ₹X today" chip and the Recent bills card.
+// Today's closed bills for the owner top bar: the "N bills · ₹X today" chip.
 // Loads when the counter mounts and again whenever the close sheet reports a closed or paid bill.
 import type { Uuid } from '@shared/contracts/types.ts';
 import { create } from 'zustand';

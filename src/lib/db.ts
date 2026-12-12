@@ -10,6 +10,7 @@ import type {
   Uuid,
 } from '@shared/contracts/types.ts';
 
+import { type DayBill, type DayBillItem, istDayRangeIso } from './billDay.ts';
 import type { Database } from './database.types.ts';
 import type {
   ClientRpcArgs,
@@ -182,6 +183,72 @@ export async function getTodayBills(shopId: Uuid): Promise<TodayBill[]> {
 }
 
 const PAGE = 1000;
+
+const DAY_BILL_COLS =
+  'id, bill_no, status, total_paise, payment_mode, created_at, paid_at, ' +
+  'bill_items(name, qty, unit, rate_paise, amount_paise)';
+
+interface DayBillRow {
+  id: string;
+  invoice_no?: number | null;
+  bill_no: number;
+  status: string;
+  total_paise: number;
+  payment_mode: string | null;
+  created_at: string;
+  paid_at: string | null;
+  bill_items: DayBillItem[] | null;
+}
+
+/** Closed bills of one India calendar day (YYYY-MM-DD) with all their lines, newest first. */
+export async function getBillsForDay(shopId: Uuid, ymd: string): Promise<DayBill[]> {
+  const { from, to } = istDayRangeIso(ymd);
+  const fetchAll = async (withInvoiceNo: boolean): Promise<DayBillRow[]> => {
+    const rows: DayBillRow[] = [];
+    for (let at = 0; ; at += PAGE) {
+      const { data, error } = await supabase
+        .from('bills')
+        .select(withInvoiceNo ? `invoice_no, ${DAY_BILL_COLS}` : DAY_BILL_COLS)
+        .eq('shop_id', shopId)
+        .gte('created_at', from)
+        .lt('created_at', to)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .order('id', { referencedTable: 'bill_items', ascending: true })
+        .range(at, at + PAGE - 1);
+      if (error) throw toDbError(error);
+      const page = data as unknown as DayBillRow[];
+      rows.push(...page);
+      if (page.length < PAGE) break;
+    }
+    return rows;
+  };
+  let rows: DayBillRow[];
+  try {
+    rows = await fetchAll(true);
+  } catch (e) {
+    // A database without migration 0020 has no invoice_no column.
+    if (!(e instanceof DbError) || e.code !== '42703') throw e;
+    rows = await fetchAll(false);
+  }
+  return rows.map((b) => ({
+    id: b.id,
+    invoice_no: b.invoice_no ?? null,
+    bill_no: b.bill_no,
+    status: b.status,
+    total_paise: b.total_paise,
+    payment_mode: b.payment_mode,
+    created_at: b.created_at,
+    paid_at: b.paid_at,
+    items: (b.bill_items ?? []).map((i) => ({
+      name: i.name,
+      qty: Number(i.qty),
+      unit: i.unit,
+      rate_paise: i.rate_paise,
+      amount_paise: i.amount_paise,
+    })),
+  }));
+}
 
 export async function getCatalogue(shopId: Uuid): Promise<StockCatalogueItem[]> {
   const items: StockCatalogueItem[] = [];

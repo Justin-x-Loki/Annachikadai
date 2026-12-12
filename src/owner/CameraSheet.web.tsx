@@ -10,7 +10,7 @@ import { Modal, StyleSheet, Text, TextInput, View } from 'react-native';
 import { normalizeGtin } from '@shared/barcode.ts';
 
 import { useT, type MsgKey } from '@/lib/i18n';
-import { colors, fonts, fontSize, Icon, PressableScale, radius, space, useTalkTexts } from '@/ui';
+import { colors, fonts, fontSize, Icon, PressableScale, radius, space, useTalkTexts, ms } from '@/ui';
 import { BarcodeDebouncer } from '@/voice/barcodeDebounce';
 import {
   createBarcodeDetector,
@@ -457,9 +457,9 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   close: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: ms(56),
+    height: ms(56),
+    borderRadius: ms(28),
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(255,255,255,0.18)',
@@ -513,7 +513,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    minHeight: 44,
+    minHeight: ms(44),
     paddingHorizontal: space.md,
     borderRadius: radius.lg,
     borderWidth: 1,
@@ -537,7 +537,7 @@ const styles = StyleSheet.create({
   },
   typeInput: {
     flex: 1,
-    minHeight: 48,
+    minHeight: ms(48),
     paddingHorizontal: space.md,
     borderRadius: radius.md,
     backgroundColor: colors.surface,
@@ -547,7 +547,7 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
   },
   typeUse: {
-    minHeight: 48,
+    minHeight: ms(48),
     paddingHorizontal: space.lg,
     borderRadius: radius.md,
     alignItems: 'center',

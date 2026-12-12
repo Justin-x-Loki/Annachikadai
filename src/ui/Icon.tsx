@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import Svg, { Circle, Line, Path, Polyline, Rect } from 'react-native-svg';
 
-import { colors } from './theme';
+import { colors, ms } from './theme';
 
 const ICONS = {
   mic: (
@@ -88,6 +88,15 @@ const ICONS = {
     </>
   ),
   chevronRight: <Polyline points="9 5 16 12 9 19" />,
+  chevronLeft: <Polyline points="15 5 8 12 15 19" />,
+  bills: (
+    <>
+      <Path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <Polyline points="14 2 14 8 20 8" />
+      <Line x1={8} y1={13} x2={16} y2={13} />
+      <Line x1={8} y1={17} x2={13} y2={17} />
+    </>
+  ),
   send: (
     <>
       <Path d="M22 2L11 13" />
@@ -217,8 +226,8 @@ export interface IconProps {
 export function Icon({ name, size = 24, color = colors.text, strokeWidth = 2.25 }: IconProps) {
   return (
     <Svg
-      width={size}
-      height={size}
+      width={ms(size)}
+      height={ms(size)}
       viewBox="0 0 24 24"
       fill="none"
       stroke={color}

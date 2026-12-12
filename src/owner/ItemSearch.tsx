@@ -15,6 +15,7 @@ import {
   radius,
   shadow,
   space,
+  ms,
 } from '@/ui';
 
 import { useOwnerCatalogue } from './catalogueStore';
@@ -122,7 +123,7 @@ export function ItemSearch({ variant = 'panel', inputRef, autoFocus, onAdded }: 
 }
 
 const styles = StyleSheet.create({
-  barWrap: { width: 340, zIndex: 30 },
+  barWrap: { width: ms(340), zIndex: 30 },
   panelWrap: { gap: space.sm },
   field: {
     flexDirection: 'row',
@@ -130,22 +131,22 @@ const styles = StyleSheet.create({
     gap: space.sm,
     paddingLeft: space.md,
     paddingRight: space.xs,
-    minHeight: 56,
+    minHeight: ms(56),
     borderRadius: radius.sm,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
   },
-  fieldBar: { minHeight: 48, backgroundColor: colors.surfaceAlt },
+  fieldBar: { minHeight: ms(48), backgroundColor: colors.surfaceAlt },
   input: {
     fontFamily: fonts.body,
     flex: 1,
     minWidth: 0,
-    minHeight: 44,
+    minHeight: ms(44),
     fontSize: fontSize.small,
     color: colors.text,
   },
-  clear: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  clear: { width: ms(40), height: ms(40), alignItems: 'center', justifyContent: 'center' },
   results: {
     borderRadius: radius.md,
     backgroundColor: colors.surface,
@@ -155,7 +156,7 @@ const styles = StyleSheet.create({
   },
   resultsFloat: { position: 'absolute', top: 54, left: 0, right: 0 },
   match: {
-    minHeight: 56,
+    minHeight: ms(56),
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.sm + 4,
@@ -164,8 +165,8 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.surfaceMuted,
   },
   plus: {
-    width: 32,
-    height: 32,
+    width: ms(32),
+    height: ms(32),
     borderRadius: radius.sm,
     backgroundColor: colors.primary,
     alignItems: 'center',

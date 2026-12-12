@@ -5,7 +5,7 @@
 import { StyleSheet, Text, useWindowDimensions } from 'react-native';
 
 import { useT } from '@/lib/i18n';
-import { colors, fonts, fontSize, Icon, PressableScale, radius, space } from '@/ui';
+import { colors, fonts, fontSize, Icon, PressableScale, radius, space, ms } from '@/ui';
 
 import { useOwnerUi } from './ownerUi';
 
@@ -37,13 +37,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    minHeight: 44,
+    minHeight: ms(44),
     paddingHorizontal: space.sm + 2,
     borderRadius: radius.md,
     borderWidth: 1.5,
     borderColor: colors.border,
     backgroundColor: colors.surface,
   },
-  iconOnly: { width: 48, justifyContent: 'center', paddingHorizontal: 0 },
+  iconOnly: { width: ms(48), justifyContent: 'center', paddingHorizontal: 0 },
   text: { fontFamily: fonts.body, fontSize: fontSize.small, fontWeight: '800', color: colors.text },
 });

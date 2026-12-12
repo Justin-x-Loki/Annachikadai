@@ -63,9 +63,45 @@ export function onVoiceActivity(cb: Listener): () => void {
   };
 }
 
+const stoppers = new Set<() => void>();
+
+/** Each TTS voice registers its cancel here, so one "Stop speaking" tap can cut off whatever the
+ *  app is saying (voice replies, the briefing, UI lines) without switching speech off. */
+export function registerSpeechStopper(fn: () => void): () => void {
+  stoppers.add(fn);
+  return () => {
+    stoppers.delete(fn);
+  };
+}
+
+/** Cuts off everything being spoken right now. The next reply speaks as usual. */
+export function stopAllSpeech(): void {
+  stoppers.forEach((fn) => {
+    try {
+      fn();
+    } catch {
+      /* one voice failing to stop must not keep the others talking */
+    }
+  });
+}
+
+let muted = false;
+
+/** "No talkback": while on, the app says nothing (replies still show on screen). Turning it on
+ *  also cuts off whatever is being said now. */
+export function setSpeechMuted(on: boolean): void {
+  muted = on;
+  if (on) stopAllSpeech();
+}
+
+export function isSpeechMuted(): boolean {
+  return muted;
+}
+
 /** Tests only. */
 export function resetVoiceActivity(): void {
   speaking.clear();
   manual = false;
+  muted = false;
   emit();
 }

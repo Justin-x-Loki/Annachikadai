@@ -1,7 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Icon, type IconName } from './Icon';
-import { colors, fonts, fontSize, radius } from './theme';
+import { colors, fonts, fontSize, radius, ms } from './theme';
 
 /** Flat brand-teal navigator header background. */
 export function HeaderBackground() {
@@ -44,10 +44,10 @@ export function HeaderTitle({
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, maxWidth: 520 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: ms(10), maxWidth: 520 },
   bubble: {
-    width: 40,
-    height: 40,
+    width: ms(40),
+    height: ms(40),
     borderRadius: radius.md,
     backgroundColor: 'rgba(255,255,255,0.15)',
     alignItems: 'center',
@@ -60,10 +60,10 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     color: '#FFFFFF',
   },
-  titleWrap: { fontSize: fontSize.base - 2, lineHeight: 24 },
+  titleWrap: { fontSize: fontSize.base - 2, lineHeight: ms(24) },
   caption: {
     fontFamily: fonts.body,
-    fontSize: 14,
+    fontSize: ms(14),
     fontWeight: '700',
     color: 'rgba(255,255,255,0.85)',
     letterSpacing: 0.5,

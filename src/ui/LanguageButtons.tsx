@@ -9,7 +9,7 @@ import { speakLine } from '@/lib/speak';
 
 import { Icon } from './Icon';
 import { PressableScale } from './motion';
-import { colors, fonts, fontSize, radius, shadow, space } from './theme';
+import { colors, fonts, fontSize, radius, shadow, space, ms } from './theme';
 
 export interface LanguageButtonsProps {
   value: Language | null;
@@ -69,7 +69,7 @@ const styles = StyleSheet.create({
   wrap: { gap: space.sm + 4, alignSelf: 'stretch' },
   wrapCompact: { flexDirection: 'row', gap: space.xs, flexWrap: 'wrap' },
   button: {
-    minHeight: 72,
+    minHeight: ms(72),
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -88,7 +88,7 @@ const styles = StyleSheet.create({
   },
   textOn: { color: colors.onPrimary },
   pill: {
-    minHeight: 48,
+    minHeight: ms(48),
     paddingHorizontal: space.md,
     borderRadius: radius.pill,
     alignItems: 'center',

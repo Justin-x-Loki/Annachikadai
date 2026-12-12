@@ -27,7 +27,9 @@ import {
   showToast,
   space,
   type IconName,
+  ms,
 } from '@/ui';
+import { SpeechSettingsCard } from '@/voice/SpeechSettingsCard';
 
 export default function Settings() {
   const t = useT();
@@ -211,6 +213,8 @@ export default function Settings() {
         </PressableScale>
       </Section>
 
+      <SpeechSettingsCard />
+
       <Section icon="user" title={t('settings.account')}>
         <Text style={styles.hint}>{t('settings.clearBillsHint')}</Text>
         <PressableScale
@@ -273,10 +277,10 @@ function Section({
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   flex: { flex: 1 },
-  switchRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 48 },
-  track: { width: 52, height: 30, borderRadius: 15, backgroundColor: '#BDC9CA', padding: 3, justifyContent: 'center' },
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: ms(48) },
+  track: { width: ms(52), height: ms(30), borderRadius: ms(15), backgroundColor: '#BDC9CA', padding: 3, justifyContent: 'center' },
   trackOn: { backgroundColor: colors.secondary },
-  knob: { width: 24, height: 24, borderRadius: 12, backgroundColor: '#FFFFFF' },
+  knob: { width: ms(24), height: ms(24), borderRadius: ms(12), backgroundColor: '#FFFFFF' },
   knobOn: { alignSelf: 'flex-end' },
   content: {
     padding: space.md,
@@ -296,8 +300,8 @@ const styles = StyleSheet.create({
   },
   cardHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   cardIcon: {
-    width: 36,
-    height: 36,
+    width: ms(36),
+    height: ms(36),
     borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
@@ -323,7 +327,7 @@ const styles = StyleSheet.create({
   },
   input: {
     fontFamily: fonts.body,
-    minHeight: 56,
+    minHeight: ms(56),
     paddingHorizontal: space.md,
     borderRadius: radius.sm,
     borderWidth: 1,
@@ -367,7 +371,7 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
   },
   qrFrame: { padding: space.sm, borderRadius: radius.md, backgroundColor: colors.surface },
-  qrEmpty: { width: 166, height: 166, alignItems: 'center', justifyContent: 'center' },
+  qrEmpty: { width: ms(166), height: ms(166), alignItems: 'center', justifyContent: 'center' },
   payeeLabel: {
     fontFamily: fonts.body,
     marginTop: space.xs,
@@ -389,7 +393,7 @@ const styles = StyleSheet.create({
     color: colors.primaryDark,
   },
   clearAll: {
-    minHeight: 56,
+    minHeight: ms(56),
     paddingHorizontal: space.md,
     borderRadius: radius.pill,
     borderWidth: 2,

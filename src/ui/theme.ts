@@ -2,6 +2,27 @@
 // Palette: "Annachi teal" (Dec 2026 redesign, desktop + mobile mockups): deep teal primary, terracotta and
 // crimson accents, mint for success, on a cool off-white counter-top. Type: Instrument Sans for
 // text, Alatsi for big numbers and headings, Spline Sans Mono for key caps (loaded in public/index.html).
+import { Dimensions } from 'react-native';
+
+/** Phones (narrow screens) get a tighter scale: same layout and features, smaller type and spacing.
+ *  Read once at start-up because every StyleSheet is built from these tokens at module load. */
+const START_WIDTH = (() => {
+  try {
+    const { width, height } = Dimensions.get('window');
+    return Math.min(width || 1024, height || 1024);
+  } catch {
+    return 1024;
+  }
+})();
+export const IS_PHONE = START_WIDTH < 600;
+/** Very small phones (e.g. 360 px Androids) shrink a little more. */
+const PHONE_SCALE = START_WIDTH < 380 ? 0.78 : 0.84;
+
+/** Scale a hard-coded size (px) for the phone layout; unchanged on tablets and desktop. */
+export function ms(n: number): number {
+  return IS_PHONE ? Math.round(n * PHONE_SCALE) : n;
+}
+
 export const colors = {
   bg: '#F6FAFB',
   surface: '#FFFFFF',
@@ -70,17 +91,15 @@ export const fonts = {
   mono: '"Spline Sans Mono", ui-monospace, Menlo, Consolas, monospace',
 } as const;
 
-export const fontSize = {
-  base: 22,
-  small: 18,
-  large: 28,
-  total: 48,
-  title: 36,
-} as const;
+export const fontSize = IS_PHONE
+  ? { base: 17, small: 14, large: 21, total: 36, title: 27 }
+  : { base: 22, small: 18, large: 28, total: 48, title: 36 };
 
-export const space = { xs: 4, sm: 8, md: 16, lg: 24, xl: 32 } as const;
+export const space = IS_PHONE
+  ? { xs: 4, sm: 6, md: 12, lg: 16, xl: 24 }
+  : { xs: 4, sm: 8, md: 16, lg: 24, xl: 32 };
 
-export const touch = { min: 56 } as const;
+export const touch = { min: IS_PHONE ? 48 : 56 };
 
 export const radius = { sm: 8, md: 12, lg: 16, xl: 24, pill: 999 } as const;
 

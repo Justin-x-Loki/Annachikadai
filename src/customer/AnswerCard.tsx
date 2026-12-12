@@ -1,4 +1,5 @@
-// Stock answer for one product: name, price, availability band (never an exact count, PRD CM-3),
+// Stock answer for one product: name, price, availability band (an exact count only when running
+// low: "Only 3 pkt left"),
 // substitutes with +/- price difference, and Add buttons.
 import { StyleSheet, Text, View } from 'react-native';
 
@@ -17,6 +18,7 @@ import {
   space,
   type IconName,
   fonts,
+  ms,
 } from '@/ui';
 import { type MsgKey, t as tr, useT } from '@/lib/i18n';
 
@@ -43,14 +45,16 @@ const BAND_STYLE: Record<StockBand, { fg: string; bg: string }> = {
   out_of_stock: { fg: colors.danger, bg: colors.dangerSoft },
 };
 
-/** Stock band as an icon + text pill (never colour alone). */
-export function BandLabel({ band }: { band: StockBand }) {
+/** Stock band as an icon + text pill (never colour alone). `left` ("3 pkt") turns a Few left
+ *  band into "Only 3 pkt left"; it is ignored for the other bands. */
+export function BandLabel({ band, left }: { band: StockBand; left?: string }) {
   const st = BAND_STYLE[band];
   const t = useT();
+  const text = band === 'few_left' && left ? t('cust.onlyLeft', { n: left }) : t(BAND_KEY[band]);
   return (
     <View style={[styles.band, { backgroundColor: st.bg }]}>
       <Icon name={BAND_ICON[band]} size={16} color={st.fg} strokeWidth={3} />
-      <Text style={[styles.bandText, { color: st.fg }]}>{t(BAND_KEY[band])}</Text>
+      <Text style={[styles.bandText, { color: st.fg }]}>{text}</Text>
     </View>
   );
 }
@@ -67,10 +71,12 @@ export interface AnswerCardProps {
   answer: StockAnswer;
   /** Live band overrides (shop_product_id to band); falls back to the answer's own band. */
   liveBands?: Readonly<Record<Uuid, StockBand>>;
+  /** "3 pkt" per item that is running low (shop_product_id to text), for "Only 3 pkt left". */
+  lowLeft?: Readonly<Record<Uuid, string>>;
   onAdd: (shopProductId: Uuid) => void;
 }
 
-export function AnswerCard({ answer, liveBands, onAdd }: AnswerCardProps) {
+export function AnswerCard({ answer, liveBands, lowLeft, onAdd }: AnswerCardProps) {
   const t = useT();
   const band = liveBands?.[answer.shop_product_id] ?? answer.stock_band;
   return (
@@ -84,7 +90,7 @@ export function AnswerCard({ answer, liveBands, onAdd }: AnswerCardProps) {
         </View>
         <View style={styles.row}>
           <MoneyText paise={answer.price_paise} style={styles.price} />
-          <BandLabel band={band} />
+          <BandLabel band={band} left={lowLeft?.[answer.shop_product_id]} />
         </View>
         <BigButton
           label={t('cust.addToCart')}
@@ -108,7 +114,7 @@ export function AnswerCard({ answer, liveBands, onAdd }: AnswerCardProps) {
                       <Text style={[styles.diff, cheaper ? styles.diffCheaper : null]}>
                         {priceDiffText(s.price_diff_paise)}
                       </Text>
-                      <BandLabel band={sb} />
+                      <BandLabel band={sb} left={lowLeft?.[s.shop_product_id]} />
                     </View>
                   </View>
                   <BigButton
@@ -133,9 +139,9 @@ const styles = StyleSheet.create({
   card: { borderColor: colors.primarySoft, borderWidth: 2 },
   top: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   spark: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: ms(40),
+    height: ms(40),
+    borderRadius: ms(20),
     backgroundColor: colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
@@ -163,12 +169,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 10,
+    paddingHorizontal: ms(10),
     paddingVertical: 4,
     borderRadius: radius.pill,
     alignSelf: 'flex-start',
   },
-  bandText: { fontFamily: fonts.body, fontSize: 15, fontWeight: '800' },
+  bandText: { fontFamily: fonts.body, fontSize: ms(15), fontWeight: '800' },
   subs: {
     gap: space.sm,
     marginTop: space.sm,
@@ -207,6 +213,6 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: colors.text,
   },
-  diff: { fontFamily: fonts.body, fontSize: 15, fontWeight: '800', color: colors.textMuted },
+  diff: { fontFamily: fonts.body, fontSize: ms(15), fontWeight: '800', color: colors.textMuted },
   diffCheaper: { color: colors.ok },
 });

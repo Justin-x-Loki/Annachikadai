@@ -52,3 +52,6 @@ yarn-error.*
 # test output
 test-results/
 playwright-report/
+
+# Supabase CLI local cache (linked project, CLI version)
+supabase/.temp/

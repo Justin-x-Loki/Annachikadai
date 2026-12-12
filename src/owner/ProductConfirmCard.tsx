@@ -9,7 +9,7 @@ import type { Uuid } from '@shared/contracts/types.ts';
 
 import type { NewProductInput } from '@/lib/db';
 import { useT } from '@/lib/i18n';
-import { BigButton, ChoiceChips, colors, fonts, fontSize, Icon, radius, shadow, showToast, space } from '@/ui';
+import { BigButton, ChoiceChips, colors, fonts, fontSize, Icon, radius, shadow, showToast, space, ms } from '@/ui';
 
 import { draftToInput, type ProductDraft } from './productDraft';
 import { ProductFields } from './ProductFields';
@@ -130,8 +130,8 @@ const styles = StyleSheet.create({
   },
   head: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   icon: {
-    width: 36,
-    height: 36,
+    width: ms(36),
+    height: ms(36),
     borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
@@ -142,5 +142,5 @@ const styles = StyleSheet.create({
   barcode: { fontFamily: fonts.body, fontSize: fontSize.small, fontWeight: '700', color: colors.textMuted },
   altTitle: { fontFamily: fonts.body, fontSize: fontSize.small, fontWeight: '700', color: colors.textMuted },
   actions: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
-  flex: { flex: 1, minWidth: 130 },
+  flex: { flex: 1, minWidth: ms(130) },
 });

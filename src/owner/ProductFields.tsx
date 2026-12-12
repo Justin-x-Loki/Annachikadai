@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 
 import { useT } from '@/lib/i18n';
-import { colors, fonts, fontSize, PressableScale, radius, space } from '@/ui';
+import { colors, fonts, fontSize, PressableScale, radius, space, ms } from '@/ui';
 
 import { isIsoDay, parseDayInput } from './expiry';
 import type { ProductDraft } from './productDraft';
@@ -248,7 +248,7 @@ export function ProductFields({
 const styles = StyleSheet.create({
   wrap: { gap: space.sm + 4 },
   row: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
-  half: { flex: 1, minWidth: 140 },
+  half: { flex: 1, minWidth: ms(140) },
   field: { gap: space.xs },
   label: {
     fontFamily: fonts.body,
@@ -258,7 +258,7 @@ const styles = StyleSheet.create({
   },
   input: {
     fontFamily: fonts.body,
-    minHeight: 56,
+    minHeight: ms(56),
     paddingHorizontal: space.md,
     borderRadius: radius.sm,
     borderWidth: 1,
@@ -267,7 +267,7 @@ const styles = StyleSheet.create({
     fontSize: fontSize.small + 2,
     color: colors.text,
   },
-  inputCompact: { minHeight: 48, paddingHorizontal: space.sm },
+  inputCompact: { minHeight: ms(48), paddingHorizontal: space.sm },
   inputBad: { borderColor: colors.danger, borderWidth: 2 },
   bad: { fontFamily: fonts.body, fontSize: fontSize.small, fontWeight: '700', color: colors.danger },
   seg: {
@@ -281,7 +281,7 @@ const styles = StyleSheet.create({
   },
   segBtn: {
     flex: 1,
-    minHeight: 48,
+    minHeight: ms(48),
     borderRadius: radius.sm,
     alignItems: 'center',
     justifyContent: 'center',

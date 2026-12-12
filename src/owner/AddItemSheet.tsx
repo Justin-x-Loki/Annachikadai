@@ -5,7 +5,7 @@ import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { createProduct } from '@/lib/db';
 import { useT } from '@/lib/i18n';
 import type { CreatedProduct } from '@/lib/rpcTypes';
-import { BigButton, colors, fonts, fontSize, Icon, radius, shadow, showToast, space } from '@/ui';
+import { BigButton, colors, fonts, fontSize, Icon, radius, shadow, showToast, space, ms } from '@/ui';
 
 import { draftToInput, EMPTY_DRAFT, type ProductDraft } from './productDraft';
 import { ProductFields } from './ProductFields';
@@ -127,8 +127,8 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   icon: {
-    width: 40,
-    height: 40,
+    width: ms(40),
+    height: ms(40),
     borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
@@ -137,5 +137,5 @@ const styles = StyleSheet.create({
   title: { fontFamily: fonts.body, fontSize: fontSize.large - 4, fontWeight: '800', color: colors.text },
   body: { padding: space.md, gap: space.md, paddingBottom: space.xl },
   actions: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
-  flex: { flex: 1, minWidth: 140 },
+  flex: { flex: 1, minWidth: ms(140) },
 });

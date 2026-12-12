@@ -17,6 +17,7 @@ import {
   showToast,
   space,
   talkTexts,
+  ms,
 } from '@/ui';
 import { useListeningSession } from '@/voice/useListeningSession';
 import type { RecorderError } from '@/voice/types';
@@ -200,7 +201,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    minHeight: 44,
+    minHeight: ms(44),
     paddingHorizontal: space.sm + 2,
     borderRadius: radius.md,
     borderWidth: 1.5,
@@ -217,7 +218,7 @@ const styles = StyleSheet.create({
   },
   toggleTextOn: { color: '#FFFFFF' },
   knobTrack: {
-    width: 30,
+    width: ms(30),
     height: 18,
     borderRadius: 9,
     backgroundColor: '#BDC9CA',

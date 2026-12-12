@@ -124,7 +124,7 @@ export interface OwnerVoiceState {
 type Levels = Readonly<Record<Uuid, { stock: number }>>;
 let levels: Levels = {};
 /** Owner screens the voice loop (and the integration step) can switch to. */
-export type OwnerRoute = 'counter' | 'orders' | 'stock' | 'settings';
+export type OwnerRoute = 'counter' | 'orders' | 'stock' | 'bills' | 'settings';
 let navigate: ((to: OwnerRoute) => void) | null = null;
 
 /** The layout passes Realtime stock levels so a chip "how much is left" answer is live. */

@@ -69,6 +69,7 @@ import {
   shadow,
   showToast,
   space,
+  ms,
 } from '@/ui';
 
 const QUICK = [1, 5, 10, 25] as const;
@@ -1052,7 +1053,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.sm,
-    minHeight: 56,
+    minHeight: ms(56),
     paddingHorizontal: space.md,
     borderRadius: radius.sm,
     backgroundColor: colors.surface,
@@ -1063,7 +1064,7 @@ const styles = StyleSheet.create({
     fontFamily: fonts.body,
     flex: 1,
     minWidth: 0,
-    minHeight: 52,
+    minHeight: ms(52),
     fontSize: fontSize.small + 2,
     color: colors.text,
   },
@@ -1114,11 +1115,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: space.sm,
-    minHeight: 48,
+    minHeight: ms(48),
     paddingHorizontal: space.md,
     borderRadius: radius.sm,
   },
-  tabFull: { flexGrow: 1, flexBasis: '45%', minHeight: 56, paddingHorizontal: space.xs },
+  tabFull: { flexGrow: 1, flexBasis: '45%', minHeight: ms(56), paddingHorizontal: space.xs },
   tabOn: { backgroundColor: colors.surface },
   tabDot: { width: 10, height: 10, borderRadius: 5 },
   tabText: {
@@ -1131,7 +1132,7 @@ const styles = StyleSheet.create({
   tabTextOn: { color: colors.primaryDark, fontWeight: '700' },
 
   // Item parts
-  nameBlock: { gap: 2, minHeight: 56, justifyContent: 'center' },
+  nameBlock: { gap: 2, minHeight: ms(56), justifyContent: 'center' },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
   name: {
     fontFamily: fonts.body,
@@ -1165,7 +1166,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.xs,
-    minHeight: 58,
+    minHeight: ms(58),
     padding: space.xs,
     paddingLeft: 6,
     borderRadius: radius.sm,
@@ -1181,8 +1182,8 @@ const styles = StyleSheet.create({
   },
   rateInput: {
     fontFamily: fonts.body,
-    width: 76,
-    minHeight: 44,
+    width: ms(76),
+    minHeight: ms(44),
     paddingHorizontal: 6,
     borderRadius: 6,
     borderWidth: 1,
@@ -1197,7 +1198,7 @@ const styles = StyleSheet.create({
   rateUnit: {
     fontFamily: fonts.body,
     // Fixed width so "/kg" and "/pkt" rows keep their price boxes in one straight column.
-    width: 40,
+    width: ms(40),
     fontSize: fontSize.small,
     fontWeight: '600',
     color: colors.textMuted,
@@ -1214,8 +1215,8 @@ const styles = StyleSheet.create({
   },
   // 56 px touch targets (phone fix, round 4).
   stepBtn: {
-    width: 56,
-    height: 56,
+    width: ms(56),
+    height: ms(56),
     borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1225,8 +1226,8 @@ const styles = StyleSheet.create({
   // The white box you type the count in; the unit sits outside it, like "/pkt" on the rate.
   stepQty: {
     fontFamily: fonts.body,
-    width: 64,
-    minHeight: 44,
+    width: ms(64),
+    minHeight: ms(44),
     paddingHorizontal: 6,
     borderRadius: 6,
     borderWidth: 1,
@@ -1240,7 +1241,7 @@ const styles = StyleSheet.create({
   stepQtyBusy: { alignItems: 'center', justifyContent: 'center' },
   stepUnit: {
     fontFamily: fonts.body,
-    width: 36,
+    width: ms(36),
     fontSize: fontSize.small,
     fontWeight: '600',
     color: colors.textMuted,
@@ -1256,8 +1257,8 @@ const styles = StyleSheet.create({
   panelWide: { marginTop: space.sm },
   qtyRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
   chip: {
-    minWidth: 56,
-    height: 56,
+    minWidth: ms(56),
+    height: ms(56),
     paddingHorizontal: space.sm,
     borderRadius: radius.sm,
     alignItems: 'center',
@@ -1276,8 +1277,8 @@ const styles = StyleSheet.create({
   chipTextOn: { color: colors.onPrimary },
   qtyInput: {
     fontFamily: fonts.body,
-    width: 96,
-    height: 56,
+    width: ms(96),
+    height: ms(56),
     borderRadius: radius.sm,
     borderWidth: 2,
     borderColor: colors.primaryDark,
@@ -1310,10 +1311,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.text,
   },
-  expiryInput: { flex: 1, minWidth: 150, maxWidth: 220 },
+  expiryInput: { flex: 1, minWidth: ms(150), maxWidth: 220 },
   clearDate: {
-    width: 48,
-    height: 48,
+    width: ms(48),
+    height: ms(48),
     borderRadius: radius.sm,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1348,7 +1349,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bg,
   },
   colMain: { flex: 1, minWidth: 0 },
-  colSide: { width: 340, flexGrow: 0, flexShrink: 0 },
+  colSide: { width: ms(340), flexGrow: 0, flexShrink: 0 },
   sideStack: { marginTop: space.lg, gap: space.md },
   wideList: { paddingTop: space.lg, paddingBottom: space.xl },
   wideHead: { gap: space.md },

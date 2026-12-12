@@ -17,6 +17,7 @@ import {
   shadow,
   space,
   fonts,
+  ms,
 } from '@/ui';
 
 import { LANGUAGE_NAMES, useT } from '@/lib/i18n';
@@ -182,9 +183,9 @@ const styles = StyleSheet.create({
     gap: space.sm + 4,
   },
   head: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  titleWrap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 56 },
+  titleWrap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: ms(56) },
   row: {
-    minHeight: 64,
+    minHeight: ms(64),
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.sm + 4,
@@ -211,17 +212,17 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   rowPlay: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: ms(48),
+    height: ms(48),
+    borderRadius: ms(24),
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
   rowStop: { backgroundColor: colors.danger },
   icon: {
-    width: 36,
-    height: 36,
+    width: ms(36),
+    height: ms(36),
     borderRadius: radius.sm,
     backgroundColor: colors.primarySoft,
     alignItems: 'center',
@@ -239,9 +240,9 @@ const styles = StyleSheet.create({
   langs: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
   lang: {
     paddingHorizontal: space.md,
-    minHeight: 56,
+    minHeight: ms(56),
     justifyContent: 'center',
-    borderRadius: 999,
+    borderRadius: ms(999),
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surfaceAlt,
@@ -257,7 +258,7 @@ const styles = StyleSheet.create({
   text: {
     fontFamily: fonts.body,
     fontSize: fontSize.base - 2,
-    lineHeight: 30,
+    lineHeight: ms(30),
     fontWeight: '600',
     color: colors.text,
   },

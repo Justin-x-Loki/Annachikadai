@@ -8,7 +8,7 @@ import type { Language } from '@shared/contracts/types.ts';
 
 import { setUiLanguage, useT } from '@/lib/i18n';
 import { stopSpeaking } from '@/lib/speak';
-import { BigButton, colors, fonts, fontSize, Icon, LanguageButtons, showToast, space } from '@/ui';
+import { BigButton, colors, fonts, fontSize, Icon, LanguageButtons, showToast, space, ms } from '@/ui';
 
 import { saveOwnerLanguage } from './settings';
 
@@ -64,9 +64,9 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   badge: {
-    width: 72,
-    height: 72,
-    borderRadius: 20,
+    width: ms(72),
+    height: ms(72),
+    borderRadius: ms(20),
     alignSelf: 'center',
     alignItems: 'center',
     justifyContent: 'center',

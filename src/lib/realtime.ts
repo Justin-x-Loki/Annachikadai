@@ -48,6 +48,9 @@ export interface ShopStockResult {
 export interface StockChannelResult {
   /** Keyed by shop_product_id. */
   bands: Record<Uuid, StockBand>;
+  /** Exact count only for items running low (in stock, at or below the reorder level), for
+   *  "Only 3 left". Items with plenty of stock or none are not listed. */
+  lowCounts: Record<Uuid, number>;
   loading: boolean;
 }
 
@@ -96,6 +99,16 @@ export function bandsFromRows(rows: { id: string; stock: number; reorder_level: 
   const bands: Record<Uuid, StockBand> = {};
   for (const r of rows) bands[r.id] = stockBand(Number(r.stock), Number(r.reorder_level));
   return bands;
+}
+
+/** Counts of the items that are running low (few_left band) only. */
+export function lowCountsFromRows(rows: { id: string; stock: number; reorder_level: number }[]): Record<Uuid, number> {
+  const counts: Record<Uuid, number> = {};
+  for (const r of rows) {
+    const stock = Number(r.stock);
+    if (stockBand(stock, Number(r.reorder_level)) === 'few_left') counts[r.id] = stock;
+  }
+  return counts;
 }
 
 function startOfTodayIso(): string {
@@ -266,9 +279,15 @@ export function useOrderChannel(orderId: Uuid | null): OrderChannelResult {
 /** Customer shop screen: postgres_changes on shop_products filtered by shop_id. */
 export function useStockChannel(shopId: Uuid | null): StockChannelResult {
   const seq = useRef(0);
-  const [state, setState] = useState<{ shopId: Uuid | null; bands: Record<Uuid, StockBand>; loaded: boolean }>({
+  const [state, setState] = useState<{
+    shopId: Uuid | null;
+    bands: Record<Uuid, StockBand>;
+    lowCounts: Record<Uuid, number>;
+    loaded: boolean;
+  }>({
     shopId: null,
     bands: {},
+    lowCounts: {},
     loaded: false,
   });
 
@@ -288,7 +307,8 @@ export function useStockChannel(shopId: Uuid | null): StockChannelResult {
       if (data.length < 1000) break;
     }
     const bands = bandsFromRows(all);
-    if (mine === seq.current) setState({ shopId, bands, loaded: true });
+    const lowCounts = lowCountsFromRows(all);
+    if (mine === seq.current) setState({ shopId, bands, lowCounts, loaded: true });
   }, [shopId]);
 
   const onChange = useCallback((change: Change) => {
@@ -297,14 +317,24 @@ export function useStockChannel(shopId: Uuid | null): StockChannelResult {
       if (id) {
         setState((s) => {
           const bands = { ...s.bands };
+          const lowCounts = { ...s.lowCounts };
           delete bands[id];
-          return { ...s, bands };
+          delete lowCounts[id];
+          return { ...s, bands, lowCounts };
         });
       }
       return;
     }
     const row = change.new as { id: string; stock: number; reorder_level: number };
-    setState((s) => ({ ...s, bands: { ...s.bands, ...bandsFromRows([row]) } }));
+    setState((s) => {
+      const lowCounts = { ...s.lowCounts };
+      delete lowCounts[row.id];
+      return {
+        ...s,
+        bands: { ...s.bands, ...bandsFromRows([row]) },
+        lowCounts: { ...lowCounts, ...lowCountsFromRows([row]) },
+      };
+    });
   }, []);
 
   useLive({ key: shopId, table: 'shop_products', filter: `shop_id=eq.${shopId}`, load, onChange });
@@ -312,6 +342,7 @@ export function useStockChannel(shopId: Uuid | null): StockChannelResult {
   const current = state.shopId === shopId;
   return {
     bands: current ? state.bands : {},
+    lowCounts: current ? state.lowCounts : {},
     loading: shopId !== null && !(current && state.loaded),
   };
 }

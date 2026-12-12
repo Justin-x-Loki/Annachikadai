@@ -3,7 +3,7 @@ import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-na
 
 import { Icon, type IconName } from './Icon';
 import { PressableScale } from './motion';
-import { colors, fontSize, radius, shadow, space, fonts } from './theme';
+import { colors, fontSize, radius, shadow, space, fonts, ms } from './theme';
 
 export function Card({
   children,
@@ -133,9 +133,9 @@ const styles = StyleSheet.create({
   },
   section: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.xs },
   sectionIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: ms(36),
+    height: ms(36),
+    borderRadius: ms(18),
     backgroundColor: colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
@@ -155,9 +155,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.md,
   },
   emptyIcon: {
-    width: 84,
-    height: 84,
-    borderRadius: 42,
+    width: ms(84),
+    height: ms(84),
+    borderRadius: ms(42),
     backgroundColor: colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
@@ -176,11 +176,11 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     textAlign: 'center',
   },
-  iconBtnLarge: { width: 56, height: 56, borderRadius: 28 },
+  iconBtnLarge: { width: ms(56), height: ms(56), borderRadius: ms(28) },
   iconBtn: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: ms(48),
+    height: ms(48),
+    borderRadius: ms(24),
     alignItems: 'center',
     justifyContent: 'center',
   },

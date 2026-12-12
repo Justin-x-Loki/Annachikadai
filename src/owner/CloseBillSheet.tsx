@@ -29,6 +29,7 @@ import {
   showToast,
   space,
   fonts,
+  ms,
 } from '@/ui';
 
 import { useCloseFlow } from './closeFlow';
@@ -386,12 +387,12 @@ const styles = StyleSheet.create({
   demoWarnText: {
     fontFamily: fonts.body,
     flex: 1,
-    minWidth: 180,
+    minWidth: ms(180),
     fontSize: fontSize.small,
     fontWeight: '700',
     color: colors.warn,
   },
-  demoLink: { minHeight: 48, justifyContent: 'center', paddingHorizontal: space.sm },
+  demoLink: { minHeight: ms(48), justifyContent: 'center', paddingHorizontal: space.sm },
   demoLinkText: {
     fontFamily: fonts.body,
     fontSize: fontSize.small,
@@ -407,12 +408,12 @@ const styles = StyleSheet.create({
   },
   sheetInline: { maxHeight: '86%' },
   inlineHost: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 20 },
-  headRow: { minHeight: 56, justifyContent: 'center' },
+  headRow: { minHeight: ms(56), justifyContent: 'center' },
   countRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
   countText: {
     fontFamily: fonts.body,
     flex: 1,
-    minWidth: 180,
+    minWidth: ms(180),
     fontSize: fontSize.base,
     fontWeight: '900',
     color: colors.primaryDark,
@@ -440,7 +441,7 @@ const styles = StyleSheet.create({
   },
   grabber: {
     alignSelf: 'center',
-    width: 56,
+    width: ms(56),
     height: 6,
     borderRadius: 3,
     backgroundColor: colors.border,
@@ -449,9 +450,9 @@ const styles = StyleSheet.create({
   content: { padding: space.lg, gap: space.md },
   reviewHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm + 4 },
   reviewIcon: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    width: ms(52),
+    height: ms(52),
+    borderRadius: ms(26),
     backgroundColor: colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
@@ -469,9 +470,9 @@ const styles = StyleSheet.create({
     gap: space.sm + 4,
   },
   successIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: ms(48),
+    height: ms(48),
+    borderRadius: ms(24),
     backgroundColor: colors.leaf,
     alignItems: 'center',
     justifyContent: 'center',
@@ -554,7 +555,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   payRow: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
-  flex: { flex: 1, minWidth: 140 },
+  flex: { flex: 1, minWidth: ms(140) },
   errorBox: {
     flexDirection: 'row',
     alignItems: 'center',

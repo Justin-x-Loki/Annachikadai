@@ -5,7 +5,7 @@ import type { BillNo } from '@shared/contracts/types.ts';
 
 import { Icon } from './Icon';
 import { nativeDriver, PressableScale, prefersReducedMotion } from './motion';
-import { billColors, colors, radius, shadow, fonts } from './theme';
+import { billColors, colors, radius, shadow, fonts, ms } from './theme';
 
 export interface BillBadgeProps {
   billNo: BillNo;
@@ -74,22 +74,22 @@ export function BillBadge({
 
 const styles = StyleSheet.create({
   base: {
-    width: 58,
-    height: 58,
+    width: ms(58),
+    height: ms(58),
     borderRadius: radius.md + 4,
     alignItems: 'center',
     justifyContent: 'center',
   },
   active: { borderWidth: 4, borderColor: colors.text },
   inactive: { borderWidth: 4, borderColor: 'transparent' },
-  num: { fontFamily: fonts.body, fontSize: 30, fontWeight: '900' },
+  num: { fontFamily: fonts.body, fontSize: ms(30), fontWeight: '900' },
   tick: {
     position: 'absolute',
     top: -8,
     right: -8,
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    width: ms(26),
+    height: ms(26),
+    borderRadius: ms(13),
     backgroundColor: '#FFFFFF',
     borderWidth: 2,
     borderColor: colors.text,

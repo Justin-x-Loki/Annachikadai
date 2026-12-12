@@ -115,6 +115,7 @@ export type Database = {
           created_at: string
           created_by: string | null
           id: string
+          invoice_no: number
           order_id: string | null
           paid_at: string | null
           payment_mode: string | null
@@ -128,6 +129,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           id?: string
+          invoice_no?: number
           order_id?: string | null
           paid_at?: string | null
           payment_mode?: string | null
@@ -141,6 +143,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           id?: string
+          invoice_no?: number
           order_id?: string | null
           paid_at?: string | null
           payment_mode?: string | null

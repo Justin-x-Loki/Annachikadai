@@ -38,7 +38,9 @@ import {
   showToast,
   space,
   type IconName,
+  ms,
 } from '@/ui';
+import { StopSpeakingButton } from '@/voice/StopSpeakingButton';
 
 /** Tab name in the owner's language only (no double labels). */
 function TabLabel({ section, focused }: { section: OwnerSection; focused: boolean }) {
@@ -179,6 +181,7 @@ export default function OwnerLayout() {
               <Tabs.Screen name="counter" />
               <Tabs.Screen name="orders" />
               <Tabs.Screen name="stock" />
+              <Tabs.Screen name="bills" />
               <Tabs.Screen name="settings" />
             </Tabs>
           </View>
@@ -186,6 +189,7 @@ export default function OwnerLayout() {
         </View>
         <OwnerScanSheet />
         <HandsFreeHost />
+        <StopSpeakingButton headerHeight={76} />
       </View>
     );
   }
@@ -255,6 +259,14 @@ export default function OwnerLayout() {
             tabBarIcon: tabIcon('box'),
           }}
         />
+        <Tabs.Screen
+          name="bills"
+          options={{
+            tabBarLabel: tabLabel('bills'),
+            tabBarAccessibilityLabel: t('nav.bills'),
+            tabBarIcon: tabIcon('bills'),
+          }}
+        />
         {/* Settings: reached from the header gear, not a tab. Not `href: null`: expo-router sends a
           navigation to such a screen back to the first tab on phones. */}
         <Tabs.Screen
@@ -268,6 +280,7 @@ export default function OwnerLayout() {
       </Tabs>
       <OwnerScanSheet />
       <HandsFreeHost />
+      <StopSpeakingButton headerHeight={ms(84)} />
     </>
   );
 }
@@ -277,7 +290,7 @@ const styles = StyleSheet.create({
   desktopMain: { flex: 1, minWidth: 0 },
   desktopScene: { flex: 1, zIndex: 0 },
   desktopBottom: { zIndex: 10 },
-  header: { height: 84 },
+  header: { height: ms(84) },
   right: { paddingRight: space.md },
   bottom: { zIndex: 10, backgroundColor: colors.surface, ...shadow.lg },
   sheetHost: { position: 'absolute', left: 0, right: 0, bottom: '100%' },
@@ -291,26 +304,26 @@ const styles = StyleSheet.create({
   },
   confirmInner: { width: '100%', maxWidth: 560, padding: space.sm },
   tabBar: {
-    height: 80,
+    height: ms(80),
     paddingTop: 6,
     paddingBottom: 6,
     backgroundColor: colors.surface,
     borderTopWidth: 0,
   },
   // Tamil / Hindi glyphs are taller: a little more room under the icon.
-  tabBarTall: { height: 88 },
-  tabIconSlot: { minHeight: 32 },
+  tabBarTall: { height: ms(88) },
+  tabIconSlot: { minHeight: ms(32) },
   hiddenTab: { display: 'none' },
   label: { alignItems: 'center' },
   labelText: {
     fontFamily: fonts.body,
     fontSize: fontSize.small,
-    lineHeight: 26,
+    lineHeight: ms(26),
     fontWeight: '800',
   },
   tabIcon: {
-    width: 56,
-    height: 32,
+    width: ms(56),
+    height: ms(32),
     borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',

@@ -130,3 +130,7 @@ Each script signs in anonymously, creating throwaway `auth.users` rows (ids are 
   - `gtin_valid` accepts a valid EAN-13 and rejects a bad check digit, and `normalize_gtin` turns a 12-digit UPC-A into 13 digits;
   - `get_briefing` called as the Mylapore owner (simulated JWT claims, read-only transaction) returns the `expiring` key (empty before the reseed).
 - **Order kept:** migrations first (0019 included), then the voice function, then the reseed.
+
+## Owner Bills tab (2026-12-12)
+
+- **0020 (`invoice_no`) was run by the user in the dashboard SQL editor**: MCP declined it (backfill `UPDATE`, `DROP TRIGGER IF EXISTS`, `REVOKE`). Repo file uses a local timestamp, `20261212100000_0020_invoice_no.sql`. Checked after: `bills.invoice_no` not null, trigger and `(shop_id, invoice_no)` unique index present, 135 existing bills numbered 1..n per shop with no gaps. History gap now: 0002–0004, 0007, 0009, 0011, 0020.

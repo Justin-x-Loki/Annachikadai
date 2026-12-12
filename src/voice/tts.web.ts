@@ -8,7 +8,7 @@ import { fetchSpeech, SPEECH_TIMEOUT_MS } from '@/lib/voice';
 
 import { createBrowserTts, NotImplemented } from './browserTts.ts';
 import type { Tts, TtsSpeakOptions } from './types.ts';
-import { ttsStarted } from './voiceActivity.ts';
+import { isSpeechMuted, registerSpeechStopper, ttsStarted } from './voiceActivity.ts';
 
 export { NotImplemented };
 
@@ -51,8 +51,8 @@ export function createTts(): Tts {
     seq++;
     stop();
     browser.cancel();
-    if (!text.trim()) {
-      opts?.onEnd?.();
+    if (!text.trim() || isSpeechMuted()) {
+      opts?.onEnd?.(); // "No talkback": nothing is spoken, callers carry on as if it ended
       return;
     }
     const mine = seq;
@@ -101,13 +101,16 @@ export function createTts(): Tts {
     });
   };
 
+  const cancel = () => {
+    seq++;
+    stop();
+    browser.cancel();
+  };
+  registerSpeechStopper(cancel);
+
   return {
     speak,
-    cancel() {
-      seq++;
-      stop();
-      browser.cancel();
-    },
+    cancel,
     // Sarvam speaks Tamil, Hindi and English on every device.
     hasVoice: () => true,
   };

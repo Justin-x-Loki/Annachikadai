@@ -7,7 +7,7 @@ import { unitLabel } from '@/lib/lineQty';
 
 import { Icon } from './Icon';
 import { FadeIn, PressableScale } from './motion';
-import { colors, fonts, fontSize, radius, space } from './theme';
+import { colors, fonts, fontSize, radius, space, ms } from './theme';
 import { useT } from '@/lib/i18n';
 
 export interface LineItemRowProps {
@@ -327,14 +327,14 @@ const styles = StyleSheet.create({
   },
   // 56 px touch targets (phone fix, round 4).
   stepBtn: {
-    width: 56,
-    height: 56,
+    width: ms(56),
+    height: ms(56),
     borderRadius: radius.sm - 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
   stepQty: {
-    minWidth: 64,
+    minWidth: ms(64),
     paddingHorizontal: space.sm,
     paddingVertical: 6,
     borderRadius: radius.sm - 4,
@@ -350,9 +350,9 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   q: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: ms(28),
+    height: ms(28),
+    borderRadius: ms(14),
     backgroundColor: colors.warn,
     alignItems: 'center',
     justifyContent: 'center',

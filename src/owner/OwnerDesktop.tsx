@@ -2,8 +2,8 @@
 // shop and bilingual sections, a top bar per section (title, today's takings, item search on the
 // counter), and the voice dock along the bottom of the main column.
 import { router, usePathname } from 'expo-router';
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useRef, type ComponentRef } from 'react';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { formatINR } from '@shared/money.ts';
 
@@ -33,13 +33,14 @@ import { useOwnerVoice } from './ownerVoice';
 import { ScanStockButton } from './ScanStockButton';
 import { todaySummary, useToday } from './todayStore';
 
-export type OwnerSection = 'counter' | 'orders' | 'stock' | 'settings';
+export type OwnerSection = 'counter' | 'orders' | 'stock' | 'bills' | 'settings';
 
 /** Tab / sidebar word for each section (one language, no double labels). */
 export const SECTION_WORD: Record<OwnerSection, MsgKey> = {
   counter: 'nav.counter',
   orders: 'nav.orders',
   stock: 'nav.stock',
+  bills: 'nav.bills',
   settings: 'nav.settings',
 };
 
@@ -47,16 +48,18 @@ const SECTION_ICON: Record<OwnerSection, IconName> = {
   counter: 'receipt',
   orders: 'bag',
   stock: 'box',
+  bills: 'bills',
   settings: 'settings',
 };
 const SECTION_TITLE: Record<OwnerSection, MsgKey> = {
   counter: 'title.counter',
   orders: 'title.orders',
   stock: 'title.stock',
+  bills: 'title.bills',
   settings: 'title.settings',
 };
 /** Main sections in the sidebar; Settings sits in the sidebar footer. */
-const SECTIONS: OwnerSection[] = ['counter', 'orders', 'stock'];
+const SECTIONS: OwnerSection[] = ['counter', 'orders', 'stock', 'bills'];
 const ALL_SECTIONS: OwnerSection[] = [...SECTIONS, 'settings'];
 
 export function useOwnerSection(): OwnerSection {
@@ -64,30 +67,11 @@ export function useOwnerSection(): OwnerSection {
   return ALL_SECTIONS.find((s) => path.startsWith(`/owner/${s}`)) ?? 'counter';
 }
 
-function useOnline(): boolean {
-  const [online, setOnline] = useState(() =>
-    Platform.OS === 'web' && typeof navigator !== 'undefined' ? navigator.onLine : true,
-  );
-  useEffect(() => {
-    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
-    const on = () => setOnline(true);
-    const off = () => setOnline(false);
-    window.addEventListener('online', on);
-    window.addEventListener('offline', off);
-    return () => {
-      window.removeEventListener('online', on);
-      window.removeEventListener('offline', off);
-    };
-  }, []);
-  return online;
-}
-
 export function OwnerSidebar() {
   const shopName = useSession((s) => s.shop?.name ?? 'My shop');
   const area = useSession((s) => s.shop?.area);
   const signOut = useSession((s) => s.signOut);
   const section = useOwnerSection();
-  const online = useOnline();
   const t = useT();
 
   return (
@@ -136,12 +120,6 @@ export function OwnerSidebar() {
         </View>
       </View>
       <View style={styles.sideFoot}>
-        <View style={[styles.status, !online && styles.statusOff]}>
-          <View style={[styles.statusDot, !online && styles.statusDotOff]} />
-          <Text style={[styles.statusText, !online && styles.statusTextOff]}>
-            {online ? t('shell.online') : t('shell.offline')}
-          </Text>
-        </View>
         <PressableScale
           accessibilityRole="tab"
           accessibilityLabel={t('nav.settings')}
@@ -365,25 +343,6 @@ const styles = StyleSheet.create({
   },
   navTextOn: { color: colors.primaryDark, fontWeight: '700' },
   sideFoot: { padding: space.md, gap: space.sm, borderTopWidth: 1, borderTopColor: colors.border },
-  status: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingHorizontal: space.sm + 4,
-    paddingVertical: space.sm,
-    borderRadius: radius.sm,
-    backgroundColor: colors.mint,
-  },
-  statusOff: { backgroundColor: colors.dangerSoft },
-  statusDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.secondary },
-  statusDotOff: { backgroundColor: colors.danger },
-  statusText: {
-    fontFamily: fonts.body,
-    fontSize: fontSize.small,
-    fontWeight: '700',
-    color: colors.onMint,
-  },
-  statusTextOff: { color: colors.danger },
   topBar: {
     zIndex: 20,
     flexDirection: 'row',
