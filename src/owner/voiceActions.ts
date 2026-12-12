@@ -582,7 +582,8 @@ export async function runSteps(
     ...(catalogueChanged ? { catalogueChanged } : {}),
   };
   const warn = warnings.join(' ');
-  const withWarn = (x: string) => [x, warn].filter(Boolean).join(' ');
+  // "Bill 1, 3 items, ₹177. Amul Fresh Paneer: only expired stock left.": two sentences, also when spoken.
+  const withWarn = (x: string) => (x && warn && !/[.?!।]$/.test(x) ? `${x}. ${warn}` : [x, warn].filter(Boolean).join(' '));
   if (errors.length > 0) {
     const text = withWarn(errors.join(' '));
     return { ...base, text, kind: 'error', speak: text, speakEnglish: true };

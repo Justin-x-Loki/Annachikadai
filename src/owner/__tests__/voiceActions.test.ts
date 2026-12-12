@@ -452,7 +452,7 @@ describe('set_price', () => {
   it('above the MRP: the warning line is shown and spoken after the echo', async () => {
     const h = harness();
     const out = await runIntents(reply([{ type: 'set_price', shop_product_id: 'surf-s', price_paise: 6500 }], 'Surf Excel 500 g: rate ₹65'), h.deps);
-    expect(out.text).toBe('Surf Excel 500 g: rate ₹65 Careful: above the MRP of ₹60.');
+    expect(out.text).toBe('Surf Excel 500 g: rate ₹65. Careful: above the MRP of ₹60.');
     expect(out.speak).toBe(out.text);
   });
 

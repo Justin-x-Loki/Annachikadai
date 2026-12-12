@@ -128,7 +128,7 @@ describe('6: billing expired stock', () => {
     setOwnerStockLevels({ paneer: { stock: 37, expires_on: '2026-12-10', expiry_qty: 37, next_expires_on: null } });
     await say([add('paneer', 1)], 'Bill 1, 1 item, ₹87');
     expect(lines()).toEqual(['paneer']);
-    expect(voice().feedback?.text).toContain('Amul Fresh Paneer 200 g: only expired stock left');
+    expect(voice().feedback?.text).toMatch(/[^.]\. Amul Fresh Paneer 200 g: only expired stock left\.$/);
     expect(speak.mock.calls.at(-1)?.[0]).toContain('only expired stock left');
   });
 
