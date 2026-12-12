@@ -77,11 +77,31 @@ export const VoiceContextSchema = z.object({
    * what was said, merged into the card by the app. `card: true` alone (no ask) tells the server
    * this app can open an empty new-item card at the counter. Lenient: a bad value is ignored, never
    * a 400; older servers ignore it.
+   *
+   * `values`: the open card's CURRENT values (typed edits included; a pack only with its unit). With
+   * it the server can read a sentence that says several values at once ("Hundred grams pack each
+   * cost rupees ten, totally ten quantity") as one merged card with the same barcode
+   * (new-item.ts resolveCardUpdate). Every field optional and lenient (a bad field is dropped).
    */
   new_item: z
     .object({
-      card: z.literal(true).optional(),
-      ask: z.enum(['name', 'qty', 'price']).optional(),
+      card: z.literal(true).optional().catch(undefined),
+      ask: z.enum(['name', 'qty', 'price']).optional().catch(undefined),
+      values: z
+        .object({
+          name: z.string().max(200).optional().catch(undefined),
+          brand: z.string().max(200).nullable().optional().catch(undefined),
+          pack_size: z.number().positive().max(100_000).nullable().optional().catch(undefined),
+          unit: z.enum(UNITS).nullable().optional().catch(undefined),
+          is_loose: z.boolean().optional().catch(undefined),
+          price_paise: z.number().int().min(0).max(10_000_000).nullable().optional().catch(undefined),
+          mrp_paise: z.number().int().min(0).max(10_000_000).nullable().optional().catch(undefined),
+          qty: z.number().min(0).max(100_000).nullable().optional().catch(undefined),
+          expiry: IsoDateSchema.nullable().optional().catch(undefined),
+          gtin: z.string().max(32).optional().catch(undefined),
+        })
+        .optional()
+        .catch(undefined),
     })
     .optional()
     .catch(undefined),
@@ -89,6 +109,8 @@ export const VoiceContextSchema = z.object({
   cart: z.array(z.object({ shop_product_id: IdSchema, name: z.string(), qty: z.number() })).optional(),
 });
 export type VoiceContext = z.infer<typeof VoiceContextSchema>;
+/** The open new-item card's values (context.new_item.values). */
+export type NewItemCardValues = NonNullable<NonNullable<VoiceContext['new_item']>['values']>;
 
 /** Round 4: largest photo accepted with a voice request (decoded bytes, after client downscale). */
 export const MAX_IMAGE_BYTES = 1.5 * 1024 * 1024;

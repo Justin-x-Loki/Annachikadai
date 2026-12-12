@@ -391,3 +391,107 @@ describe('expiry / damage / discount talk never adds a bill line (audit addendum
     expect(types(sale.res.intents)).toEqual(['add_items']);
   });
 });
+
+describe('fix 5 (merged into the voice new item card): context.new_item.values', () => {
+  const U = '8901234567890'; // a barcode no item of the shop has
+  const CARD = { name: 'Britannia 50-50', brand: 'Britannia', gtin: U };
+  const open = (values: Record<string, unknown>, ask?: 'name' | 'qty' | 'price') => ({ new_item: { card: true, ...(ask ? { ask } : {}), values } });
+  const fails: Llm = () => new Response(JSON.stringify({ error: { message: 'down' } }), { status: 502 });
+  const N1 = 'Hundred grams pack each cost rupees ten rupees, totally ten quantity.';
+  const card = (intents: readonly Intent[]) => {
+    expect(intents).toHaveLength(1);
+    expect(intents[0]!.type).toBe('add_product');
+    return intents[0] as Extract<Intent, { type: 'add_product' }>;
+  };
+
+  for (const [where, ctx] of [['counter', {}], ['scan sheet (voice-opened or chip-tapped card)', STOCK]] as const) {
+    for (const ask of [undefined, 'qty', 'price'] as const) {
+      it(`N1 at the ${where}, card asked ${ask ?? 'nothing'}: pack 100 g, rate ₹10, qty 10 on the SAME card (model down: deterministic)`, async () => {
+        const { res } = await run(N1, { ctx: { ...ctx, ...open(CARD, ask) }, llm: fails });
+        expect(card(res.intents)).toMatchObject({ name: 'Britannia 50-50', pack_size: 100, unit: 'g', price_paise: 1000, qty: 10, gtin: U, needs_confirm: true });
+      });
+    }
+  }
+
+  it('N1, model answering (it repeats the card name unsaid): merged, name kept', async () => {
+    const llm: Llm = () => [{ name: 'report_new_item', args: { name: 'Britannia 50-50', brand: 'Britannia', pack_size: 100, unit: 'g', rate_rupees: 10, mrp_rupees: null, qty: 10, is_loose: false, expiry_phrase: null } }];
+    const { res, fm } = await run(N1, { ctx: open(CARD, 'qty'), llm });
+    expect(fm.llmCalls()).toBe(1);
+    expect(card(res.intents)).toMatchObject({ name: 'Britannia 50-50', pack_size: 100, unit: 'g', price_paise: 1000, qty: 10, gtin: U });
+    expect(res.model).toBe('m');
+  });
+
+  it('N1 step 1 then step 2 (scan sheet, unknown barcode): one card, then the same card filled', async () => {
+    const one = await run('New item Britannia fifty fifty add this to the same barcode as in screen.', { ctx: STOCK, barcode: U, llm: fails });
+    const first = card(one.res.intents);
+    expect(first).toMatchObject({ name: 'Britannia 50-50', gtin: U });
+    const two = await run(N1, { ctx: { ...STOCK, ...open({ name: first.name, brand: first.brand, gtin: first.gtin, pack_size: 1, unit: 'pcs' }, 'qty') }, barcode: U, llm: fails });
+    expect(card(two.res.intents)).toMatchObject({ name: 'Britannia 50-50', pack_size: 100, unit: 'g', price_paise: 1000, qty: 10, gtin: U });
+  });
+
+  it('a bare answer keeps the fast, model-free path (only the field said); the barcode rides along', async () => {
+    const { res, fm } = await run('irupathu packet', { ctx: open(CARD, 'qty'), llm: fails });
+    expect(fm.llmCalls()).toBe(0);
+    expect(card(res.intents)).toMatchObject({ name: '', qty: 20, gtin: U });
+    const price = await run('pathu rubai', { ctx: open(CARD, 'price'), llm: fails });
+    expect(price.fm.llmCalls()).toBe(0);
+    expect(card(price.res.intents)).toMatchObject({ name: '', price_paise: 1000 });
+  });
+
+  it('unsaid values stay (typed values included), said values overwrite', async () => {
+    const { res } = await run('pack 200 gram, pathu packet', { ctx: open({ ...CARD, price_paise: 2500, pack_size: 100, unit: 'g' }), llm: fails });
+    expect(card(res.intents)).toMatchObject({ price_paise: 2500, pack_size: 200, unit: 'g', qty: 10, gtin: U });
+  });
+
+  for (const said of ['100 grams', 'hundred grams pack', '100 g']) {
+    it(`"${said}" is a 100 g pack, never pcs (asked qty: not a quantity)`, async () => {
+      const { res } = await run(said, { ctx: open({ ...CARD, pack_size: 1, unit: 'pcs' }, 'qty'), llm: fails });
+      expect(card(res.intents)).toMatchObject({ pack_size: 100, unit: 'g', name: 'Britannia 50-50' });
+      expect(card(res.intents).qty ?? null).toBeNull();
+    });
+  }
+
+  it('"ara kilo" is a half-kilo pack on the card', async () => {
+    const { res } = await run('ara kilo', { ctx: open(CARD, 'qty'), llm: fails });
+    expect(card(res.intents)).toMatchObject({ name: 'Britannia 50-50', pack_size: 0.5, unit: 'kg', is_loose: false, gtin: U });
+    expect(card(res.intents).qty ?? null).toBeNull();
+  });
+
+  it('expiry said while the card is open is kept on the card', async () => {
+    const { res } = await run('expiry 31 march 2027', { ctx: open({ ...CARD, qty: 10 }, 'price'), llm: fails });
+    expect(card(res.intents)).toMatchObject({ expiry: '2027-03-31', qty: 10, gtin: U });
+  });
+
+  for (const said of ['seri', 'ok', 'confirm pannu', 'save', 'add pannu', 'haan', 'theek hai', 'yes', 'cancel', 'vendaam', 'venda', 'nahi', 'rehne do', 'close']) {
+    it(`"${said}": nothing read, no model call (the app confirms / closes the card itself)`, async () => {
+      const { res, fm } = await run(said, { ctx: open({ ...CARD, pack_size: 100, unit: 'g', price_paise: 1000, qty: 10 }) });
+      expect(fm.llmCalls()).toBe(0);
+      expect(res.intents).toEqual([]);
+    });
+  }
+
+  it('a clearly different new item replaces the card (barcode kept)', async () => {
+    const { res } = await run('pudhu item Tiger biscuit, anju rubai, irupadhu packet', { ctx: open({ ...CARD, price_paise: 2500 }, 'qty'), llm: fails });
+    expect(card(res.intents)).toMatchObject({ name: 'Tiger biscuit', price_paise: 500, qty: 20, gtin: U });
+  });
+
+  it('the same new item said again fills the same card', async () => {
+    const { res } = await run('new item Britannia fifty fifty, pathu rubai', { ctx: open(CARD, 'qty'), llm: fails });
+    expect(card(res.intents)).toMatchObject({ name: 'Britannia 50-50', price_paise: 1000, gtin: U });
+  });
+
+  it('a bill command while the card is open is read as usual (the card stays open in the app)', async () => {
+    for (const ask of ['name', 'qty', 'price', undefined] as const) {
+      const { res } = await run('Bill 1 close', { ctx: open(CARD, ask) });
+      expect(res.intents.some((i) => i.type === 'add_product')).toBe(false);
+      expect(types(res.intents)).toContain('close_bill');
+    }
+  });
+
+  it('the bill sheet ignores a card; a malformed card field is dropped, never a 400', async () => {
+    const bill = await run('rendu', { ctx: { ...BILL, ...open(CARD, 'qty') }, barcode: GTIN });
+    expect(types(bill.res.intents)).toEqual(['add_items']);
+    const bad = VoiceRequestSchema.parse({ text: 'x', mode: 'owner', shop_id: SHOP_ID, context: { open_bills: [], new_item: { card: true, ask: 'size', values: { name: 'A', unit: 'tons', price_paise: -4 } } } });
+    expect(bad.context.new_item).toEqual({ card: true, values: { name: 'A' } });
+  });
+});

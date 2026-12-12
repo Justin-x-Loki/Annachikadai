@@ -28,6 +28,7 @@ import { z } from 'zod';
 
 import { AddProductIntent, PriceSchema, type Choice, type Intent } from '../contracts/intents.ts';
 import type { NewProductDraft } from '../contracts/lang.ts';
+import type { NewItemCardValues } from '../contracts/voice.ts';
 import { UNITS, type CatalogueItem, type Unit } from '../contracts/types.ts';
 import { parseSpokenDate } from '../lang/dates.ts';
 import { labelOf, matchSegment, phoneticKey } from '../lang/match.ts';
@@ -74,6 +75,8 @@ const FILLER = new Set([
   'items', 'product', 'products', 'new', 'pudhu', 'puthu', 'naya', 'nayi', 'now', 'here', 'there', 'that', 'these', 'those', 'so', 'just',
   'also', 'um', 'uh', 'hmm', 'ah', 'aa', 'enna', 'kya', 'wala', 'vala', 'udan', 'oda', 'are', 'was', 'be', 'we', 'have', 'has', 'got', 'came',
   'stock', 'maal', 'vandhu', 'iruku', 'irukku', 'aaya', 'aaye', 'vandhachu', 'vanthachu',
+  // reliability fix 5: "add this to the same barcode as in screen", "update pannikko"
+  'same', 'screen', 'shown', 'showing', 'on', 'update', 'card', 'form',
 ]);
 
 const cleanWord = (w: string): string =>
@@ -97,7 +100,7 @@ const MONEY = new Set([...CURRENCY_WORDS, 'roopai', 'roopay', 'roopaai', 'roopay
 const RATE_MARK = new Set(['each', 'per', 'cost', 'costs', 'price', 'rate', 'vilai', 'velai', 'daam', 'dam', 'at', 'piece', 'mrp']);
 const ONE_WORDS = new Set(['onnu', 'oru', 'ek', 'one', '1']);
 /** "add ten", "total fifty", "qty 10": what follows is the quantity received. */
-const QTY_MARK = new Set(['add', 'total', 'qty', 'quantity', 'motham', 'mottham', 'kul', 'mothama', 'count']);
+const QTY_MARK = new Set(['add', 'total', 'totally', 'totaly', 'qty', 'quantity', 'motham', 'mottham', 'kul', 'mothama', 'count']);
 
 /**
  * The fallback reading of a new-item sentence (the new-item phrase already removed). Pieces are
@@ -288,7 +291,12 @@ const NAME_JUNK = new Set([...MONEY, ...FILLER].filter((w) => w.length > 1));
  * check are dropped (null), never guessed: a number the owner never said, a rate outside ₹1..₹1,00,000,
  * a quantity outside 1..1000, an unknown unit, an expiry dates.ts cannot read.
  */
-export function checkRead(args: unknown, transcript: string, today: string): (NewProductDraft & { expiry: string | null; brand: string | null }) | null {
+export function checkRead(
+  args: unknown,
+  transcript: string,
+  today: string,
+  opts: { knownName?: string } = {},
+): (NewProductDraft & { expiry: string | null; brand: string | null }) | null {
   const p = ReadSchema.safeParse(args);
   if (!p.success) return null;
   const r = p.data;
@@ -302,7 +310,9 @@ export function checkRead(args: unknown, transcript: string, today: string): (Ne
     .filter((w) => w && !NAME_JUNK.has(cleanWord(w)));
   // Every real word of the name must have been said (spelling fixed by sound is fine); digits come
   // from number words ("fifty fifty" -> "50-50").
-  const spoken = nameWords.length > 0 && nameWords.every((w) => /\d/.test(w) || w.length < 3 || sayKeys.has(phoneticKey(w)));
+  // A card being filled (reliability fix 5): the model may repeat the card's own name unsaid.
+  const known = opts.knownName ? new Set(phoneticKey(opts.knownName).split(' ').filter(Boolean)) : null;
+  const spoken = nameWords.length > 0 && nameWords.every((w) => /\d/.test(w) || w.length < 3 || sayKeys.has(phoneticKey(w)) || (known?.has(phoneticKey(w)) ?? false));
   const name = spoken ? nameWords.join(' ').slice(0, 120) : '';
   if (r.name.trim() && !name) return null; // a name that was never said: the whole reading is suspect
   const unit = r.unit && (UNITS as readonly string[]).includes(r.unit) ? (r.unit as Unit) : null;
@@ -456,4 +466,158 @@ export async function resolveNewItem(args: {
   const d = parseNewItem(args.rest, args.today);
   notes.push(`new item: deterministic reading "${d.name}"`);
   return { intent: toIntent(d, args.shop), via: 'fallback', llm, llm_ms, notes };
+}
+
+// ---- the open card as a voice form (context.new_item.values) ---------------------------------------
+/** The card's current values as the app sends them (context.new_item.values). */
+export type CardDraft = NewItemCardValues;
+
+export type CardField = 'name' | 'brand' | 'pack' | 'rate' | 'mrp' | 'qty' | 'expiry';
+
+// Confirm / cancel words while a card is open. The app answers them itself (voiceActions.ts yesNo,
+// which accepts every word here and more): the server only skips reading them (no model call, no
+// product match), so a spoken "seri" comes back fast. Keep these sets a SUBSET of yesNo's.
+const CONFIRM_WORDS = new Set(['seri', 'sari', 'sariya', 'ok', 'okay', 'okey', 'confirm', 'confirmed', 'save', 'add', 'haan', 'han', 'haa', 'haanji', 'theek', 'thik', 'yes', 'yeah', 'done', 'podu', 'aama', 'aamaa']);
+const CANCEL_WORDS = new Set(['cancel', 'vendaam', 'vendam', 'venda', 'vendaa', 'nahi', 'nahin', 'no', 'rehne', 'close', 'illa', 'illai', 'nope']);
+const YN_FILLER = new Set(['pannu', 'pannunga', 'pannidu', 'pannikko', 'hai', 'do', 'it', 'please', 'sir', 'anna', 'bhai', 'karo', 'kar']);
+
+/** 'confirm' / 'cancel' when the whole utterance is only such words (at most 4), else null. */
+export function cardAnswer(text: string): 'confirm' | 'cancel' | null {
+  const ws = text.toLowerCase().replace(/[.,!?।"'“”]/g, ' ').split(/\s+/).filter(Boolean);
+  if (ws.length === 0 || ws.length > 4) return null;
+  let yes = 0;
+  let no = 0;
+  for (const w of ws) {
+    if (CONFIRM_WORDS.has(w)) yes++;
+    else if (CANCEL_WORDS.has(w)) no++;
+    else if (!YN_FILLER.has(w)) return null;
+  }
+  if (no > 0 && yes === 0) return 'cancel';
+  if (yes > 0 && no === 0) return 'confirm';
+  return null;
+}
+
+/** Question words: "enna expire aagudhu", "kitna", "how many" are questions, never card values. */
+const QUESTION_WORDS = new Set(['enna', 'evlo', 'evvalavu', 'yevlo', 'kitna', 'kitne', 'kitni', 'kya', 'how', 'what', 'which', 'when', 'eppo', 'kab', 'yenna']);
+
+/**
+ * While a card is open: the sentence says only card values (a pack, a rate, an MRP, a quantity, an
+ * expiry) and no name word, no question, no bill ("Hundred grams pack each cost rupees ten rupees,
+ * totally ten quantity", "100 g", "ara kilo", "expiry next month"). Such a sentence fills the card;
+ * anything else ("Bill 1 close", "Bill 1, oru Parle-G", "Maggi expire aagiduchu") is read as usual.
+ */
+export function cardValuesOnly(transcript: string, today: string): boolean {
+  const all = transcript.split(/[\s,;.!?]+/).map(cleanWord).filter(Boolean);
+  if (all.some((w) => QUESTION_WORDS.has(w) || w === 'bill' || w === 'pill')) return false;
+  const d = parseNewItem(transcript, today);
+  const words = d.name.split(/\s+/).map(cleanWord).filter(Boolean);
+  if (!words.every((w) => FILLER.has(w) || ANSWER_FILLER.has(w))) return false;
+  return d.pack_size !== null || d.is_loose || d.price_paise !== null || d.mrp_paise !== null || d.qty !== null || d.expiry !== null;
+}
+
+export interface CardOutcome extends NewItemOutcome {
+  /** What the utterance changed on the card, in card order. */
+  changed: CardField[];
+}
+
+const sameText = (a: string | null | undefined, b: string | null | undefined): boolean =>
+  (a ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() === (b ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/**
+ * The utterance fills the open card (context.new_item.values): the same extraction as a new item
+ * (text model with code checks, deterministic fallback), seeded with the card; said values overwrite,
+ * unsaid values stay, the gtin stays. The fallback never renames a card that has a name (only the
+ * model can, with words that were said).
+ */
+export async function resolveCardUpdate(args: {
+  transcript: string;
+  draft: CardDraft;
+  shop: ShopLang & { brands?: readonly string[] };
+  today: string;
+  llm: LlmConfig;
+}): Promise<CardOutcome> {
+  const notes: string[] = [];
+  const d = args.draft;
+  const known = (d.name ?? '').trim();
+  const t0 = performance.now();
+  let llm: LlmResult | null = null;
+  let read: ReturnType<typeof checkRead> = null;
+  const form = [
+    `name "${known.replace(/"/g, "'")}"`,
+    d.pack_size ? `pack ${d.pack_size} ${d.unit ?? ''}`.trim() : 'pack -',
+    d.price_paise ? `rate ${d.price_paise / 100} rupees` : 'rate -',
+    d.qty ? `qty ${d.qty}` : 'qty -',
+    d.mrp_paise ? `MRP ${d.mrp_paise / 100}` : 'MRP -',
+  ].join(', ');
+  try {
+    llm = await callLlm(args.llm, {
+      system: `${newItemSystemPrompt()}\nThe form is ALREADY OPEN for one item and the owner is now saying more values for that SAME item. Fill only what this sentence says; null for everything it does not say. Repeat the form's name only if the owner did not say a different name.`,
+      user: `Form now: ${form}\nOwner said: "${args.transcript.replace(/"/g, "'").slice(0, 500)}"`,
+      tools: [NEW_ITEM_TOOL],
+      toolChoice: { type: 'function', function: { name: NEW_ITEM_TOOL.function.name } },
+    });
+    const call = llm.malformed ? undefined : llm.calls.find((c) => c.name === NEW_ITEM_TOOL.function.name && c.parsed);
+    read = call ? checkRead(call.args, args.transcript, args.today, { knownName: known }) : null;
+    if (!read) notes.push(`card: model answer unusable (${llm.malformed ? 'malformed' : call ? 'failed checks' : 'no tool call'})`);
+  } catch (e) {
+    notes.push(`card: model failed (${e instanceof Error ? e.message.slice(0, 160) : String(e)})`);
+  }
+  const llm_ms = Math.round(performance.now() - t0);
+  const via: 'llm' | 'fallback' = read ? 'llm' : 'fallback';
+  if (!read) {
+    const f = parseNewItem(args.transcript, args.today);
+    read = { ...f, brand: null, name: known ? '' : f.name };
+    notes.push(`card: deterministic reading${known ? ' (name kept)' : ''}`);
+  }
+  const changed: CardField[] = [];
+  const out: NewProductDraft & { expiry: string | null; brand: string | null } = {
+    name: known,
+    brand: d.brand ?? null,
+    pack_size: d.pack_size ?? null,
+    unit: d.unit ?? null,
+    is_loose: d.is_loose === true,
+    price_paise: d.price_paise ?? null,
+    mrp_paise: d.mrp_paise ?? null,
+    qty: d.qty ?? null,
+    expiry: d.expiry ?? null,
+  };
+  if (read.name && !sameText(read.name, known)) {
+    out.name = read.name;
+    changed.push('name');
+  }
+  if (read.brand && !sameText(read.brand, out.brand)) {
+    out.brand = read.brand;
+    changed.push('brand');
+  }
+  if (read.is_loose && !out.is_loose) {
+    out.is_loose = true;
+    out.pack_size = null;
+    out.unit = read.unit;
+    changed.push('pack');
+  } else if (read.pack_size !== null && read.unit && (read.pack_size !== out.pack_size || read.unit !== out.unit)) {
+    out.pack_size = read.pack_size;
+    out.unit = read.unit;
+    out.is_loose = false;
+    changed.push('pack');
+  }
+  if (read.price_paise !== null && read.price_paise !== out.price_paise) {
+    out.price_paise = read.price_paise;
+    changed.push('rate');
+  }
+  if (read.mrp_paise !== null && read.mrp_paise !== out.mrp_paise) {
+    out.mrp_paise = read.mrp_paise;
+    changed.push('mrp');
+  }
+  if (read.qty !== null && read.qty !== out.qty) {
+    out.qty = read.qty;
+    changed.push('qty');
+  }
+  if (read.expiry && read.expiry !== out.expiry) {
+    out.expiry = read.expiry;
+    changed.push('expiry');
+  }
+  // The card's barcode is put back by the caller (pipeline.ts), checked.
+  const intent = toIntent(out, args.shop);
+  notes.push(`card: ${changed.length ? `changed ${changed.join(', ')}` : 'nothing changed'}`);
+  return { intent, via, llm, llm_ms, notes, changed };
 }

@@ -27,7 +27,8 @@ import { normaliseBillRefs } from '../lang/prenormalise.ts';
 import { stockBand } from '../stock.ts';
 import { loadCatalogue, peekCatalogue, findByGtin, shopProductSelect, toCatalogueItem, type ShopCatalogue, type ShopProductRow } from './catalogue-cache.ts';
 import { buildEcho, clarifyText, languageOf } from './echo-text.ts';
-import { resolveNewItem, resolveNewItemAnswer, detectNewItem } from './new-item.ts';
+import { cardAnswer, cardValuesOnly, resolveCardUpdate, resolveNewItem, resolveNewItemAnswer, detectNewItem } from './new-item.ts';
+import { sameName } from './alt-rank.ts';
 import { scanBillIntents, scanBillSafe } from './scan-bill.ts';
 import { applyScanBarcode, bindScanPrices, capScanQuestions, isScanChatter, extractOrdinal, prepareScan, scanIntents } from './scan.ts';
 import { fastPathCalls, unsupportedKind } from './fastpath.ts';
@@ -412,38 +413,81 @@ export async function runPipeline(args: {
   // Scan to bill: the sheet opened from the counter's camera. Only the barcode's item is ever added.
   const scanTarget = scan ? (req.context.scan_target ?? 'stock') : null;
   const earlyLanguage: Language = req.ui_language ?? languageOf(stt?.value.language) ?? req.language_hint ?? 'en';
-  // Voice new item: the confirm card is open and asked for a field ("How many came in?"). The answer
-  // fills that card (the app merges the fields said), never a bill line / receipt. Saying "new item"
-  // again starts a new card (below); a sentence with no number for a qty / price question is read as
-  // usual.
-  const askNew = req.mode === 'owner' && !echoed && !imageBase64 ? req.context.new_item?.ask : undefined;
-  if (askNew && !detectNewItem(transcript, { strict: true })) {
-    const r = await resolveNewItemAnswer({
-      ask: askNew,
-      transcript: ord.text,
-      shop,
-      today,
-      llm: { apiKey: env.openrouterApiKey, models: env.llmModels, fetchImpl: env.fetchImpl },
-    });
-    if (r) {
+  // Voice new item: a new-item card is open in the app (context.new_item: `ask` = the field the card
+  // asked for by voice, `values` = the card's current values). Not in the bill sheet (no cards
+  // there), not with a photo. In this order:
+  //  - a clear bill command ("Bill 1 close", "Bill 1, oru Parle-G", "bill-la …") is read as usual and
+  //    the card stays open in the app;
+  //  - "seri" / "cancel" alone: nothing is read (the app confirms or closes the card itself);
+  //  - "new item X" again: the same name fills the same card, another name starts a new card (the
+  //    usual new-item path below), the card's barcode kept either way;
+  //  - a bare answer to the card's question ("irupathu packet", "pathu rubai", "ten"; the name
+  //    question: the whole sentence) is the fast, model-free answer (resolveNewItemAnswer): only the
+  //    fields said, the app merges them;
+  //  - a sentence of card values only, more than a bare answer ("Hundred grams pack each cost rupees
+  //    ten rupees, totally ten quantity", "100 g", "expiry next month") fills the card through the
+  //    new-item extraction (model with code checks, deterministic fallback): one merged add_product;
+  //  - anything else is read as usual.
+  const cardCtx = req.mode === 'owner' && !echoed && !imageBase64 && transcript && scanTarget !== 'bill' ? req.context.new_item : undefined;
+  const cardOpen = cardCtx && (cardCtx.ask !== undefined || cardCtx.values !== undefined) ? cardCtx : undefined;
+  const cardFresh = cardOpen ? detectNewItem(scan ? ord.text : transcript, { strict: !scan }) : null;
+  const cardGtin = cardOpen?.values?.gtin ? normalizeGtin(cardOpen.values.gtin) : null;
+  if (cardOpen && !/\b(?:bill|pill)\b/i.test(normaliseBillRefs(transcript))) {
+    const llmCfg = { apiKey: env.openrouterApiKey, models: env.llmModels, fetchImpl: env.fetchImpl };
+    const values = cardOpen.values ?? {};
+    const known = (values.name ?? '').trim();
+    // The barcode in view goes on a card that has none, only when no item of this shop has it.
+    const viewGtin = !cardGtin && gtin && scan && !(await findByGtin(client, req.shop_id, gtin, shop)) ? gtin : null;
+    const keepGtin = (i: Intent): Intent => (i.type === 'add_product' && (cardGtin ?? viewGtin) ? { ...i, gtin: (cardGtin ?? viewGtin) as string } : i);
+    const reply = (intents: Intent[], notes: string[], r: { via: 'empty' | 'llm' | 'fallback'; llm: LlmResult | null } | null) => {
       timings.match_ms = ms(tMatch);
       timings.vision_ms = 0;
-      timings.llm_ms = r.llm_ms;
       return finish({
-        intents: [r.intent],
-        notes: r.notes,
+        intents,
+        notes,
         normalised: transcript,
         prenormalise: [],
-        model: r.via === 'llm' ? (r.llm?.model ?? null) : null,
-        fastPath: r.llm === null,
-        attempts: r.llm?.attempts ?? [],
+        model: r?.via === 'llm' ? (r.llm?.model ?? null) : null,
+        fastPath: !r || r.llm === null,
+        attempts: r?.llm?.attempts ?? [],
         rescue: false,
-        barcode: req.barcode && gtin ? { status: 'unused', gtin } : undefined,
-        scanDebug: scan ? { dropped: [], target: scanTarget ?? 'stock', new_item: r.via } : undefined,
+        barcode: req.barcode && !gtin ? { status: 'invalid' } : req.barcode && gtin ? { status: 'unused', gtin } : undefined,
+        scanDebug: scan ? { dropped: [], target: 'stock', ...(r ? { new_item: r.via } : {}) } : undefined,
         vision: undefined,
         replyLanguage: earlyLanguage,
       });
+    };
+    const yn = cardAnswer(transcript);
+    if (yn) return reply([], [`new item card: "${yn}" said, the app answers it`], null);
+    let fill = false;
+    if (cardFresh) {
+      if (cardFresh.count === 1 && known) {
+        const r = await resolveNewItem({ transcript: ord.text, rest: cardFresh.rest, shop, today, llm: llmCfg });
+        timings.llm_ms = r.llm_ms;
+        if (r.intent.name && !sameName(r.intent.name, known) && !sameName(known, r.intent.name)) {
+          return reply([keepGtin(r.intent)], [...r.notes, `new item card: a different new item "${r.intent.name}" replaces "${known}"`], r);
+        }
+        fill = true; // the same item said again: its values fill the same card
+      }
+      // No name on the card yet, or several new items: the usual new-item path below.
+    } else if (cardOpen.ask) {
+      const r = await resolveNewItemAnswer({ ask: cardOpen.ask, transcript: ord.text, shop, today, llm: llmCfg });
+      // Bare: only the asked kind of value (qty / price; the name question takes the whole sentence).
+      const bare = r && r.intent.type === 'add_product' && (cardOpen.ask === 'name' || (!r.intent.pack_size && !r.intent.is_loose && !r.intent.mrp_paise && !r.intent.expiry));
+      if (r && bare) {
+        timings.llm_ms = r.llm_ms;
+        return reply([keepGtin(r.intent)], r.notes, r);
+      }
+      fill = r !== null || cardValuesOnly(ord.text, today);
+    } else {
+      fill = cardValuesOnly(ord.text, today);
     }
+    if (fill) {
+      const r = await resolveCardUpdate({ transcript: ord.text, draft: values, shop, today, llm: llmCfg });
+      timings.llm_ms = r.llm_ms;
+      return reply([keepGtin(r.intent)], r.notes, r);
+    }
+    // Not an answer for the card: read as usual below (the card stays open in the app).
   }
   if (scanTarget === 'bill') {
     const r = await scanBillIntents({
@@ -506,6 +550,8 @@ export async function runPipeline(args: {
       intent = { type: 'ask_clarification', question: clarifyText(earlyLanguage, 'name'), options: [], spoken_phrase: transcript, then: 'receive_stock' };
       notes.push('new item: no name and an older app, asked for the name');
     }
+    // A new item said while a card with a barcode was open: the card's barcode goes with it.
+    if (cardGtin && intent.type === 'add_product' && !intent.gtin) intent.gtin = cardGtin;
     if (gtin && !scan) {
       // The counter never attaches a barcode to a new item (unchanged).
       barcode = { status: 'unused', gtin };
