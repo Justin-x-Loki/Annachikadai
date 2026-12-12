@@ -332,8 +332,6 @@ export const hi: Messages = {
   'cust.yourOrder': 'आपका ऑर्डर',
   'cust.shopFailed': 'यह दुकान नहीं खुली। इंटरनेट देखकर फिर कोशिश करें।',
   'cust.shopFailedTitle': 'यह दुकान नहीं खुली',
-  'cust.sorry': 'माफ़ कीजिए, यह नहीं हुआ।',
-  'cust.sorryWith': 'माफ़ कीजिए, यह नहीं हुआ: {error}',
   'cust.placeFailed': 'ऑर्डर नहीं हुआ। फिर कोशिश करें।',
   'cust.live': 'लाइव स्टॉक',
   'cust.holdAsk': 'दबाकर पूछिए या ऑर्डर कीजिए',

@@ -330,8 +330,6 @@ export const en = {
   'cust.yourOrder': 'Your order',
   'cust.shopFailed': 'Could not load this shop. Please check your internet and try again.',
   'cust.shopFailedTitle': "Couldn't open this shop",
-  'cust.sorry': 'Sorry, that did not work.',
-  'cust.sorryWith': 'Sorry, that did not work: {error}',
   'cust.placeFailed': 'Could not place the order. Please try again.',
   'cust.live': 'Live stock',
   'cust.holdAsk': 'Hold to ask or order',

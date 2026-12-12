@@ -8,8 +8,9 @@ import type { NewItemCardValues, VoiceRequest, VoiceResponse } from '@shared/con
 import { create } from 'zustand';
 
 import { createProduct, getExpiring, markOrderReady, setExpiry, setPrice, setProductGtin, type NewProductInput } from '@/lib/db.ts';
+import { voiceCallErrorText } from '@/lib/errorText.ts';
 import { getUiLanguage, t } from '@/lib/i18n.ts';
-import { invokeVoice, invokeVoiceAudio, ttsLanguage, type VoiceCallError } from '@/lib/voice.ts';
+import { invokeVoice, invokeVoiceAudio, ttsLanguage } from '@/lib/voice.ts';
 import { useSession } from '@/session/store.ts';
 import { hideToast, showToast } from '@/ui/Toast';
 import { withAttachedImage } from '@/voice/imageAttachment';
@@ -23,7 +24,7 @@ import { useOwnerCatalogue } from './catalogueStore.ts';
 import { billAwaitingPayment, useCloseFlow, VOICE_CLOSE_UNDO_MS } from './closeFlow.ts';
 import { pickupOrderToBill } from './pickup.ts';
 import { localizeError } from './errors.ts';
-import { withTimeout } from './rpcTimeout.ts';
+import { RpcTimeout, withTimeout } from './rpcTimeout.ts';
 import { istToday } from './expiry.ts';
 import { useOwnerUi } from './ownerUi.ts';
 import { draftToInput, EMPTY_DRAFT, parsePack, type ProductDraft } from './productDraft.ts';
@@ -381,12 +382,14 @@ function say(text: string | null, client: boolean) {
   getTts()?.speak(text, client ? getUiLanguage() : replyLang);
 }
 
-/** A failed voice round trip, in the UI language. Timeouts and network failures get a translated
- *  line; a server or database message passes through. */
+/** A failed voice round trip, in the UI language: always one of our own lines. The server's text
+ *  ("All models failed: …", "HTTP 429") goes to the console only. */
 export function voiceErrorText(e: unknown): string {
-  const code = e instanceof Error && e.name === 'VoiceCallError' ? (e as VoiceCallError).code : null;
-  if (code === 'timeout') return t('voice.timeout');
-  if (code === 'network') return t('voice.failed');
+  return e instanceof RpcTimeout ? localizeError(e.message) : voiceCallErrorText(e);
+}
+
+/** A failed save (create_product): the database's own sentence, or one of our lines. */
+function saveErrorText(e: unknown): string {
   const msg = e instanceof Error ? e.message : '';
   return msg ? localizeError(msg) : t('voice.failed');
 }
@@ -830,7 +833,7 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
         }, { keepClarifications: true, scanResult: createdText(name, res.created, `${formatStock(qty)} ${res.is_loose ? res.unit : ''}`.trim(), barcodeSaved) });
         finished(true, '');
       } catch (e) {
-        const text = voiceErrorText(e);
+        const text = saveErrorText(e);
         set({ feedback: { text, kind: 'error', key: ++seq } });
         say(text, true);
         finished(false, text);

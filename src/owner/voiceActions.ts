@@ -8,6 +8,7 @@ import type { BillNo, PaymentMode, Uuid } from '@shared/contracts/types.ts';
 import type { ExpiringItem as ServerExpiringItem, StockCount, VoiceResponse } from '@shared/contracts/voice.ts';
 import { formatINR } from '@shared/money.ts';
 
+import { friendlyMessage } from '@/lib/errorText.ts';
 import { getUiLanguage, t } from '@/lib/i18n.ts';
 import { unitLabel } from '@/lib/lineQty.ts';
 import type { ExpiringItem, PriceChange, StockAdjustment } from '@/lib/rpcTypes.ts';
@@ -16,6 +17,7 @@ import type { ApplyResult, CatalogueIndex } from './applyIntents.ts';
 import { expiringLine } from './briefing.ts';
 import { echoFor } from './echo.ts';
 import { packText, type ProductDraft } from './productDraft.ts';
+import { SLOW_NETWORK_MESSAGE } from './rpcTimeout.ts';
 import { formatStock, stockUnit } from './stock.ts';
 import { cleanName } from './transcript.ts';
 
@@ -266,7 +268,11 @@ export function fromServerExpiring(rows: readonly ServerExpiringItem[]): Pick<Ex
   return rows.map((r) => ({ shop_product_id: r.shop_product_id, name: r.name, days_left: r.days_left }));
 }
 
-const errText = (e: unknown): string => (e instanceof Error && e.message ? e.message : t('common.error'));
+/** Shown and spoken: never a raw provider or network error. */
+const errText = (e: unknown): string => {
+  if (!(e instanceof Error) || !e.message) return t('common.error');
+  return e.message === SLOW_NETWORK_MESSAGE ? t('net.slow') : friendlyMessage(e.message);
+};
 
 function countLine(c: StockCount): StockLine {
   const n = formatStock(c.stock);

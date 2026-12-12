@@ -18,6 +18,7 @@ import { stockBand } from '@shared/stock.ts';
 import { AnswerCard, BandLabel } from '@/customer/AnswerCard';
 import { useCart } from '@/customer/cartStore';
 import { getCatalogue, getShop } from '@/lib/db';
+import { isRawError, logRawError, voiceCallErrorText } from '@/lib/errorText';
 import { lineUnit, unitLabel } from '@/lib/lineQty';
 import { useStockChannel } from '@/lib/realtime';
 import { invokeVoice, invokeVoiceAudio, ttsLanguage } from '@/lib/voice';
@@ -205,7 +206,8 @@ export default function ShopScreen() {
     try {
       handleResponse(await call());
     } catch (e) {
-      setMessage(e instanceof Error ? t('cust.sorryWith', { error: e.message }) : t('cust.sorry'));
+      // Our own line in the customer's language; the server's text goes to the console only.
+      setMessage(voiceCallErrorText(e));
     } finally {
       setBusy(false);
     }
@@ -230,7 +232,9 @@ export default function ShopScreen() {
       setConfirmOpen(false);
       router.replace({ pathname: '/customer/order/[orderId]', params: { orderId: res.order_id } });
     } catch (e) {
-      setPlaceError(e instanceof Error ? e.message : t('cust.placeFailed'));
+      const raw = e instanceof Error ? e.message : '';
+      if (isRawError(raw)) logRawError(raw);
+      setPlaceError(raw && !isRawError(raw) ? raw : t('cust.placeFailed'));
     } finally {
       setPlacing(false);
     }
