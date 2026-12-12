@@ -25,6 +25,8 @@ const { useOwnerVoice } = await import('../ownerVoice.ts');
 const { useOwnerCatalogue } = await import('../catalogueStore.ts');
 
 const item = (id: string, name: string, price_paise: number) => ({ shop_product_id: id, product_id: `p-${id}`, name, brand: null, category: 'x', pack_size: null, unit: 'pcs' as const, is_loose: false, price_paise, mrp_paise: 9000, stock: 50, reorder_level: 1, gtin: null });
+/** Counts over the whole file: two tests in the same millisecond must not get the same bill id. */
+let n = 0;
 /** The database: what set_price writes, getCatalogue reads and close_bill charges. */
 let db: ReturnType<typeof item>[];
 const price = (id: string) => db.find((c) => c.shop_product_id === id)!.price_paise;
@@ -52,7 +54,6 @@ beforeEach(() => {
     write(id, paise);
     return { shop_product_id: id, price_paise: paise, old_price_paise: old, mrp_paise: 9000, above_mrp: false };
   });
-  let n = 0;
   closeBill.mockImplementation(async ({ p_lines }: { p_lines: { shop_product_id: string; qty: number }[] }) => ({
     bill_id: `b${Date.now()}-${++n}`, shop_id: 'shop', bill_no: 1, lines: [], created_at: '2026-12-12T05:00:00Z', created: true,
     total_paise: p_lines.reduce((s, l) => s + l.qty * price(l.shop_product_id), 0),
