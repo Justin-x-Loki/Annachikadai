@@ -714,7 +714,31 @@ export function roleIntents(pool: Pool, notes: string[]): PositionedIntent[] {
     }
   }
   flush();
-  return out;
+  return pool.scan ? out : guardRemainder(pool, out, notes);
+}
+
+/**
+ * Reliability fix 4 (production S2: "…, update pannikko" became an unknown-item question next to a
+ * receipt written with the wrong number): when a receipt utterance also has a remainder of words
+ * that name nothing (no number, no usable match), no receipt of that utterance is written. Each
+ * becomes "How many came in?" for its item, carrying the number understood (one tap writes it), and
+ * the remainder's own question is dropped.
+ */
+function guardRemainder(pool: Pool, out: PositionedIntent[], notes: string[]): PositionedIntent[] {
+  const junk = pool.lists.filter(
+    (l) => l.role === 'receive_stock' && !l.deictic && l.productPhrase.trim() !== '' && !l.explicitQty && !l.candidates.some((c) => c.score >= WEAK_SCORE),
+  );
+  if (junk.length === 0 || !out.some((p) => p.intent.type === 'receive_stock')) return out;
+  const junkAt = new Set(junk.map((l) => l.index));
+  notes.push(`stock receipt: unparsed remainder ${junk.map((l) => `"${l.raw}"`).join(', ')}, nothing written`);
+  return out.flatMap((p): PositionedIntent[] => {
+    if (p.intent.type === 'ask_clarification' && junkAt.has(p.position)) return [];
+    if (p.intent.type !== 'receive_stock') return [p];
+    return p.intent.items.map((it) => {
+      const label = pool.labels.get(it.shop_product_id) ?? it.shop_product_id;
+      return clarification(pool, { index: p.position, then: 'receive_stock', kind: 'scan_qty', noPad: true, options: [], first: { shop_product_id: it.shop_product_id, label }, qty: it.qty, expiry: it.expiry ?? null });
+    });
+  });
 }
 
 /**

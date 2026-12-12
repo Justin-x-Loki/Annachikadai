@@ -324,3 +324,15 @@ describe('fix 4: stock receipts by voice', () => {
     expect(res.intents).toEqual([{ type: 'receive_stock', items: [{ shop_product_id: 'sp-paneer200', qty: 10 }] }]);
   });
 });
+
+describe('fix 4: an unparsed remainder never lets a receipt be written', () => {
+  it('"Amul Fresh Paneer 200 g pathu vandhirukku, kaalaiyila paarunga" -> "How many came in?" with 10 carried, no other question', async () => {
+    const { res } = await run('Amul Fresh Paneer 200 g pathu vandhirukku, kaalaiyila paarunga');
+    expect(res.intents).toEqual([expect.objectContaining({ type: 'ask_clarification', question: 'How many came in?', options: [{ shop_product_id: 'sp-paneer200', label: 'Amul Fresh Paneer 200 g' }], qty: 10, then: 'receive_stock' })]);
+  });
+
+  it('a second product attempt WITH a number is not a remainder: the clear receipt is written, the other asked', async () => {
+    const { res } = await run('maal aaya, pathu Amul Fresh Paneer 200 g, anju xqzv');
+    expect(res.intents[0]).toEqual({ type: 'receive_stock', items: [{ shop_product_id: 'sp-paneer200', qty: 10 }] });
+  });
+});

@@ -130,7 +130,7 @@ const CANCEL_SINGLE = new Set(['cancel', 'cancelled', 'canceled', 'raddu', 'radh
  *  "kar do", "add pannikko"): a piece made only of these is dropped after a receipt. */
 const RECEIPT_TAIL = new Set([
   'update', 'updated', 'note', 'stock', 'add', 'kar', 'karo', 'kardo', 'do', 'pannikko', 'panniko', 'pannikonga', 'pannikkonga', 'pannu', 'pannunga',
-  'pannidu', 'pannunga', 'please', 'pls', 'seri', 'ok', 'okay', 'save', 'entry', 'podu', 'podunga', 'likh', 'likho', 'lo', 'le', 'ezhudhu',
+  'pannidu', 'please', 'pls', 'seri', 'sari', 'ok', 'okay', 'save', 'entry', 'podu', 'podunga', 'likh', 'likho', 'lo', 'le', 'ezhudhu',
 ]);
 const COMMAND_TAIL = new Set(['pannu', 'pannunga', 'pannungo', 'panniru', 'pannirunga', 'pannidu', 'pannidunga', 'pannidungo', 'pannikko', 'pannikka', 'pannikkavo', 'pannikonga', 'panniko', 'pannirukken', 'panniten', 'pannitten', 'panniyachu', 'pannirlam', 'pannalam', 'seyyu', 'seiyu', 'karo', 'kardo', 'kar', 'karna', 'kariye', 'kijiye', 'kijie', 'kardijiye', 'do', 'please', 'pls']);
 
