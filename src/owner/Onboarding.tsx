@@ -1,6 +1,6 @@
 // First run for an owner whose shop has no language yet (shops.onboarded_at is null, 0015):
-// one screen, three big language buttons that each speak a greeting, then Continue saves the
-// choice (and onboarded_at) through update_shop_settings.
+// one screen, three big language buttons that each speak a greeting, then Continue keeps the choice
+// on this device and stamps the shop's onboarded_at through update_shop_settings.
 import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -10,7 +10,7 @@ import { setUiLanguage, useT } from '@/lib/i18n';
 import { stopSpeaking } from '@/lib/speak';
 import { BigButton, colors, fonts, fontSize, Icon, LanguageButtons, showToast, space, ms } from '@/ui';
 
-import { saveOwnerLanguage } from './settings';
+import { finishOnboarding } from './settings';
 
 export function OwnerOnboarding({ initial }: { initial: Language }) {
   const t = useT();
@@ -25,7 +25,7 @@ export function OwnerOnboarding({ initial }: { initial: Language }) {
     setSaving(true);
     try {
       stopSpeaking();
-      await saveOwnerLanguage(lang);
+      await finishOnboarding(lang);
     } catch (e) {
       showToast(t('settings.saveFailed', { error: (e as Error).message }), 'error');
       setSaving(false);

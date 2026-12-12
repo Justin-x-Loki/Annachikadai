@@ -4,10 +4,10 @@
 //   tn(one, many, n, vars?)   plural pick on n (English needs it; Tamil / Hindi keys may be equal)
 //   useT()                    React hook: a t() bound to the current language (re-renders on change)
 //   useUiLanguage()           the current language
-//   setUiLanguage(lang)       owner layout: shop.ui_language ?? shop.languages[0]
+//   setUiLanguage(lang)       owner layout: this device's choice ?? shop.ui_language ?? shop.languages[0]
 //                             customer screens: stored choice ?? the shop's first language
 //   getUiLanguage()           for non-React code (voice feedback, toasts in stores)
-//   resolveOwnerLanguage(shop) / customer storage helpers below
+//   resolveOwnerLanguage(shop) / owner and customer storage helpers below
 //
 // Keys are typed from the English dictionary: a key missing from Tamil or Hindi fails `tsc`.
 import { create } from 'zustand';
@@ -93,16 +93,9 @@ export function useUiLanguage(): Language {
   return useI18n((s) => s.lang);
 }
 
-/** The owner's language: their choice (0015), else the shop's first language, else English. */
-export function resolveOwnerLanguage(
-  shop: { ui_language?: Language | null; languages?: readonly Language[] } | null | undefined,
-): Language {
-  const pick = shop?.ui_language ?? shop?.languages?.[0] ?? 'en';
-  return UI_LANGUAGES.includes(pick) ? pick : 'en';
-}
+// ---- choices kept on the device ---------------------------------------------------------------
 
-// ---- customers: a choice kept on the device ---------------------------------------------------
-
+export const OWNER_LANG_KEY = 'annachikadai.owner.lang';
 export const CUSTOMER_LANG_KEY = 'annachikadai.customer.lang';
 
 function storage(): Storage | null {
@@ -113,9 +106,53 @@ function storage(): Storage | null {
   }
 }
 
-export function loadCustomerLanguage(): Language | null {
-  const v = storage()?.getItem(CUSTOMER_LANG_KEY) ?? null;
+function readLanguage(key: string): Language | null {
+  const v = storage()?.getItem(key) ?? null;
   return v && (UI_LANGUAGES as string[]).includes(v) ? (v as Language) : null;
+}
+
+// ---- owners: several devices can share one shop account, each with its own language ------------
+
+type ShopLanguages =
+  | { ui_language?: Language | null; languages?: readonly Language[] }
+  | null
+  | undefined;
+
+/** Only set when storage is blocked: the choice then lasts for this visit. */
+let ownerChoiceThisVisit: Language | null = null;
+
+/** The language picked on this device (Settings / first run), or null when none was. */
+export function loadOwnerLanguageChoice(): Language | null {
+  return ownerChoiceThisVisit ?? readLanguage(OWNER_LANG_KEY);
+}
+
+export function saveOwnerLanguageChoice(lang: Language): void {
+  ownerChoiceThisVisit = null;
+  try {
+    const s = storage();
+    if (s) s.setItem(OWNER_LANG_KEY, lang);
+    else ownerChoiceThisVisit = lang;
+  } catch {
+    ownerChoiceThisVisit = lang;
+  }
+  setUiLanguage(lang);
+}
+
+/** The shop's default: its saved language (0015), else its first language, else English. */
+export function resolveShopLanguage(shop: ShopLanguages): Language {
+  const pick = shop?.ui_language ?? shop?.languages?.[0] ?? 'en';
+  return UI_LANGUAGES.includes(pick) ? pick : 'en';
+}
+
+/** The owner's language on this device: the choice made here, else the shop's default. */
+export function resolveOwnerLanguage(shop: ShopLanguages): Language {
+  return loadOwnerLanguageChoice() ?? resolveShopLanguage(shop);
+}
+
+// ---- customers ---------------------------------------------------------------------------------
+
+export function loadCustomerLanguage(): Language | null {
+  return readLanguage(CUSTOMER_LANG_KEY);
 }
 
 export function saveCustomerLanguage(lang: Language): void {

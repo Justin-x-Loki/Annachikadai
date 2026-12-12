@@ -1,6 +1,7 @@
 // Owner Settings (round 4): language, UPI ID with a live ₹1 QR preview, shop name, clear all
 // bills, sign out. Desktop: from the sidebar. Phone: the gear in the header.
-// Saves go through update_shop_settings (0015) via src/owner/settings.ts.
+// The language stays on this device; the UPI ID and shop name are saved for the whole shop through
+// update_shop_settings (0015), both via src/owner/settings.ts.
 import { buildUpiUri } from '@shared/upi.ts';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -8,7 +9,7 @@ import QRCode from 'react-native-qrcode-svg';
 
 import type { Language } from '@shared/contracts/types.ts';
 
-import { resolveOwnerLanguage, t as tr, useT } from '@/lib/i18n';
+import { loadOwnerLanguageChoice, t as tr, useT, useUiLanguage } from '@/lib/i18n';
 import { useBillStore } from '@/owner/billStore';
 import { useAutoStart } from '@/owner/handsFree';
 import { useOwnerVoice } from '@/owner/ownerVoice';
@@ -44,7 +45,6 @@ export default function Settings() {
   const vpa = vpaDraft ?? shop?.upi_vpa ?? '';
   const name = nameDraft ?? shop?.name ?? '';
   const [saving, setSaving] = useState(false);
-  const [langSaving, setLangSaving] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
 
   useEffect(() => {
@@ -53,7 +53,7 @@ export default function Settings() {
     return () => clearTimeout(tm);
   }, [confirmClear]);
 
-  const lang = resolveOwnerLanguage(shop);
+  const lang = useUiLanguage();
   const vpaTrim = vpa.trim();
   const vpaOk = isValidUpiVpa(vpaTrim);
   const nameTrim = name.trim().replace(/\s+/g, ' ');
@@ -69,17 +69,11 @@ export default function Settings() {
     }
   }, [vpaOk, vpaTrim, nameTrim, shop?.name]);
 
-  const pickLanguage = async (l: Language) => {
-    if (!shop?.settings_available || l === shop.ui_language || langSaving) return;
-    setLangSaving(true);
-    try {
-      await saveOwnerLanguage(l);
-      showToast(tr('settings.languageSaved'));
-    } catch (e) {
-      showToast(t('settings.saveFailed', { error: (e as Error).message }), 'error');
-    } finally {
-      setLangSaving(false);
-    }
+  // Compared with this device's own choice, not the shop default: tapping the default keeps it here.
+  const pickLanguage = (l: Language) => {
+    if (l === loadOwnerLanguageChoice()) return;
+    saveOwnerLanguage(l);
+    showToast(tr('settings.languageSaved'));
   };
 
   const save = async () => {
@@ -128,7 +122,7 @@ export default function Settings() {
       <Section icon="sparkle" title={t('settings.language')} hint={t('settings.languageHint')}>
         <LanguageButtons
           value={lang}
-          onChange={(l) => void pickLanguage(l)}
+          onChange={pickLanguage}
           testIDPrefix="settings-lang"
         />
       </Section>

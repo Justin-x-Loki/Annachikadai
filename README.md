@@ -189,9 +189,11 @@ the JS decoder as fallback. If a pack will not scan: hold it inside the guide bo
 ## Settings and UPI ID
 
 Owner Settings (gear on the counter, or say `open settings`) sets the app language (Tamil, Hindi,
-English; spoken replies follow it), the shop name and the UPI ID used in the bill QR. The demo shops
-ship with `demo.*` UPI IDs, and the close sheet warns until a real one is saved. A first-run screen
-asks for the language once per shop.
+English; spoken replies follow it), the shop name and the UPI ID used in the bill QR. The language is
+kept on the device, so devices signed in to the same shop can each use their own; a device that has
+not chosen uses the shop's default. The shop name and UPI ID are shared by the whole shop. The demo
+shops ship with `demo.*` UPI IDs, and the close sheet warns until a real one is saved. A first-run
+screen asks for the language once per shop.
 
 ## How a voice command is processed
 

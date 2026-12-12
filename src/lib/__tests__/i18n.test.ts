@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { en } from '../messages.en.ts';
 import {
@@ -6,8 +6,12 @@ import {
   format,
   getUiLanguage,
   LANGUAGE_GREETINGS,
+  loadOwnerLanguageChoice,
+  OWNER_LANG_KEY,
   resolveCustomerLanguage,
   resolveOwnerLanguage,
+  saveCustomerLanguage,
+  saveOwnerLanguageChoice,
   setUiLanguage,
   t,
   tn,
@@ -17,7 +21,22 @@ const TAMIL = /[஀-௿]/;
 const DEVANAGARI = /[ऀ-ॿ]/;
 const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
-afterEach(() => setUiLanguage('en'));
+/** A browser's localStorage; stubbing another one is picking up another device. */
+function device(entries: [string, string][] = []) {
+  const map = new Map(entries);
+  return {
+    getItem: (k: string) => map.get(k) ?? null,
+    setItem: (k: string, v: string) => void map.set(k, v),
+    removeItem: (k: string) => void map.delete(k),
+  };
+}
+const use = (d: object) => vi.stubGlobal('localStorage', d);
+
+beforeEach(() => use(device()));
+afterEach(() => {
+  vi.unstubAllGlobals();
+  setUiLanguage('en');
+});
 
 describe('i18n', () => {
   it('fills placeholders and leaves unknown ones', () => {
@@ -63,10 +82,52 @@ describe('i18n', () => {
     expect(DEVANAGARI.test(LANGUAGE_GREETINGS.hi)).toBe(true);
   });
 
-  it('resolves the owner language from the choice, then the shop languages', () => {
+  it('owner, no choice on this device: the shop default', () => {
+    expect(loadOwnerLanguageChoice()).toBeNull();
     expect(resolveOwnerLanguage({ ui_language: 'hi', languages: ['ta', 'en'] })).toBe('hi');
     expect(resolveOwnerLanguage({ ui_language: null, languages: ['ta', 'en'] })).toBe('ta');
     expect(resolveOwnerLanguage(null)).toBe('en');
+    use(device([[OWNER_LANG_KEY, 'fr']])); // not one of ours: ignored
+    expect(resolveOwnerLanguage({ ui_language: 'hi', languages: ['ta'] })).toBe('hi');
+  });
+
+  it('owner, a choice on this device wins over the shop and switches the UI', () => {
+    saveOwnerLanguageChoice('en');
+    expect(resolveOwnerLanguage({ ui_language: 'hi', languages: ['ta', 'en'] })).toBe('en');
+    saveOwnerLanguageChoice('ta');
+    expect(resolveOwnerLanguage({ ui_language: 'hi', languages: ['hi'] })).toBe('ta');
+    expect(getUiLanguage()).toBe('ta');
+  });
+
+  it('owner, a choice on another device does not change this one', () => {
+    const shop = { ui_language: null, languages: ['ta', 'en'] as const };
+    const [mine, theirs, fresh] = [device(), device(), device()];
+    use(mine);
+    saveOwnerLanguageChoice('en');
+    use(theirs);
+    saveOwnerLanguageChoice('hi');
+    expect(resolveOwnerLanguage(shop)).toBe('hi');
+    use(mine);
+    expect(resolveOwnerLanguage(shop)).toBe('en');
+    use(fresh);
+    expect(resolveOwnerLanguage(shop)).toBe('ta');
+  });
+
+  it('owner and customer choices on one device are separate', () => {
+    saveOwnerLanguageChoice('hi');
+    saveCustomerLanguage('en');
+    expect(resolveOwnerLanguage(null)).toBe('hi');
+    expect(resolveCustomerLanguage(['ta'])).toBe('en');
+  });
+
+  it('owner, storage blocked: the choice lasts for the visit', () => {
+    use({ getItem: () => null, setItem: () => { throw new Error('blocked'); } });
+    saveOwnerLanguageChoice('hi');
+    expect(resolveOwnerLanguage({ ui_language: null, languages: ['ta'] })).toBe('hi');
+    use(device());
+    saveOwnerLanguageChoice('en'); // storage works again: nothing left over in memory
+    use(device());
+    expect(loadOwnerLanguageChoice()).toBeNull();
   });
 
   it('resolves the customer language from the shop when nothing is stored', () => {

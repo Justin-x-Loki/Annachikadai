@@ -3,7 +3,7 @@
 import type { Language } from '@shared/contracts/types.ts';
 
 import { updateShopSettings, type OwnerShop } from '@/lib/db.ts';
-import { setUiLanguage } from '@/lib/i18n.ts';
+import { resolveShopLanguage, saveOwnerLanguageChoice } from '@/lib/i18n.ts';
 import { useBriefingStore } from '@/owner/briefingStore.ts';
 import { useSession } from '@/session/store.ts';
 
@@ -21,36 +21,41 @@ export function isDemoUpi(vpa: string | null | undefined): boolean {
   return !!vpa && vpa.trim().toLowerCase().startsWith('demo.');
 }
 
-function apply(shop: OwnerShop): OwnerShop {
-  useSession.getState().setShop(shop);
-  if (shop.ui_language) {
-    setUiLanguage(shop.ui_language);
-    useBriefingStore.getState().setLang(shop.ui_language);
-  }
-  return shop;
+/**
+ * Saves the language on this device only and switches the screens, spoken replies and briefing.
+ * The shop is not touched: other devices signed in to it keep their own language.
+ */
+export function saveOwnerLanguage(lang: Language): void {
+  saveOwnerLanguageChoice(lang);
+  useBriefingStore.getState().setLang(lang);
 }
 
-/** Saves the owner's language (also stamps onboarded_at the first time) and switches the UI. */
-export async function saveOwnerLanguage(lang: Language): Promise<OwnerShop> {
-  return apply(await withTimeout(updateShopSettings({ ui_language: lang })));
+/**
+ * First run: marks the shop as onboarded, then keeps `lang` on this device. The database stamps
+ * onboarded_at only when it is sent a language (0015), so it gets the shop's current default back,
+ * never the pick: that would change the language of every other device without a choice.
+ */
+export async function finishOnboarding(lang: Language): Promise<void> {
+  const { shop } = useSession.getState();
+  const saved = await withTimeout(updateShopSettings({ ui_language: resolveShopLanguage(shop) }));
+  saveOwnerLanguage(lang);
+  useSession.getState().setShop(saved);
 }
 
-/** Saves any of language / UPI ID / shop name. Validates the UPI ID before calling the server. */
+/** Saves the shop's UPI ID and / or name. Validates the UPI ID before calling the server. */
 export async function saveShopSettings(input: {
-  ui_language?: Language;
   upi_vpa?: string;
   name?: string;
 }): Promise<OwnerShop> {
   if (input.upi_vpa !== undefined && !isValidUpiVpa(input.upi_vpa)) {
     throw new Error('invalid UPI ID');
   }
-  return apply(
-    await withTimeout(
-      updateShopSettings({
-        ...input,
-        upi_vpa: input.upi_vpa?.trim(),
-        name: input.name?.trim() || undefined,
-      }),
-    ),
+  const shop = await withTimeout(
+    updateShopSettings({
+      upi_vpa: input.upi_vpa?.trim(),
+      name: input.name?.trim() || undefined,
+    }),
   );
+  useSession.getState().setShop(shop);
+  return shop;
 }

@@ -146,7 +146,7 @@ export default function OwnerLayout() {
   useEffect(() => {
     if (catalogueError) showToast(tr('common.loadItemsFailed', { error: catalogueError }), 'error');
   }, [catalogueError]);
-  // Screen, spoken replies and the briefing follow the owner's language (0015).
+  // Screen, spoken replies and the briefing follow this device's language, else the shop's (0015).
   const ownerLang = resolveOwnerLanguage(shop);
   useEffect(() => {
     setUiLanguage(ownerLang);
