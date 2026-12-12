@@ -668,10 +668,12 @@ export function lastActionOf(
   return null;
 }
 
-/** "seri" / "haan" / "ok" -> yes, "venda" / "nahi" / "cancel" -> no; anything longer -> null. */
-const YES = new Set(['seri', 'sari', 'sariya', 'seriya', 'ok', 'okay', 'okey', 'haan', 'han', 'haa', 'ha', 'haanji', 'ji', 'yes', 'yeah', 'yep', 'confirm', 'aama', 'aamaa', 'aam', 'theek', 'thik', 'done', 'podu', 'சரி', 'ஆமா', 'ஆமாம்', 'ஓகே', 'हाँ', 'हां', 'हा', 'ठीक', 'ओके', 'जी']);
-const NO = new Set(['venda', 'vendaam', 'vendam', 'vendaa', 'nahi', 'nahin', 'nai', 'na', 'no', 'nope', 'cancel', 'illa', 'illai', 'வேண்டாம்', 'வேணாம்', 'இல்லை', 'नहीं', 'नही', 'ना', 'रद्द']);
-const FILLER = new Set(['hai', 'pannu', 'pannunga', 'karo', 'kar', 'do', 'it', 'please', 'sir', 'anna', 'bhai', 'है', 'करो', 'பண்ணு']);
+/** "seri" / "haan" / "ok" / "save" / "add pannu" -> yes, "venda" / "nahi" / "cancel" / "rehne do" /
+ *  "close" -> no; anything longer -> null. The server's card words (new-item.ts cardAnswer) are a
+ *  subset of these. */
+const YES = new Set(['seri', 'sari', 'sariya', 'seriya', 'ok', 'okay', 'okey', 'haan', 'han', 'haa', 'ha', 'haanji', 'ji', 'yes', 'yeah', 'yep', 'confirm', 'confirmed', 'save', 'add', 'aama', 'aamaa', 'aam', 'theek', 'thik', 'done', 'podu', 'சரி', 'ஆமா', 'ஆமாம்', 'ஓகே', 'हाँ', 'हां', 'हा', 'ठीक', 'ओके', 'जी']);
+const NO = new Set(['venda', 'vendaam', 'vendam', 'vendaa', 'nahi', 'nahin', 'nai', 'na', 'no', 'nope', 'cancel', 'illa', 'illai', 'rehne', 'close', 'வேண்டாம்', 'வேணாம்', 'இல்லை', 'नहीं', 'नही', 'ना', 'रद्द']);
+const FILLER = new Set(['hai', 'pannu', 'pannunga', 'pannidu', 'pannikko', 'karo', 'kar', 'do', 'it', 'please', 'sir', 'anna', 'bhai', 'है', 'करो', 'பண்ணு']);
 export function yesNo(text: string): 'yes' | 'no' | null {
   const words = text
     .toLowerCase()

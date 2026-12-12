@@ -4,7 +4,7 @@
 import type { Intent } from '@shared/contracts/intents.ts';
 import type { BillNo, Language, Uuid } from '@shared/contracts/types.ts';
 import { formatINR } from '@shared/money.ts';
-import type { VoiceRequest, VoiceResponse } from '@shared/contracts/voice.ts';
+import type { NewItemCardValues, VoiceRequest, VoiceResponse } from '@shared/contracts/voice.ts';
 import { create } from 'zustand';
 
 import { createProduct, getExpiring, markOrderReady, setExpiry, setPrice, setProductGtin, type NewProductInput } from '@/lib/db.ts';
@@ -26,7 +26,7 @@ import { localizeError } from './errors.ts';
 import { withTimeout } from './rpcTimeout.ts';
 import { istToday } from './expiry.ts';
 import { useOwnerUi } from './ownerUi.ts';
-import { draftToInput, EMPTY_DRAFT, type ProductDraft } from './productDraft.ts';
+import { draftToInput, EMPTY_DRAFT, parsePack, type ProductDraft } from './productDraft.ts';
 import { createdText, matchedText } from './scanText.ts';
 import { formatStock, receiveStock, removeStock } from './stock.ts';
 import { cleanName, summariseIntents } from './transcript.ts';
@@ -285,6 +285,33 @@ export function scanPending(): ScanPending | null {
   return out.qty_for || out.which ? out : null;
 }
 
+/** Voice new item: the open card's CURRENT values (typed edits included), sent as
+ *  context.new_item.values so one sentence can fill several fields of THAT card (same barcode).
+ *  Null when no card is open. A typed pack is sent only with its unit ("100 g"): a bare "100" is
+ *  never guessed to be pcs. */
+export function cardValues(): NewItemCardValues | null {
+  const p = useOwnerVoice.getState().proposal;
+  if (!p) return null;
+  const d = p.draft;
+  const rupees = (x: string): number | null => {
+    const v = Number(x.trim().replace(/[₹,\s]/g, ''));
+    return x.trim() && Number.isFinite(v) && v >= 0 ? Math.round(v * 100) : null;
+  };
+  const qty = d.qty.trim() ? Number(d.qty.trim().replace(',', '.')) : null;
+  const pack = !d.is_loose && /[a-z]/i.test(d.pack) ? parsePack(d.pack) : null;
+  return {
+    ...(d.name.trim() ? { name: d.name.trim() } : {}),
+    ...(d.brand.trim() ? { brand: d.brand.trim() } : {}),
+    ...(pack ? { pack_size: pack.size, unit: pack.unit } : d.is_loose ? { unit: d.unit } : {}),
+    ...(d.is_loose ? { is_loose: true } : {}),
+    ...(rupees(d.rate) !== null ? { price_paise: rupees(d.rate) as number } : {}),
+    ...(rupees(d.mrp) !== null ? { mrp_paise: rupees(d.mrp) as number } : {}),
+    ...(qty !== null && Number.isFinite(qty) && qty >= 0 ? { qty } : {}),
+    ...(d.expiry.trim() ? { expiry: d.expiry.trim() } : {}),
+    ...(p.gtin ? { gtin: p.gtin } : {}),
+  };
+}
+
 /** Scan to bill: the item a bill line may be added for: the one the barcode in view maps to in this
  *  app's catalogue, else the item of the "How many?" question when its own barcode maps to it. */
 export function scanBillItemId(barcode: string | null | undefined, qtyFor: { shop_product_id: Uuid; gtin?: string } | null | undefined, index: CatalogueIndex): Uuid | null {
@@ -318,6 +345,7 @@ export function ownerVoiceRequest(): Omit<VoiceRequest, 'audio_base64' | 'audio_
   const scan = useOwnerUi.getState().scanOpen;
   const pending = scan ? scanPending() : null;
   const ask = useOwnerVoice.getState().proposal?.ask;
+  const values = cardValues();
   return {
     ...(barcode ? { barcode } : {}),
     mode: 'owner',
@@ -330,8 +358,9 @@ export function ownerVoiceRequest(): Omit<VoiceRequest, 'audio_base64' | 'audio_
       // new-item card).
       ...(scan ? { mode: 'scan' as const, scan_target: useOwnerUi.getState().scanTarget } : {}),
       ...(pending ? { pending } : {}),
-      // Voice new item: this app opens an empty card at the counter; `ask` = the card's open question.
-      new_item: { card: true as const, ...(ask ? { ask } : {}) },
+      // Voice new item: this app opens an empty card at the counter; `ask` = the card's open question;
+      // `values` = the open card as it is now (one sentence may fill several of its fields).
+      new_item: { card: true as const, ...(ask ? { ask } : {}), ...(values ? { values } : {}) },
       active_bill: s.active,
       open_bills: open,
       bill_lines: open.map((n) => ({
@@ -365,21 +394,52 @@ export function sayInUiLanguage(text: string): void {
   say(text, true);
 }
 
+/** Same card name, ignoring case, spacing and punctuation ("Britannia 50-50" = "britannia 50 50"). */
+const sameCardName = (a: string, b: string): boolean => {
+  const k = (x: string) => x.toLowerCase().replace(/[^a-z0-9\u0900-\u0dff]+/g, ' ').trim();
+  return k(a) === k(b);
+};
+
+/** "Updated: pack 100 g." for the fields an answer filled that the next spoken line does not say
+ *  (a sentence that said more than the asked field). Null when there is nothing extra to say. */
+function updatedText(prev: ProductDraft, said: ProductDraft, merged: ProductDraft, skip: ReadonlySet<string>): string | null {
+  const paise = (r: string) => {
+    const v = Number(r.replace(/[₹,\s]/g, ''));
+    return Number.isFinite(v) ? formatINR(Math.round(v * 100)) : r;
+  };
+  const parts: string[] = [];
+  const changed = (k: keyof ProductDraft) => typeof said[k] === 'string' && (said[k] as string).trim() !== '' && (said[k] as string).trim() !== String(prev[k] ?? '').trim();
+  if (!skip.has('name') && changed('name')) parts.push(t('voice.cardName', { v: cleanName(merged.name.trim()) }));
+  if (!skip.has('pack') && changed('pack')) parts.push(t('voice.cardPack', { v: merged.pack.trim() }));
+  if (!skip.has('rate') && changed('rate')) parts.push(t('voice.cardRate', { v: paise(merged.rate) }));
+  if (!skip.has('mrp') && changed('mrp')) parts.push(t('voice.cardMrp', { v: paise(merged.mrp) }));
+  if (!skip.has('qty') && changed('qty')) parts.push(t('voice.cardQty', { v: `${merged.qty.trim()} ${merged.is_loose ? merged.unit : ''}`.trim() }));
+  if (!skip.has('expiry') && changed('expiry')) parts.push(t('voice.cardExpiry', { v: merged.expiry.trim() }));
+  return parts.length ? t('voice.newItemUpdated', { what: parts.join(', ') }) : null;
+}
+
 /**
  * Voice new item: a card from this reply asks for what is still missing (name, then quantity, then
- * price), and an answer to the card's question is merged into the open card. A card that is
+ * price), and an answer for the open card is merged into it. An answer: the request carried the open
+ * card (its question and / or its values) and the reply's card has no name, the same name, or the
+ * card asked for its name. A different name is a new card ("new item Good Day"). A card that is
  * complete after an answer is read back ("Tiger: 20, ₹10 each. Say seri…"); a complete new card
- * keeps the server's echo.
+ * keeps the server's echo. A sentence that filled more than the asked field ("Hundred grams pack
+ * each cost rupees ten, totally ten quantity") first says what else it filled ("Updated: pack 100 g.").
  */
-export function withNewItemAsk(o: VoiceOutcome, prev: ProductProposal | null, sentAsk: NewItemField | undefined): VoiceOutcome {
+export function withNewItemAsk(o: VoiceOutcome, prev: ProductProposal | null, sentAsk: NewItemField | undefined, sentCard = sentAsk !== undefined): VoiceOutcome {
   if (!o.proposal || o.kind === 'error') return o;
-  // An answer to a qty / price question never carries a name: a name means a new card was said.
-  const answer = Boolean(sentAsk && prev && (sentAsk === 'name' || !o.proposal.draft.name.trim()));
+  const name = o.proposal.draft.name.trim();
+  const answer = Boolean(prev && sentCard && (sentAsk === 'name' || !name || sameCardName(name, prev.draft.name)));
   const proposal = mergeProposal(answer ? prev : null, o.proposal);
   const q = proposal.ask ? newItemQuestion(proposal.draft, proposal.ask) : answer ? newItemReadyText(proposal.draft) : null;
   if (!q) return { ...o, proposal };
+  // What the next line already says: the asked field, the name (in every question), and qty / rate
+  // (read back by the ready line).
+  const skip = new Set<string>(['name', sentAsk === 'price' ? 'rate' : (sentAsk ?? ''), ...(proposal.ask ? [] : ['qty', 'rate'])]);
+  const extra = answer && prev ? updatedText(prev.draft, o.proposal.draft, proposal.draft, skip) : null;
   // A photo read keeps its own line ("Is this …?") before the question.
-  const text = proposal.source === 'image' && !answer ? [o.text, q].filter(Boolean).join(' ') : q;
+  const text = proposal.source === 'image' && !answer ? [o.text, q].filter(Boolean).join(' ') : [extra, q].filter(Boolean).join(' ');
   return { ...o, proposal, text, kind: proposal.ask ? 'ask' : o.kind, speak: text, speakEnglish: true };
 }
 
@@ -460,7 +520,7 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
     return true;
   };
 
-  const handle = async (raw: VoiceResponse, index: CatalogueIndex, scan: boolean, billItemId: Uuid | null, sentBarcode: string | null, sentAsk?: NewItemField) => {
+  const handle = async (raw: VoiceResponse, index: CatalogueIndex, scan: boolean, billItemId: Uuid | null, sentBarcode: string | null, sentAsk?: NewItemField, sentCard = false) => {
     replyLang = raw.reply_language ?? ttsLanguage(raw.language);
     // Scan-fix, defence in depth: while the camera sheet is open nothing may touch a bill, whatever
     // the server sent (an older deployed function has no scan mode). Scan to bill: the bill-target
@@ -487,7 +547,7 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
       return true;
     }
     const before = snap();
-    const ran = withNewItemAsk(await runIntents(resp, liveDeps(index)), get().proposal, sentAsk);
+    const ran = withNewItemAsk(await runIntents(resp, liveDeps(index)), get().proposal, sentAsk, sentCard);
     const outcome = blocked ? { ...ran, text: [ran.text, blockedText].filter(Boolean).join(' '), speak: [ran.speak, blockedText].filter(Boolean).join(' '), speakEnglish: true } : ran;
     const last = lastActionOf(resp.intents, index);
     // A photo-matched receipt of an item without a barcode, while the camera saw one: offer to save it.
@@ -498,8 +558,9 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
       heard: { summary: summariseIntents(resp.intents, index, before, snap()), raw: resp.transcript },
       qtyPrompt: null,
       ...(last ? { lastAction: last } : {}),
-      // A new add / receive replaces a card that was not confirmed.
-      ...(last && !outcome.proposal && last.type !== 'add_product' && outcome.fillPrice === undefined ? { proposal: null } : {}),
+      // A new receipt replaces a card that was not confirmed. A bill line or bill command said while
+      // the card is open ("Bill 1, oru Parle-G", "Bill 1 close") is done as usual and the card stays.
+      ...(last && !outcome.proposal && last.type === 'receive_stock' && outcome.fillPrice === undefined ? { proposal: null } : {}),
       ...(outcome.priceConfirm ? {} : { priceConfirm: null }),
     });
     const billAdds = target === 'bill' && outcome.kind !== 'error' ? resp.intents.flatMap((i) => (i.type === 'add_items' ? i.items : [])) : [];
@@ -520,13 +581,13 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
     return outcome.kind !== 'error';
   };
 
-  const run = async (call: () => Promise<VoiceResponse>, opts: { image?: boolean; scan?: boolean; barcode?: string | null; qtyFor?: { shop_product_id: Uuid; gtin?: string }; ask?: NewItemField } = {}) => {
+  const run = async (call: () => Promise<VoiceResponse>, opts: { image?: boolean; scan?: boolean; barcode?: string | null; qtyFor?: { shop_product_id: Uuid; gtin?: string }; ask?: NewItemField; card?: boolean } = {}) => {
     const shopId = useSession.getState().shop?.id;
     if (!shopId || get().busy) return;
     set({ busy: true, readingImage: opts.image === true, scanResult: null });
     try {
       const [resp, index] = await Promise.all([call(), withTimeout(useOwnerCatalogue.getState().ready)]);
-      const ok = await handle(resp, index, opts.scan === true || useOwnerUi.getState().scanOpen, scanBillItemId(opts.barcode, opts.qtyFor, index), opts.barcode ?? null, opts.ask);
+      const ok = await handle(resp, index, opts.scan === true || useOwnerUi.getState().scanOpen, scanBillItemId(opts.barcode, opts.qtyFor, index), opts.barcode ?? null, opts.ask, opts.card === true);
       finished(ok, get().feedback?.text ?? '');
     } catch (e) {
       const text = voiceErrorText(e);
@@ -560,13 +621,13 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
       const body = withAttachedImage({ ...ownerVoiceRequest(), text });
       const image = 'image_base64' in body && !!body.image_base64;
       const scan = body.context?.mode === 'scan';
-      return run(() => invokeVoice(body, image ? VOICE_IMAGE_TIMEOUT_MS : VOICE_PLAIN_TIMEOUT_MS), { image, scan, barcode: body.barcode ?? null, qtyFor: body.context?.pending?.qty_for, ask: body.context?.new_item?.ask });
+      return run(() => invokeVoice(body, image ? VOICE_IMAGE_TIMEOUT_MS : VOICE_PLAIN_TIMEOUT_MS), { image, scan, barcode: body.barcode ?? null, qtyFor: body.context?.pending?.qty_for, ask: body.context?.new_item?.ask, card: Boolean(body.context?.new_item?.values) });
     },
     sendAudio(wav) {
       const rest = withAttachedImage(ownerVoiceRequest());
       const image = 'image_base64' in rest && !!rest.image_base64;
       const scan = rest.context?.mode === 'scan';
-      return run(() => (image ? invokeVoiceAudio(wav, rest, VOICE_IMAGE_TIMEOUT_MS) : invokeVoiceAudio(wav, rest)), { image, scan, barcode: rest.barcode ?? null, qtyFor: rest.context?.pending?.qty_for, ask: rest.context?.new_item?.ask });
+      return run(() => (image ? invokeVoiceAudio(wav, rest, VOICE_IMAGE_TIMEOUT_MS) : invokeVoiceAudio(wav, rest)), { image, scan, barcode: rest.barcode ?? null, qtyFor: rest.context?.pending?.qty_for, ask: rest.context?.new_item?.ask, card: Boolean(rest.context?.new_item?.values) });
     },
 
     async pickChip(i, choiceId) {
@@ -666,7 +727,8 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
     proposeBarcodeItem(gtin) {
       if (get().proposal || get().priceConfirm || get().busy) return;
       set({
-        proposal: { draft: { ...EMPTY_DRAFT }, alternatives: [], source: 'voice', gtin, fromBarcode: true, key: ++seq },
+        // The card asks for its name first: the next sentence answers it (context.new_item.ask).
+        proposal: { draft: { ...EMPTY_DRAFT }, alternatives: [], source: 'voice', gtin, fromBarcode: true, ask: 'name', key: ++seq },
         qtyPrompt: null,
         clarifications: [],
         learnBarcode: null,

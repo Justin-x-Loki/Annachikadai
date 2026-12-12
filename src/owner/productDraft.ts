@@ -83,6 +83,9 @@ export function draftToInput(d: ProductDraft): DraftCheck {
   } else {
     const p = parsePack(d.pack);
     if (!p) return { ok: false, error: 'add.needPack', field: 'pack' };
+    // "100" with no unit is never saved as 100 pcs (the production 50-50 was meant as 100 g): the
+    // owner adds the unit. The voice card's own default "1 pcs" has its unit.
+    if (!/[a-z]/i.test(d.pack)) return { ok: false, error: 'add.needPackUnit', field: 'pack' };
     pack_size = p.size;
     unit = p.unit;
   }

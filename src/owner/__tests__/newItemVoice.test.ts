@@ -64,12 +64,13 @@ describe('voice new item: asks for name, quantity and price', () => {
     expect(lastSpoken()).toBe('New item: what is its name?');
 
     const second = await say('Tiger biscuit', [ap({ name: 'Tiger biscuit' })], 'New item: Tiger biscuit. Please confirm');
-    expect(second.context.new_item).toEqual({ card: true, ask: 'name' });
+    // Merged shape: the open card's values ride along (the empty card has the default pack only).
+    expect(second.context.new_item).toEqual({ card: true, ask: 'name', values: { pack_size: 1, unit: 'pcs' } });
     expect(useOwnerVoice.getState().proposal?.draft).toMatchObject({ name: 'Tiger biscuit', pack: '1 pcs' });
     expect(lastSpoken()).toBe('Tiger biscuit: how many came in?');
 
     const third = await say('twenty', [ap({ qty: 20 })]);
-    expect(third.context.new_item).toEqual({ card: true, ask: 'qty' });
+    expect(third.context.new_item).toEqual({ card: true, ask: 'qty', values: { name: 'Tiger biscuit', pack_size: 1, unit: 'pcs' } });
     expect(useOwnerVoice.getState().proposal?.draft).toMatchObject({ name: 'Tiger biscuit', qty: '20' });
     expect(lastSpoken()).toBe('Tiger biscuit: what is the price of one?');
 
@@ -78,7 +79,7 @@ describe('voice new item: asks for name, quantity and price', () => {
     expect(p.draft).toMatchObject({ name: 'Tiger biscuit', qty: '20', rate: '10', pack: '1 pcs' });
     expect(p.ask).toBeUndefined();
     expect(lastSpoken()).toBe('Tiger biscuit: 20, ₹10 each. Say “seri” or tap Confirm.');
-    expect(ownerVoiceRequest().context?.new_item).toEqual({ card: true });
+    expect(ownerVoiceRequest().context?.new_item).toEqual({ card: true, values: { name: 'Tiger biscuit', pack_size: 1, unit: 'pcs', price_paise: 1000, qty: 20 } });
 
     createProduct.mockResolvedValue({ shop_product_id: 'n1', product_id: 'p9', name: 'Tiger biscuit', stock: 20, created: true });
     await useOwnerVoice.getState().sendText('seri');
