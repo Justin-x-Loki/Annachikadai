@@ -547,6 +547,8 @@ export const hi: Messages = {
   'hf.offErrors': 'हैंड्स-फ़्री बंद: लगातार तीन बार गड़बड़ हुई। {reason}',
   'hf.offMic': 'हैंड्स-फ़्री बंद: {reason}',
   'hf.unsupported': 'हैंड्स-फ़्री के लिए माइक वाला ब्राउज़र चाहिए (HTTPS या localhost)',
+  'hf.holdOrTap': 'दबाकर बोलें · हैंड्स-फ़्री के लिए टैप करें',
+  'hf.onTapToStop': 'हैंड्स-फ़्री सुन रहा है · बंद करने के लिए टैप करें',
   'settings.handsFreeTitle': 'हैंड्स-फ़्री',
   'settings.handsFreeAuto': 'बिल स्क्रीन खोलते ही हैंड्स-फ़्री शुरू करो',
   'settings.handsFreeHint': 'सिर्फ़ इसी डिवाइस पर सेव होगा। बटन दबाकर बोलना हमेशा चलेगा।',

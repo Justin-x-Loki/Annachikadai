@@ -35,6 +35,7 @@ import type {
   TalkButtonTexts,
   TalkState,
 } from './types.ts';
+import { isTap } from './tap.ts';
 import { resumeListening } from './useListeningSession.ts';
 import { setManualCapture } from './voiceActivity.ts';
 
@@ -135,6 +136,7 @@ export function TalkButton({
   onAudio,
   onText,
   onPressStart,
+  onTap,
   busy = false,
   disabled = false,
   spaceBarHold = true,
@@ -160,12 +162,15 @@ export function TalkButton({
   const startingRef = useRef(false);
   const onAudioRef = useRef(onAudio);
   const onPressStartRef = useRef(onPressStart);
+  const onTapRef = useRef(onTap);
+  const tapDownAtRef = useRef<number | null>(null); // pointer-down time when a tap may follow
   const busyRef = useRef(busy);
   const handsFreeRef = useRef(handsFree);
   const viewRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     onAudioRef.current = onAudio;
     onPressStartRef.current = onPressStart;
+    onTapRef.current = onTap;
     busyRef.current = busy;
     handsFreeRef.current = handsFree;
   });
@@ -275,6 +280,27 @@ export function TalkButton({
     setLevel(0);
     setState('idle');
   }, []);
+
+  // Pointer release: with `onTap`, a quick tap discards the take silently (no send, no "too short"
+  // hint) and calls onTap. Without `onTap` this is exactly `release`. The space bar never taps.
+  const releasePointer = useCallback(() => {
+    const downAt = tapDownAtRef.current;
+    tapDownAtRef.current = null;
+    if (!onTapRef.current || !isTap(downAt, Date.now())) {
+      release();
+      return;
+    }
+    heldRef.current = false;
+    setManualCapture(false);
+    if (activeRef.current) {
+      activeRef.current = false;
+      recRef.current?.cancel();
+    }
+    // Still starting: press() sees heldRef false once the mic is up and cancels the take itself.
+    setLevel(0);
+    setState((s) => (s === 'listening' ? 'idle' : s));
+    onTapRef.current();
+  }, [release]);
 
   // Recorder wiring: level meter + 15 s auto-stop.
   useEffect(() => {
@@ -400,11 +426,20 @@ export function TalkButton({
           // Pointer events (forwarded by react-native-web): down starts, up sends, cancel/leave discards.
           onPointerDown={(e: { preventDefault?: () => void }) => {
             e.preventDefault?.();
+            // A tap on the sleeping hands-free button wakes it (press) and is not also a tap.
+            tapDownAtRef.current =
+              onTapRef.current && !disabled && handsFreeRef.current !== 'asleep' ? Date.now() : null;
             void press();
           }}
-          onPointerUp={release}
-          onPointerCancel={abort}
-          onPointerLeave={abort}
+          onPointerUp={releasePointer}
+          onPointerCancel={() => {
+            tapDownAtRef.current = null;
+            abort();
+          }}
+          onPointerLeave={() => {
+            tapDownAtRef.current = null;
+            abort();
+          }}
           style={[
             styles.button,
             compact && styles.buttonCompact,

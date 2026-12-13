@@ -546,6 +546,8 @@ export const en = {
   'hf.offErrors': 'Hands-free is off: three commands in a row failed. {reason}',
   'hf.offMic': 'Hands-free is off: {reason}',
   'hf.unsupported': 'Hands-free needs a browser with microphone access (HTTPS or localhost)',
+  'hf.holdOrTap': 'Hold to talk · tap for hands-free',
+  'hf.onTapToStop': 'Listening hands-free · tap to stop',
   'settings.handsFreeTitle': 'Hands-free',
   'settings.handsFreeAuto': 'Start hands-free when I open the counter',
   'settings.handsFreeHint': 'Saved on this device only. You can always hold the button to talk.',

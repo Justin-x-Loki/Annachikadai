@@ -12,6 +12,9 @@ export interface TalkButtonProps {
   /** Fires the moment the button (or space bar) goes down, before recording starts.
    *  Screens use it to stop text-to-speech so the echo is not recorded or talked over. */
   onPressStart?(): void;
+  /** Optional: a pointer press released within TAP_MS (too short to be speech) calls this instead of
+   *  sending audio or showing the "too short" hint. Left out, a short press behaves exactly as before. */
+  onTap?(): void;
   /** Driven by the parent while the voice call is in flight. */
   busy?: boolean;
   disabled?: boolean;
