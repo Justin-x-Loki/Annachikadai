@@ -382,6 +382,8 @@ export const ta: Messages = {
   'cust.inStock': 'இருக்கு',
   'cust.fewLeft': 'கொஞ்சம்தான் இருக்கு',
   'cust.outOfStock': 'ஸ்டாக் இல்லை',
+  'cust.inStockAt': '{shop}, {area} கடையில் உள்ளது · {price}',
+  'cust.inStockAtNoArea': '{shop} கடையில் உள்ளது · {price}',
   'cust.onlyLeft': 'இன்னும் {n} தான் இருக்கு',
   'cust.availableOnly': 'இருக்கும் பொருட்கள் மட்டும் காட்டு',
   'cust.allCategories': 'எல்லாம்',

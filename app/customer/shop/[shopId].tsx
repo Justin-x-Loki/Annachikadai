@@ -48,6 +48,7 @@ import {
 } from '@/ui';
 import { TalkButton } from '@/voice/TalkButton';
 import { createTts } from '@/voice/tts';
+import { NearbyLine } from '@/customer/NearbyLine';
 import { getUiLanguage, resolveCustomerLanguage, setUiLanguage, t as tr, useT } from '@/lib/i18n';
 
 type Clarification = Extract<Intent, { type: 'ask_clarification' }>;
@@ -347,6 +348,8 @@ export default function ShopScreen() {
             liveBands={liveBands}
             lowLeft={lowLeft}
             onAdd={addById}
+            productId={byId.get(a.shop_product_id)?.product_id ?? null}
+            shopId={shopId ?? null}
           />
         ))}
 
@@ -497,6 +500,7 @@ export default function ShopScreen() {
                   disabled={out}
                   onPress={() => cart.getState().add(c, 1)}
                 />
+                {out && shopId ? <NearbyLine productId={c.product_id} shopId={shopId} /> : null}
               </View>
             );
           })}

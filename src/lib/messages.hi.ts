@@ -382,6 +382,8 @@ export const hi: Messages = {
   'cust.inStock': 'है',
   'cust.fewLeft': 'थोड़ा ही बचा',
   'cust.outOfStock': 'खत्म',
+  'cust.inStockAt': '{shop}, {area} में मिलेगा · {price}',
+  'cust.inStockAtNoArea': '{shop} में मिलेगा · {price}',
   'cust.onlyLeft': 'सिर्फ़ {n} बचा',
   'cust.availableOnly': 'सिर्फ़ उपलब्ध आइटम दिखाओ',
   'cust.allCategories': 'सब',

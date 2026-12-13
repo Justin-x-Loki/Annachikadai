@@ -381,6 +381,8 @@ export const en = {
   'cust.inStock': 'In stock',
   'cust.fewLeft': 'Few left',
   'cust.outOfStock': 'Out of stock',
+  'cust.inStockAt': 'In stock at {shop}, {area} · {price}',
+  'cust.inStockAtNoArea': 'In stock at {shop} · {price}',
   'cust.onlyLeft': 'Only {n} left',
   'cust.availableOnly': 'Show only available items',
   'cust.allCategories': 'All',

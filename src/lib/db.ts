@@ -438,6 +438,51 @@ export const createProduct = (p: NewProductInput): Promise<CreatedProduct> =>
 export const setProductGtin = (shopProductId: Uuid, gtin: string): Promise<GtinChange> =>
   callRpc('set_product_gtin', { p_shop_product_id: shopProductId, p_gtin: gtin });
 
+/**
+ * Customer: every shop's offer for one product with stock above zero (shop_products and shops are
+ * readable by every signed-in user, 0003). Expiry and test shops are filtered by the caller.
+ */
+export async function getProductOffers(productId: Uuid): Promise<
+  {
+    shop_id: Uuid;
+    shop_name: string;
+    area: string | null;
+    is_test: boolean;
+    price_paise: number;
+    stock: number;
+    expires_on: string | null;
+    expiry_qty: number | null;
+  }[]
+> {
+  const { data, error } = await supabase
+    .from('shop_products')
+    .select('shop_id, price_paise, stock, expires_on, expiry_qty, shops(name, area, is_test)')
+    .eq('product_id', productId)
+    .gt('stock', 0)
+    .limit(50);
+  if (error) throw toDbError(error);
+  type Row = {
+    shop_id: string;
+    price_paise: number;
+    stock: number | string;
+    expires_on: string | null;
+    expiry_qty: number | string | null;
+    shops: { name: string; area: string | null; is_test: boolean } | null;
+  };
+  return (data as unknown as Row[])
+    .filter((r) => r.shops)
+    .map((r) => ({
+      shop_id: r.shop_id,
+      shop_name: r.shops!.name,
+      area: r.shops!.area,
+      is_test: r.shops!.is_test,
+      price_paise: r.price_paise,
+      stock: Number(r.stock),
+      expires_on: r.expires_on ?? null,
+      expiry_qty: r.expiry_qty == null ? null : Number(r.expiry_qty),
+    }));
+}
+
 export interface StockLogEntry {
   id: Uuid;
   shop_product_id: Uuid;
