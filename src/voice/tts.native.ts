@@ -1,5 +1,6 @@
 // Native TTS: the device voice through expo-speech (bundled in Expo Go). Same exports as tts.web.ts.
 // Honours "No talkback", registers with Stop speaking, and pauses hands-free listening while it talks.
+// eslint-disable-next-line import/no-unresolved -- installed and typed; the lint resolver misses it
 import * as Speech from 'expo-speech';
 
 import type { Language } from '@shared/contracts/types.ts';
