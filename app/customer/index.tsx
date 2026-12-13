@@ -15,7 +15,11 @@ import {
   radius,
   shadow,
   space,
+  fonts,
+  LanguageButtons,
+  ms,
 } from '@/ui';
+import { saveCustomerLanguage, t as tr, useT, useUiLanguage } from '@/lib/i18n';
 
 const TINTS = [
   { fg: '#D9480F', bg: '#FFE8D6' },
@@ -28,12 +32,17 @@ const TINTS = [
 export default function ShopPicker() {
   const [shops, setShops] = useState<Shop[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const t = useT();
+  const lang = useUiLanguage();
 
   useEffect(() => {
     let cancelled = false;
     listShops()
       .then((s) => !cancelled && setShops(s))
-      .catch(() => !cancelled && setError('Could not load shops. Please check your internet and try again.'));
+      .catch(
+        () =>
+          !cancelled && setError(tr('cust.shopsFailed')),
+      );
     return () => {
       cancelled = true;
     };
@@ -42,12 +51,17 @@ export default function ShopPicker() {
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.root}>
       <FadeIn>
-        <Text style={styles.title}>Which shop?</Text>
-        <Text style={styles.sub}>Ask what&apos;s in stock and order ahead. Pay when you pick up.</Text>
+        <Text style={styles.title}>{t('cust.whichShop')}</Text>
+        <Text style={styles.sub}>{t('cust.intro')}</Text>
+        <View style={styles.langRow} testID="customer-language">
+          <LanguageButtons value={lang} onChange={saveCustomerLanguage} compact speak={false} />
+        </View>
       </FadeIn>
-      {error ? <EmptyState icon="alert" title="Couldn't load shops" hint={error} /> : null}
-      {!shops && !error ? <ActivityIndicator size="large" color={colors.primary} style={styles.spinner} /> : null}
-      {shops?.length === 0 ? <EmptyState icon="store" title="No shops yet" /> : null}
+      {error ? <EmptyState icon="alert" title={t('cust.shopsFailedTitle')} hint={error} /> : null}
+      {!shops && !error ? (
+        <ActivityIndicator size="large" color={colors.primary} style={styles.spinner} />
+      ) : null}
+      {shops?.length === 0 ? <EmptyState icon="store" title={t('cust.noShops')} /> : null}
       {shops?.map((s, i) => {
         const tint = TINTS[i % TINTS.length]!;
         return (
@@ -56,7 +70,9 @@ export default function ShopPicker() {
               accessibilityRole="button"
               accessibilityLabel={`${s.name}, ${s.area}`}
               testID={`shop-${s.id}`}
-              onPress={() => router.push({ pathname: '/customer/shop/[shopId]', params: { shopId: s.id } })}
+              onPress={() =>
+                router.push({ pathname: '/customer/shop/[shopId]', params: { shopId: s.id } })
+              }
               style={[styles.card, shadow.md]}
             >
               <View style={[styles.icon, { backgroundColor: tint.bg }]}>
@@ -81,31 +97,54 @@ export default function ShopPicker() {
 }
 
 const styles = StyleSheet.create({
+  langRow: { marginTop: space.sm },
   screen: { flex: 1, backgroundColor: colors.bg },
-  root: { padding: space.lg, gap: space.md, flexGrow: 1, width: '100%', maxWidth: 720, alignSelf: 'center' },
-  title: { fontSize: fontSize.title, fontWeight: '900', color: colors.text },
-  sub: { fontSize: fontSize.small, color: colors.textMuted, marginTop: 2 },
+  root: {
+    padding: space.lg,
+    gap: space.md,
+    flexGrow: 1,
+    width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
+  },
+  title: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.title,
+    fontWeight: '900',
+    color: colors.text,
+  },
+  sub: { fontFamily: fonts.body, fontSize: fontSize.small, color: colors.textMuted, marginTop: 2 },
   spinner: { marginTop: space.xl },
   card: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.md,
     padding: space.md,
-    minHeight: 104,
+    minHeight: ms(104),
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
   },
-  icon: { width: 64, height: 64, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  icon: { width: ms(64), height: ms(64), borderRadius: ms(20), alignItems: 'center', justifyContent: 'center' },
   text: { flex: 1, gap: 4 },
-  name: { fontSize: fontSize.large - 2, fontWeight: '900', color: colors.text },
+  name: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.large - 2,
+    fontWeight: '900',
+    color: colors.text,
+  },
   areaRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  area: { fontSize: fontSize.small - 1, color: colors.textMuted, fontWeight: '600' },
+  area: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small - 1,
+    color: colors.textMuted,
+    fontWeight: '600',
+  },
   go: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: ms(44),
+    height: ms(44),
+    borderRadius: ms(22),
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',

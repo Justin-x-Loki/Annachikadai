@@ -49,6 +49,7 @@ export const PRODUCTS: SeedProduct[] = [
   loose('rice-idli-loose', 'Idli Rice (loose)', 'staples', 'kg', 52),
   loose('rice-basmati-loose', 'Basmati Rice (loose)', 'staples', 'kg', 110),
   loose('sugar-loose', 'Sugar (loose)', 'staples', 'kg', 46),
+  loose('jaggery-loose', 'Jaggery (loose)', 'staples', 'kg', 72),
   loose('atta-loose', 'Wheat Atta (loose)', 'staples', 'kg', 44),
   loose('rava-loose', 'Rava Sooji (loose)', 'staples', 'kg', 48),
   loose('maida-loose', 'Maida (loose)', 'staples', 'kg', 45),
@@ -103,6 +104,9 @@ export const PRODUCTS: SeedProduct[] = [
   pack('tata-sampann-urad-dal-500g', 'Tata Sampann Urad Dal 500 g', 'Tata Sampann', 'pulses', 500, 'g', 90),
   pack('tata-sampann-moong-dal-500g', 'Tata Sampann Moong Dal 500 g', 'Tata Sampann', 'pulses', 500, 'g', 80),
   pack('tata-sampann-chana-dal-500g', 'Tata Sampann Chana Dal 500 g', 'Tata Sampann', 'pulses', 500, 'g', 55),
+
+  // --- dry fruits (festival cooking: Pongal, Diwali sweets) ---
+  loose('cashew-loose', 'Cashew Nuts (loose)', 'dry-fruits', 'kg', 880),
 
   // --- spices ---
   loose('mustard-loose', 'Mustard Seeds (loose)', 'spices', 'kg', 160),
@@ -171,6 +175,7 @@ export const PRODUCTS: SeedProduct[] = [
   pack('aavin-ghee-500ml', 'Aavin Ghee 500 ml', 'Aavin', 'dairy', 500, 'ml', 330),
   pack('amul-ghee-1l', 'Amul Ghee 1 L', 'Amul', 'dairy', 1, 'l', 640),
   pack('amul-paneer-200g', 'Amul Fresh Paneer 200 g', 'Amul', 'dairy', 200, 'g', 90),
+  pack('modern-bread-400g', 'Modern Sandwich Bread 400 g', 'Modern', 'bakery', 400, 'g', 45),
 
   // --- detergents & home care ---
   pack('surf-excel-500g', 'Surf Excel Easy Wash 500 g', 'Surf Excel', 'detergent', 500, 'g', 62),

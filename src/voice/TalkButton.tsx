@@ -1,36 +1,120 @@
 // Huge hold-to-talk button (web). Pointer down -> record, up -> send WAV, cancel/leave -> discard.
 // Space-bar hold on desktop. States: idle -> listening (meter) -> thinking (busy) -> done | error.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import {
+  Animated,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 
-import { colors, Gradient, gradients, Icon, PressableScale, radius, shadow, useLoop, type IconName } from '@/ui';
+import {
+  colors,
+  Gradient,
+  gradients,
+  Icon,
+  PressableScale,
+  radius,
+  shadow,
+  useLoop,
+  type IconName,
+  fonts,
+  ms,
+} from '@/ui';
 
 // No extension on purpose: Metro must pick recorder.web.ts on web. `./recorder.ts` would load the native stub.
 import { createRecorder, RecorderException, type WarmRecorder } from './recorder';
-import type { RecorderError, TalkButtonProps, TalkState } from './types.ts';
+import type {
+  ListeningState,
+  RecorderError,
+  TalkButtonProps,
+  TalkButtonTexts,
+  TalkState,
+} from './types.ts';
+import { isTap } from './tap.ts';
+import { resumeListening } from './useListeningSession.ts';
+import { setManualCapture } from './voiceActivity.ts';
 
 const MIN_AUDIO_BYTES = 44 + 16_000 * 2 * 0.3; // shorter than ~300 ms is an accidental tap
 
 // Browsers only expose the microphone on HTTPS or localhost; a LAN address over http has no mediaDevices.
 const insecureOrigin = typeof window !== 'undefined' && window.isSecureContext === false;
 
-const ERROR_TEXT: Record<RecorderError | 'too_short' | 'failed', string> = {
-  permission_denied: 'Microphone blocked — allow it in the browser',
-  no_device: 'No microphone found — plug one in or type below',
-  unsupported: insecureOrigin
-    ? 'Microphone needs HTTPS or localhost — open this page on localhost, or type below'
-    : 'Voice is not supported in this browser — type below',
-  too_long: 'Too long — keep it under 15 seconds',
-  too_short: 'Too short — hold the button and speak',
-  failed: 'Something went wrong — try again',
+/** English defaults; screens pass translated `texts` (TalkButtonProps.texts). */
+export const DEFAULT_TALK_TEXTS: TalkButtonTexts = {
+  listeningRelease: 'Listening… release to send',
+  thinking: 'Thinking…',
+  done: 'Done',
+  stopped15: 'Stopped at 15 seconds',
+  orHold: 'or hold',
+  space: 'Space',
+  typeHere: 'Or type here…',
+  send: 'Send',
+  errPermission: 'Microphone blocked — allow it in the browser',
+  errNoDevice: 'No microphone found — plug one in or type below',
+  errInsecure: 'Microphone needs HTTPS or localhost — open this page on localhost, or type below',
+  errUnsupported: 'Voice is not supported in this browser — type below',
+  errTooLong: 'Too long — keep it under 15 seconds',
+  errTooShort: 'Too short — hold the button and speak',
+  errFailed: 'Something went wrong — try again',
+  hfArmed: 'Say “Hey Annachi”',
+  hfListening: 'Listening — just speak',
+  hfHearing: 'Hearing you…',
+  hfSending: 'Sending…',
+  hfSpeaking: 'Speaking…',
+  hfAsleep: 'Asleep — tap to wake',
 };
+
+type ErrorKey = RecorderError | 'too_short' | 'failed';
+
+function errorText(key: ErrorKey, x: TalkButtonTexts): string {
+  switch (key) {
+    case 'permission_denied':
+      return x.errPermission;
+    case 'no_device':
+      return x.errNoDevice;
+    case 'unsupported':
+      return insecureOrigin ? x.errInsecure : x.errUnsupported;
+    case 'too_long':
+      return x.errTooLong;
+    case 'too_short':
+      return x.errTooShort;
+    default:
+      return x.errFailed;
+  }
+}
+
+/** Idle-button text while hands-free listening is on (the hold-to-talk texts are unchanged). */
+export function handsFreeText(
+  state: Exclude<ListeningState, 'off'>,
+  x: TalkButtonTexts = DEFAULT_TALK_TEXTS,
+): string {
+  switch (state) {
+    case 'armed':
+      return x.hfArmed;
+    case 'listening':
+      return x.hfListening;
+    case 'hearing':
+      return x.hfHearing;
+    case 'sending':
+      return x.hfSending;
+    case 'speaking':
+      return x.hfSpeaking;
+    default:
+      return x.hfAsleep;
+  }
+}
 
 const FILLS: Record<TalkState, readonly string[]> = {
   idle: gradients.saffron,
-  listening: ['#F03E3E', '#C92A2A'],
-  thinking: ['#E67700', '#B35C00'],
+  listening: ['#ED7B36', '#B6520A'],
+  thinking: ['#006069', '#083A44'],
   done: gradients.leaf,
-  error: ['#A61E1E', '#7F1D1D'],
+  error: ['#BA1A1A', '#93000A'],
 };
 
 const STATE_ICON: Record<TalkState, IconName> = {
@@ -51,17 +135,24 @@ function isTypingTarget(t: EventTarget | null): boolean {
 export function TalkButton({
   onAudio,
   onText,
+  onPressStart,
+  onTap,
   busy = false,
   disabled = false,
   spaceBarHold = true,
+  hideSpaceHint = false,
   label = 'Hold to talk',
   prewarm = false,
   compact = false,
+  handsFree = 'off',
+  handsFreeLevel = 0,
+  texts,
 }: TalkButtonProps) {
+  const x: TalkButtonTexts = texts ? { ...DEFAULT_TALK_TEXTS, ...texts } : DEFAULT_TALK_TEXTS;
   const { width } = useWindowDimensions();
   const [state, setState] = useState<TalkState>('idle');
   const [level, setLevel] = useState(0);
-  const [errorKey, setErrorKey] = useState<keyof typeof ERROR_TEXT | null>(null);
+  const [errorKey, setErrorKey] = useState<ErrorKey | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [typed, setTyped] = useState('');
 
@@ -70,11 +161,18 @@ export function TalkButton({
   const activeRef = useRef(false); // recorder is live
   const startingRef = useRef(false);
   const onAudioRef = useRef(onAudio);
+  const onPressStartRef = useRef(onPressStart);
+  const onTapRef = useRef(onTap);
+  const tapDownAtRef = useRef<number | null>(null); // pointer-down time when a tap may follow
   const busyRef = useRef(busy);
+  const handsFreeRef = useRef(handsFree);
   const viewRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     onAudioRef.current = onAudio;
+    onPressStartRef.current = onPressStart;
+    onTapRef.current = onTap;
     busyRef.current = busy;
+    handsFreeRef.current = handsFree;
   });
   // Adjust state while rendering (React-endorsed) when the parent's busy flag falls: thinking -> done.
   const [prevBusy, setPrevBusy] = useState(busy);
@@ -94,7 +192,7 @@ export function TalkButton({
     return recRef.current;
   }, []);
 
-  const fail = useCallback((key: keyof typeof ERROR_TEXT) => {
+  const fail = useCallback((key: ErrorKey) => {
     setErrorKey(key);
     setState('error');
     setLevel(0);
@@ -119,13 +217,23 @@ export function TalkButton({
   }, [fail]);
 
   const press = useCallback(async () => {
-    if (disabled || busyRef.current || heldRef.current || startingRef.current || activeRef.current) return;
+    // Even when the press is ignored (still thinking), the owner wants silence now.
+    if (!disabled && !heldRef.current) onPressStartRef.current?.();
+    if (disabled || busyRef.current || heldRef.current || startingRef.current || activeRef.current)
+      return;
+    if (handsFreeRef.current === 'asleep') {
+      // A tap on the sleeping hands-free button wakes it instead of starting a hold.
+      void resumeListening();
+      return;
+    }
     heldRef.current = true;
+    setManualCapture(true); // hands-free listening pauses: hold-to-talk owns this utterance
     setErrorKey(null);
     setNote(null);
     const rec = getRecorder();
     if (!rec) {
       heldRef.current = false;
+      setManualCapture(false);
       fail('unsupported');
       return;
     }
@@ -136,6 +244,7 @@ export function TalkButton({
     } catch (e) {
       startingRef.current = false;
       heldRef.current = false;
+      setManualCapture(false);
       if (e instanceof RecorderException && e.code === 'unsupported' && e.cause === 'cancelled') {
         setState('idle');
         return;
@@ -156,12 +265,14 @@ export function TalkButton({
   const release = useCallback(() => {
     if (!heldRef.current) return;
     heldRef.current = false;
+    setManualCapture(false);
     void finishRecording();
   }, [finishRecording]);
 
   const abort = useCallback(() => {
     if (!heldRef.current && !activeRef.current && !startingRef.current) return;
     heldRef.current = false;
+    setManualCapture(false);
     if (activeRef.current) {
       activeRef.current = false;
       recRef.current?.cancel();
@@ -170,6 +281,27 @@ export function TalkButton({
     setState('idle');
   }, []);
 
+  // Pointer release: with `onTap`, a quick tap discards the take silently (no send, no "too short"
+  // hint) and calls onTap. Without `onTap` this is exactly `release`. The space bar never taps.
+  const releasePointer = useCallback(() => {
+    const downAt = tapDownAtRef.current;
+    tapDownAtRef.current = null;
+    if (!onTapRef.current || !isTap(downAt, Date.now())) {
+      release();
+      return;
+    }
+    heldRef.current = false;
+    setManualCapture(false);
+    if (activeRef.current) {
+      activeRef.current = false;
+      recRef.current?.cancel();
+    }
+    // Still starting: press() sees heldRef false once the mic is up and cancels the take itself.
+    setLevel(0);
+    setState((s) => (s === 'listening' ? 'idle' : s));
+    onTapRef.current();
+  }, [release]);
+
   // Recorder wiring: level meter + 15 s auto-stop.
   useEffect(() => {
     const rec = getRecorder();
@@ -177,7 +309,8 @@ export function TalkButton({
     const offLevel = rec.onLevel(setLevel);
     const offAuto = rec.onAutoStop(() => {
       heldRef.current = false;
-      setNote('Stopped at 15 seconds');
+      setManualCapture(false);
+      setNote('stopped15');
       void finishRecording();
     });
     return () => {
@@ -190,6 +323,7 @@ export function TalkButton({
     () => () => {
       recRef.current?.dispose();
       recRef.current = null;
+      if (heldRef.current) setManualCapture(false);
     },
     [],
   );
@@ -197,7 +331,10 @@ export function TalkButton({
   // Pre-warm: open the mic on mount and on any tap (the warm stream lasts ~20 s) so the first hold is not clipped.
   useEffect(() => {
     if (!prewarm || Platform.OS !== 'web') return;
-    const warm = () => void getRecorder()?.warm().catch(() => {});
+    const warm = () =>
+      void getRecorder()
+        ?.warm()
+        .catch(() => {});
     warm();
     window.addEventListener('pointerdown', warm);
     return () => window.removeEventListener('pointerdown', warm);
@@ -239,15 +376,18 @@ export function TalkButton({
   }, [spaceBarHold, press, release, abort]);
 
   const shown: TalkState = busy ? 'thinking' : state;
-  const text =
-    shown === 'listening'
-      ? 'Listening… release to send'
+  // Hands-free only changes how the idle button looks; holding still records exactly as before.
+  const hf = shown === 'idle' && handsFree !== 'off' ? handsFree : null;
+  const text = hf
+    ? handsFreeText(hf, x)
+    : shown === 'listening'
+      ? x.listeningRelease
       : shown === 'thinking'
-        ? 'Thinking…'
+        ? x.thinking
         : shown === 'error' && errorKey
-          ? ERROR_TEXT[errorKey]
+          ? errorText(errorKey, x)
           : shown === 'done'
-            ? 'Done'
+            ? x.done
             : label;
 
   const submitTyped = () => {
@@ -258,7 +398,15 @@ export function TalkButton({
   };
 
   const listening = shown === 'listening';
-  const pulse = useLoop(listening, 1100);
+  const hfLive = hf === 'listening' || hf === 'hearing';
+  const pulse = useLoop(listening || hfLive, 1100);
+  const meterLevel = hf ? handsFreeLevel : level;
+  const fill =
+    hf === 'hearing' || hf === 'listening'
+      ? FILLS.listening
+      : hf === 'sending'
+        ? FILLS.thinking
+        : FILLS[shown];
   const spin = useLoop(shown === 'thinking', 1400);
   const canSend = !busy && !!typed.trim();
 
@@ -278,11 +426,20 @@ export function TalkButton({
           // Pointer events (forwarded by react-native-web): down starts, up sends, cancel/leave discards.
           onPointerDown={(e: { preventDefault?: () => void }) => {
             e.preventDefault?.();
+            // A tap on the sleeping hands-free button wakes it (press) and is not also a tap.
+            tapDownAtRef.current =
+              onTapRef.current && !disabled && handsFreeRef.current !== 'asleep' ? Date.now() : null;
             void press();
           }}
-          onPointerUp={release}
-          onPointerCancel={abort}
-          onPointerLeave={abort}
+          onPointerUp={releasePointer}
+          onPointerCancel={() => {
+            tapDownAtRef.current = null;
+            abort();
+          }}
+          onPointerLeave={() => {
+            tapDownAtRef.current = null;
+            abort();
+          }}
           style={[
             styles.button,
             compact && styles.buttonCompact,
@@ -290,7 +447,7 @@ export function TalkButton({
             listening && { transform: [{ scale: 0.98 }] },
           ]}
         >
-          {disabled ? null : <Gradient colors={FILLS[shown]} />}
+          {disabled ? null : <Gradient colors={fill} />}
           {/* Soft decorative circles for depth. */}
           <View style={[styles.blob, styles.blobA]} />
           <View style={[styles.blob, styles.blobB]} />
@@ -323,27 +480,41 @@ export function TalkButton({
             <Animated.View
               style={[
                 styles.mic,
-                { transform: [{ scale: 1 + level * 0.35 }] },
+                { transform: [{ scale: 1 + meterLevel * 0.35 }] },
                 shown === 'thinking' && {
-                  transform: [{ rotate: spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) }],
+                  transform: [
+                    {
+                      rotate: spin.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: ['0deg', '360deg'],
+                      }),
+                    },
+                  ],
                 },
               ]}
             >
-              <Icon name={STATE_ICON[shown]} size={38} color={disabled ? '#8C7B66' : '#FFFFFF'} strokeWidth={2.5} />
+              <Icon
+                name={STATE_ICON[shown]}
+                size={38}
+                color={disabled ? '#6E797B' : '#FFFFFF'}
+                strokeWidth={2.5}
+              />
             </Animated.View>
           </View>
           <Text style={styles.text} selectable={false}>
             {text}
           </Text>
           <View style={styles.meterTrack}>
-            <View style={[styles.meter, { width: `${Math.round(level * 100)}%` }]} />
+            <View style={[styles.meter, { width: `${Math.round(meterLevel * 100)}%` }]} />
           </View>
         </Pressable>
       </View>
-      {note && shown !== 'error' ? <Text style={styles.note}>{note}</Text> : null}
-      {spaceBarHold && Platform.OS === 'web' && width >= 700 ? (
+      {note && shown !== 'error' ? (
+        <Text style={styles.note}>{note === 'stopped15' ? x.stopped15 : note}</Text>
+      ) : null}
+      {spaceBarHold && !hideSpaceHint && Platform.OS === 'web' && width >= 700 ? (
         <Text style={styles.hint}>
-          or hold <Text style={styles.kbd}> Space </Text>
+          {x.orHold} <Text style={styles.kbd}> {x.space} </Text>
         </Text>
       ) : null}
       {onText ? (
@@ -352,7 +523,7 @@ export function TalkButton({
             value={typed}
             onChangeText={setTyped}
             onSubmitEditing={submitTyped}
-            placeholder="Or type here…"
+            placeholder={x.typeHere}
             placeholderTextColor={colors.textMuted}
             style={styles.input}
             returnKeyType="send"
@@ -360,14 +531,14 @@ export function TalkButton({
           />
           <PressableScale
             accessibilityRole="button"
-            accessibilityLabel="Send"
+            accessibilityLabel={x.send}
             onPress={submitTyped}
             disabled={!canSend}
             to={0.9}
             style={[styles.send, !canSend && styles.sendOff]}
           >
             <Icon name="send" size={22} color="#FFFFFF" strokeWidth={2.5} />
-            <Text style={styles.sendText}>Send</Text>
+            <Text style={styles.sendText}>{x.send}</Text>
           </PressableScale>
         </View>
       ) : null}
@@ -376,45 +547,50 @@ export function TalkButton({
 }
 
 const noSelect = Platform.select({
-  web: { userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', touchAction: 'none' },
+  web: {
+    userSelect: 'none',
+    WebkitUserSelect: 'none',
+    WebkitTouchCallout: 'none',
+    touchAction: 'none',
+  },
   default: {},
 }) as object;
 
 const styles = StyleSheet.create({
-  wrap: { width: '100%', gap: 10 },
+  wrap: { width: '100%', gap: ms(10) },
   noSelect: noSelect as never,
   button: {
-    minHeight: 140,
+    minHeight: ms(140),
     width: '100%',
     borderRadius: radius.lg + 4,
-    paddingHorizontal: 20,
-    paddingVertical: 18,
+    paddingHorizontal: ms(20),
+    paddingVertical: ms(18),
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 18,
+    gap: ms(18),
     overflow: 'hidden',
   },
-  buttonCompact: { minHeight: 96, paddingVertical: 10 },
+  buttonCompact: { minHeight: ms(96), paddingVertical: ms(10) },
   micCompact: { transform: [{ scale: 0.8 }] },
-  buttonOff: { backgroundColor: '#E9DFD0' },
-  buttonLive: { boxShadow: '0px 8px 28px rgba(201, 42, 42, 0.45)' },
-  blob: { position: 'absolute', borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.10)' },
-  blobA: { width: 180, height: 180, top: -70, right: -40 },
-  blobB: { width: 120, height: 120, bottom: -60, left: -30 },
-  micWrap: { width: 76, height: 76, alignItems: 'center', justifyContent: 'center' },
+  buttonOff: { backgroundColor: '#DFE3E4' },
+  buttonLive: { boxShadow: '0px 8px 28px rgba(182, 82, 10, 0.40)' },
+  blob: { position: 'absolute', borderRadius: ms(999), backgroundColor: 'rgba(255,255,255,0.10)' },
+  blobA: { width: ms(180), height: ms(180), top: -70, right: -40 },
+  blobB: { width: ms(120), height: ms(120), bottom: -60, left: -30 },
+  micWrap: { width: ms(76), height: ms(76), alignItems: 'center', justifyContent: 'center' },
   ring: {
     position: 'absolute',
-    width: 76,
-    height: 76,
-    borderRadius: 38,
+    width: ms(76),
+    height: ms(76),
+    borderRadius: ms(38),
     borderWidth: 3,
     borderColor: '#FFFFFF',
   },
   mic: {
-    width: 76,
-    height: 76,
-    borderRadius: 38,
+    width: ms(76),
+    height: ms(76),
+    borderRadius: ms(38),
     backgroundColor: 'rgba(255,255,255,0.22)',
     borderWidth: 2,
     borderColor: 'rgba(255,255,255,0.5)',
@@ -429,10 +605,28 @@ const styles = StyleSheet.create({
     height: 8,
     backgroundColor: 'rgba(0,0,0,0.12)',
   },
-  meter: { height: 8, backgroundColor: '#FFD43B', borderTopRightRadius: 4, borderBottomRightRadius: 4 },
-  text: { color: '#FFFFFF', fontSize: 26, fontWeight: '900', textAlign: 'center', flexShrink: 1 },
-  note: { fontSize: 18, color: colors.warn, textAlign: 'center', fontWeight: '700' },
-  hint: { fontSize: 16, color: colors.textMuted, textAlign: 'center' },
+  meter: {
+    height: 8,
+    backgroundColor: '#D8F6FF',
+    borderTopRightRadius: 4,
+    borderBottomRightRadius: 4,
+  },
+  text: {
+    fontFamily: fonts.body,
+    color: '#FFFFFF',
+    fontSize: ms(26),
+    fontWeight: '900',
+    textAlign: 'center',
+    flexShrink: 1,
+  },
+  note: {
+    fontFamily: fonts.body,
+    fontSize: ms(18),
+    color: colors.warn,
+    textAlign: 'center',
+    fontWeight: '700',
+  },
+  hint: { fontFamily: fonts.body, fontSize: ms(16), color: colors.textMuted, textAlign: 'center' },
   kbd: {
     fontWeight: '800',
     color: colors.text,
@@ -451,23 +645,24 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   input: {
+    fontFamily: fonts.body,
     flex: 1,
     minWidth: 0,
-    minHeight: 52,
-    paddingHorizontal: 14,
-    fontSize: 22,
+    minHeight: ms(52),
+    paddingHorizontal: ms(14),
+    fontSize: ms(22),
     color: colors.text,
     backgroundColor: 'transparent',
   },
   send: {
-    minHeight: 52,
-    paddingHorizontal: 14,
+    minHeight: ms(52),
+    paddingHorizontal: ms(14),
     borderRadius: radius.md - 2,
     backgroundColor: colors.leaf,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-  sendOff: { backgroundColor: '#C9BBA6' },
-  sendText: { color: '#FFFFFF', fontSize: 20, fontWeight: '800' },
+  sendOff: { backgroundColor: '#BDC9CA' },
+  sendText: { fontFamily: fonts.body, color: '#FFFFFF', fontSize: ms(20), fontWeight: '800' },
 });

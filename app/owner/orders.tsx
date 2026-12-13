@@ -1,12 +1,20 @@
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 
 import type { CustomerOrder } from '@shared/contracts/types.ts';
 
-import { markOrderReady, pickupOrder } from '@/lib/db';
+import { markOrderReady } from '@/lib/db';
 import { useShopOrders } from '@/lib/realtime';
-import { useBillStore } from '@/owner/billStore';
+import { pickupOrderToBill } from '@/owner/pickup';
 import { useSession } from '@/session';
 import {
   BigButton,
@@ -26,14 +34,18 @@ import {
   showToast,
   space,
   type IconName,
+  fonts,
+  ms,
 } from '@/ui';
+import { type MsgKey, t as tr, type TFn, useT } from '@/lib/i18n';
 
 /** Short double beep. Web Audio only; silently does nothing elsewhere or when blocked. */
 function beep() {
   if (Platform.OS !== 'web') return;
   try {
     const Ctx =
-      window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      window.AudioContext ??
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctx) return;
     const ctx = new Ctx();
     [0, 0.22].forEach((at) => {
@@ -52,21 +64,21 @@ function beep() {
   }
 }
 
-function ageText(iso: string, now: number): string {
+function ageText(iso: string, now: number, t: TFn): string {
   const mins = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60000));
-  if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins} min ago`;
-  return `${Math.floor(mins / 60)} h ${mins % 60} min ago`;
+  if (mins < 1) return t('orders.justNow');
+  if (mins < 60) return t('orders.minAgo', { m: mins });
+  return t('orders.hourAgo', { h: Math.floor(mins / 60), m: mins % 60 });
 }
 
-const STATUS_LABEL: Record<string, string> = {
-  placed: 'NEW',
-  ready: 'READY',
-  completed: 'DONE',
+const STATUS_LABEL: Record<string, MsgKey> = {
+  placed: 'orders.statusNew',
+  ready: 'orders.statusReady',
+  completed: 'orders.statusDone',
 };
 
 function errorMessage(e: unknown): string {
-  return e instanceof Error ? e.message : 'Something went wrong';
+  return e instanceof Error ? e.message : tr('common.error');
 }
 
 export default function Orders() {
@@ -78,6 +90,7 @@ export default function Orders() {
   const [code, setCode] = useState('');
   const [picking, setPicking] = useState(false);
   const seen = useRef<Set<string> | null>(null);
+  const t = useT();
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000);
@@ -113,7 +126,7 @@ export default function Orders() {
     setBusy(order.id);
     try {
       await markOrderReady({ p_order_code: order.order_code });
-      showToast(`Order ${order.order_code} is ready`);
+      showToast(t('orders.readyToast', { code: order.order_code }));
     } catch (e) {
       showToast(errorMessage(e), 'error');
     } finally {
@@ -125,9 +138,10 @@ export default function Orders() {
     if (code.length !== 4 || picking) return;
     setPicking(true);
     try {
-      const order = await pickupOrder({ p_code: code });
-      const billNo = useBillStore.getState().loadOrderIntoNewBill(order);
-      showToast(`Order ${order.order_code} → Bill ${billNo}`);
+      // Slot and "already on a bill" checks run before the RPC (audit 3.3).
+      const known = orders.find((o) => o.order_code === code && o.status !== 'completed');
+      const { order, billNo } = await pickupOrderToBill(code, known?.id);
+      showToast(t('orders.toBill', { code: order.order_code, n: billNo }));
       setCode('');
       router.navigate('/owner/counter');
     } catch (e) {
@@ -149,14 +163,14 @@ export default function Orders() {
             <Icon name="bag" size={26} color="#FFFFFF" />
           </View>
           <View style={styles.flex}>
-            <Text style={styles.pickupTitle}>Customer at the counter?</Text>
-            <Text style={styles.pickupSub}>Enter their 4-digit code to load the order into a bill</Text>
+            <Text style={styles.pickupTitle}>{t('orders.atCounter')}</Text>
+            <Text style={styles.pickupSub}>{t('orders.enterCode')}</Text>
           </View>
         </View>
         <View style={styles.pickupRow}>
           <TextInput
             testID="pickup-code"
-            accessibilityLabel="Order code"
+            accessibilityLabel={t('orders.codeA11y')}
             value={code}
             onChangeText={(t) => setCode(t.replace(/\D/g, '').slice(0, 4))}
             onSubmitEditing={() => void onPickup()}
@@ -169,7 +183,7 @@ export default function Orders() {
           />
           <BigButton
             testID="pickup-go"
-            label="Pick up"
+            label={t('orders.pickUp')}
             variant="success"
             onPress={() => void onPickup()}
             disabled={code.length !== 4 || picking}
@@ -179,14 +193,24 @@ export default function Orders() {
       </View>
 
       <SectionTitle
-        title="Orders"
+        title={t('orders.title')}
         icon="inbox"
-        right={pending > 0 ? <Pill label={`${pending} NEW`} color="#FFFFFF" bg={colors.primary} /> : null}
+        right={
+          pending > 0 ? <Pill
+              label={t('orders.newCount', { n: pending })}
+              color="#FFFFFF"
+              bg={colors.primary}
+            /> : null
+        }
       />
       {loading ? <ActivityIndicator size="large" color={colors.primary} /> : null}
       {!loading && orders.length === 0 ? (
         <Card>
-          <EmptyState icon="inbox" title="No orders yet" hint="New pre-orders from customers will pop up here." />
+          <EmptyState
+            icon="inbox"
+            title={t('orders.empty')}
+            hint={t('orders.emptyHint')}
+          />
         </Card>
       ) : null}
 
@@ -205,16 +229,21 @@ export default function Orders() {
               <View style={styles.cardTop}>
                 <Text style={styles.code}>{o.order_code}</Text>
                 <View style={styles.flex}>
-                  <Pill label={STATUS_LABEL[o.status] ?? o.status.toUpperCase()} color={st.fg} bg={st.bg} icon={st.icon} />
+                  <Pill
+                    label={STATUS_LABEL[o.status] ? t(STATUS_LABEL[o.status]!) : o.status.toUpperCase()}
+                    color={st.fg}
+                    bg={st.bg}
+                    icon={st.icon}
+                  />
                 </View>
                 <View style={styles.age}>
                   <Icon name="clock" size={16} color={colors.textMuted} />
-                  <Text style={styles.ageText}>{ageText(o.created_at, now)}</Text>
+                  <Text style={styles.ageText}>{ageText(o.created_at, now, t)}</Text>
                 </View>
               </View>
               <View style={styles.itemsBox}>
                 <Text style={styles.count}>
-                  {items.length} {items.length === 1 ? 'item' : 'items'}
+                  {t.n('common.item1', 'common.itemN', items.length)}
                 </Text>
                 {items.map((it) => (
                   <View key={it.id} style={styles.itemRow}>
@@ -230,7 +259,7 @@ export default function Orders() {
                 {o.status === 'placed' ? (
                   <BigButton
                     testID={`ready-${o.order_code}`}
-                    label="Ready"
+                    label={t('orders.ready')}
                     icon="check"
                     variant="success"
                     onPress={() => void onReady(o)}
@@ -258,23 +287,34 @@ const styles = StyleSheet.create({
   content: { padding: space.md, gap: space.md, width: '100%', maxWidth: 900, alignSelf: 'center' },
   flex: { flex: 1 },
   pickup: { gap: space.md, padding: space.md, borderRadius: radius.lg + 4, overflow: 'hidden' },
-  blob: { position: 'absolute', borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.10)' },
-  blobA: { width: 220, height: 220, top: -100, right: -60 },
+  blob: { position: 'absolute', borderRadius: ms(999), backgroundColor: 'rgba(255,255,255,0.10)' },
+  blobA: { width: ms(220), height: ms(220), top: -100, right: -60 },
   pickupHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm + 4 },
   pickupIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: ms(48),
+    height: ms(48),
+    borderRadius: ms(24),
     backgroundColor: 'rgba(255,255,255,0.22)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pickupTitle: { fontSize: fontSize.base, fontWeight: '900', color: '#FFFFFF' },
-  pickupSub: { fontSize: 15, fontWeight: '600', color: 'rgba(255,255,255,0.9)' },
+  pickupTitle: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base,
+    fontWeight: '900',
+    color: '#FFFFFF',
+  },
+  pickupSub: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '600',
+    color: 'rgba(255,255,255,0.9)',
+  },
   pickupRow: { flexDirection: 'row', gap: space.sm, alignItems: 'center', flexWrap: 'wrap' },
   codeInput: {
-    minHeight: 60,
-    width: 160,
+    fontFamily: fonts.body,
+    minHeight: ms(60),
+    width: ms(160),
     borderRadius: radius.md,
     paddingHorizontal: space.md,
     fontSize: fontSize.large + 4,
@@ -298,23 +338,57 @@ const styles = StyleSheet.create({
   cardNew: { backgroundColor: colors.warnBg, borderColor: colors.turmeric, borderWidth: 2 },
   cardDone: { opacity: 0.6 },
   cardTop: { flexDirection: 'row', alignItems: 'center', gap: space.md, flexWrap: 'wrap' },
-  code: { fontSize: fontSize.title + 4, fontWeight: '900', color: colors.text, letterSpacing: 4 },
+  code: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.title + 4,
+    fontWeight: '900',
+    color: colors.text,
+    letterSpacing: 4,
+  },
   age: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  ageText: { fontSize: 15, color: colors.textMuted, fontWeight: '700' },
+  ageText: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    color: colors.textMuted,
+    fontWeight: '700',
+  },
   itemsBox: { gap: 6, padding: space.sm + 4, borderRadius: radius.md, backgroundColor: colors.bg },
-  count: { fontSize: 15, fontWeight: '900', color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 1 },
+  count: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '900',
+    color: colors.textMuted,
+    textTransform: 'uppercase',
+    letterSpacing: 1,
+  },
   itemRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   qty: {
-    minWidth: 34,
-    height: 30,
+    minWidth: ms(34),
+    height: ms(30),
     paddingHorizontal: 6,
     borderRadius: 8,
     backgroundColor: colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  qtyText: { fontSize: fontSize.small - 1, fontWeight: '900', color: colors.primaryDark },
-  item: { fontSize: fontSize.base - 2, color: colors.text, fontWeight: '600', flexShrink: 1 },
-  cardBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md },
-  total: { fontSize: fontSize.title },
+  qtyText: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '900',
+    color: colors.primaryDark,
+  },
+  item: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base - 2,
+    color: colors.text,
+    fontWeight: '600',
+    flexShrink: 1,
+  },
+  cardBottom: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.md,
+  },
+  total: { fontFamily: fonts.body, fontSize: fontSize.title },
 });

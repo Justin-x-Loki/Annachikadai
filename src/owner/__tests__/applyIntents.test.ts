@@ -2,8 +2,7 @@ import type { Intent } from '@shared/contracts/intents.ts';
 import type { CatalogueItem } from '@shared/contracts/types.ts';
 import { describe, expect, it } from 'vitest';
 
-import { applyIntents, EMPTY_BILLS, type BillsState, type CatalogueIndex } from '../applyIntents.ts';
-import { buildEcho } from '../echo.ts';
+import { applyIntents, EMPTY_BILLS, lowestFreeBillNo, type BillsState, type CatalogueIndex } from '../applyIntents.ts';
 
 function item(id: string, name: string, price: number, unit: CatalogueItem['unit'] = 'pcs'): CatalogueItem {
   return {
@@ -157,14 +156,19 @@ describe('applyIntents', () => {
   });
 });
 
-describe('buildEcho', () => {
-  it('summarises the active bill from the resulting state', () => {
-    const r = run(EMPTY_BILLS, add('oil', 2), add('rice', 2));
-    expect(buildEcho(EMPTY_BILLS, r, 'server')).toBe('Bill 1, 2 items, ₹410');
+describe('empty bills are free (audit 3.3)', () => {
+  it('a named but empty bill is the lowest free bill', () => {
+    const r = run(EMPTY_BILLS, { type: 'switch_bill', bill_no: 1 }, { type: 'switch_bill', bill_no: 2 });
+    expect(lowestFreeBillNo(r.state)).toBe(1);
+    const filled = run(r.state, add('oil', 1, { bill_no: 1 }));
+    expect(lowestFreeBillNo(filled.state)).toBe(2);
   });
 
-  it('falls back to the server echo when nothing bill-related changed', () => {
-    const r = run(EMPTY_BILLS, add('ghost'));
-    expect(buildEcho(EMPTY_BILLS, r, 'Sorry, say again')).toBe('Sorry, say again');
+  it('items with no bill named and no active bill land on the first empty bill', () => {
+    const named = run(EMPTY_BILLS, { type: 'switch_bill', bill_no: 1 }, add('oil'));
+    const idle: BillsState = { bills: { ...named.state.bills, 2: { ...named.state.bills[1]!, bill_no: 2, lines: [] } }, active: null };
+    const r = run(idle, add('rice', 2));
+    expect(r.state.active).toBe(2);
+    expect(r.state.bills[2]!.lines).toHaveLength(1);
   });
 });

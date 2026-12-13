@@ -1,6 +1,6 @@
 # Wave 0 spike notes (30 Nov 2026)
 
-Project `veggwicexklpikmnqfmi`, region **ap-south-1** (Mumbai). Scripts: `scripts/spike-voice.ts`, `scripts/llm-bench.ts`, `scripts/spike-realtime.ts`.
+Project `veggwicexklpikmnqfmi`, region **ap-south-1** (Mumbai). Scripts: `scripts/spike-realtime.ts` (the voice and LLM spike scripts were deleted in round 3: the `spike` request modes they used no longer exist in `voice`; see git history).
 
 ## Platform facts checked against current docs
 
@@ -99,3 +99,38 @@ Each script signs in anonymously, creating throwaway `auth.users` rows (ids are 
   - Not checked by the gate script: browser notification + spoken "order ready" (needs a real browser), live stock band on the customer screen, real microphone audio through the new pipeline, Chrome Android.
   - `scripts/llm-bench.ts` is stale (spike modes removed from `voice`). `VoiceResponse.stub` can be dropped from the contract.
   - Demo shops now contain gate bills/orders: run `npm run seed -- --reset-demo` before any demo.
+
+## Round 3 migration notes (10 Dec 2026)
+
+- **0010 (`stock`)** applied with MCP `apply_migration` (in the project history).
+- **0009 (`line_units`) and 0011 (`briefing`) were run by the user in the dashboard SQL editor**: MCP declined them (0009 has backfill `UPDATE`s and `place_order`'s temp-table `truncate`; 0011 has `REVOKE` / `DROP POLICY IF EXISTS`). Repo files use local timestamps `20261209090000_0009_line_units.sql` and `20261209110000_0011_briefing.sql`. History gap now: 0002–0004, 0007, 0009, 0011.
+- Checked after apply: `close_bill` / `place_order` snapshot `pcs` for pack goods, and no old bill or order lines are left with a pack unit; `adjust_stock` and the 6 voice telemetry columns are present; `sales_history` / `festivals` exist with RLS and their select policies, with Pongal 2027 seeded; `get_briefing` / `close_bill` are not executable by `anon`, and `anon` cannot read `sales_history`.
+- **0012 (`set_price`)** applied with MCP `apply_migration` (in the project history). Owner-checked like `adjust_stock`; ₹1 to ₹1 lakh, never above the product's MRP. Checked from the Stock screen: ₹55 → ₹56 → back to ₹55 on Madhur Sugar 1 kg, and ₹99,999 refused with "price is above the MRP of ₹58".
+- **0013 (`set_price_loose`)** applied with MCP `apply_migration`. The MRP cap now applies to packs only: most packs are priced ₹0 to ₹2 under MRP, so with the cap on every item the owner could barely change a price, and loose goods (no MRP in practice) could not be raised at all. The Stock screen shows "MRP ₹X" under each pack's price and refuses a higher price before calling the server.
+- **0014 (`set_price_no_mrp`)** applied with MCP `apply_migration`: owner's decision to drop the MRP cap entirely. `set_price` now only checks ₹1 to ₹1 lakh; keeping packed goods at or under MRP is up to the owner. The Stock screen no longer shows or checks MRP.
+
+## Round 4 migration notes (10–11 Dec 2026)
+
+- **0015 to 0019 applied with MCP `apply_migration`, in order, all in the project history** (versions `20261210182542` 0015_shop_settings, `20261210182711` 0016_expiry, `20261210182752` 0017_create_product, `20261210182816` 0018_set_price_above_mrp, `20261210182951` 0019_gtin). None was declined. Before applying, 0014 was the latest in production. Repo files keep their own timestamps (`20261211090000`…`20261212090000`), so the hosted history versions differ from the file names, as for 0010 to 0014.
+- **What each one does:**
+  - **0015:** `shops.ui_language` (`ta` / `hi` / `en`, check constraint) and `shops.onboarded_at`, plus owner-only `update_shop_settings(language, upi, name)`.
+  - **0016:** `shop_products.expires_on`, plus a trigger that clears it when stock reaches 0. Adds the 4-argument `adjust_stock` (returns `previous_expires_on`; the 3-argument form now calls it), `set_expiry`, `get_expiring`, and `expiring_count` / `expiring` in `get_briefing`.
+  - **0017:** `create_product`, with a per-shop advisory lock against double submits.
+  - **0018:** `set_price` result gains `above_mrp`; still no MRP cap.
+  - **0019:** `products.gtin` (GS1 check-digit constraint, partial unique index). `create_product` is replaced by an 11-argument version whose `p_gtin` defaults to null, and the 10-argument one is dropped. Adds `set_product_gtin`.
+- **Checked after each apply:** the md5 of every function body (`pg_proc.prosrc`) equals the body in the repo file, for all 14 functions created or replaced. Each one checked:
+  - `security definer` and `search_path=''` on the public RPCs;
+  - `anon` cannot execute any of them: `update_shop_settings`, `create_product` (only the 11-argument signature exists), `adjust_stock` (3- and 4-argument), `set_expiry`, `get_expiring`, `set_product_gtin`, `get_briefing`, `set_price`;
+  - `authenticated` can execute them.
+  - The private helpers are not executable by `anon`. `gtin_valid` / `normalize_gtin` are executable by `authenticated` / `service_role` for the check constraint.
+- **Checked after all five:**
+  - columns `shops.ui_language`, `shops.onboarded_at`, `shop_products.expires_on` and `products.gtin` exist;
+  - the trigger `shop_products_clear_expiry`, the index `shop_products_shop_expires_idx`, the constraint `products_gtin_check` and the index `products_gtin_key` exist;
+  - no product has a gtin;
+  - `gtin_valid` accepts a valid EAN-13 and rejects a bad check digit, and `normalize_gtin` turns a 12-digit UPC-A into 13 digits;
+  - `get_briefing` called as the Mylapore owner (simulated JWT claims, read-only transaction) returns the `expiring` key (empty before the reseed).
+- **Order kept:** migrations first (0019 included), then the voice function, then the reseed.
+
+## Owner Bills tab (2026-12-12)
+
+- **0020 (`invoice_no`) was run by the user in the dashboard SQL editor**: MCP declined it (backfill `UPDATE`, `DROP TRIGGER IF EXISTS`, `REVOKE`). Repo file uses a local timestamp, `20261212100000_0020_invoice_no.sql`. Checked after: `bills.invoice_no` not null, trigger and `(shop_id, invoice_no)` unique index present, 135 existing bills numbered 1..n per shop with no gaps. History gap now: 0002–0004, 0007, 0009, 0011, 0020.

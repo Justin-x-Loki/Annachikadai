@@ -1,28 +1,30 @@
 {
   "name": "annachikadai",
   "version": "0.1.0",
-  "main": "expo-router/entry",
+  "main": "index.ts",
   "private": true,
   "scripts": {
     "start": "expo start",
     "web": "expo start --web",
     "build:web": "expo export -p web",
+    "serve:https": "expo export -p web && tsx scripts/serve-https.ts",
+    "warmstart": "tsx scripts/warmstart.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
     "lint": "expo lint app src supabase/functions/_shared scripts tests -- --no-error-on-unmatched-pattern",
     "format": "prettier --write .",
     "test": "vitest run --project unit",
     "test:int": "vitest run --project integration",
-    "e2e": "playwright test",
-    "seed": "tsx scripts/seed.ts",
-    "latency": "tsx scripts/latency.ts",
-    "llm:bench": "tsx scripts/llm-bench.ts"
+    "seed": "tsx scripts/seed.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.119.2",
+    "@zxing/library": "0.23.0",
     "expo": "58.1.0",
     "expo-constants": "58.0.16",
     "expo-linking": "58.0.17",
     "expo-router": "58.0.33",
+    "expo-speech": "~58.0.4",
+    "expo-sqlite": "~58.0.19",
     "expo-status-bar": "58.0.5",
     "fuse.js": "7.5.0",
     "react": "19.3.0",
@@ -34,7 +36,8 @@
     "react-native-svg": "15.16.0",
     "react-native-web": "0.21.4",
     "zod": "4.6.7",
-    "zustand": "5.1.0"
+    "zustand": "5.1.0",
+    "zxing-wasm": "3.1.8"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",

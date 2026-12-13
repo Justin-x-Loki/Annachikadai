@@ -12,6 +12,7 @@ import {
 import { lineAmountPaise } from '@shared/money.ts';
 
 import { lineQty, lineUnit } from '@/lib/lineQty';
+import { t } from '@/lib/i18n.ts';
 
 export interface BillsState {
   bills: Partial<Record<BillNo, OpenBill>>;
@@ -43,8 +44,33 @@ export function openBillNos(state: BillsState): BillNo[] {
   return BILL_NOS.filter((n) => state.bills[n] !== undefined);
 }
 
+/** A bill that was named (voice "Bill 3", tapped badge) but never got a line. It counts as free. */
+export function isEmptyBill(bill: OpenBill | undefined): boolean {
+  return bill !== undefined && bill.lines.length === 0;
+}
+
+/** Lowest bill number that is unused or empty (an empty bill is reused, audit 3.3). */
 export function lowestFreeBillNo(state: BillsState): BillNo | null {
-  return BILL_NOS.find((n) => state.bills[n] === undefined) ?? null;
+  return BILL_NOS.find((n) => state.bills[n] === undefined || isEmptyBill(state.bills[n])) ?? null;
+}
+
+/** The open bill a customer order is already loaded on, if any. */
+export function billForOrder(state: BillsState, orderId: Uuid): BillNo | null {
+  return BILL_NOS.find((n) => state.bills[n]?.order_id === orderId) ?? null;
+}
+
+/** When every slot is taken: the bill to close first (the one open the longest). */
+export function billToCloseFirst(state: BillsState): BillNo | null {
+  const open = openBillNos(state).filter((n) => !isEmptyBill(state.bills[n]));
+  if (open.length === 0) return null;
+  return open.reduce((a, b) => (state.bills[b]!.opened_at < state.bills[a]!.opened_at ? b : a));
+}
+
+export function noFreeBillMessage(state: BillsState): string {
+  const n = billToCloseFirst(state);
+  return n === null
+    ? t('bills.allInUse')
+    : t('bills.allInUseClose', { n });
 }
 
 export function billTotalPaise(bill: OpenBill | undefined): number {
@@ -96,6 +122,28 @@ function lineFromIntent(
     uncertain,
     ...(uncertain && choices && choices.length > 0 ? { choices: choices.map((c) => ({ ...c })) } : {}),
   };
+}
+
+/**
+ * Items a reply names that this app's catalogue does not have (added on another device, or the list
+ * did not load). `acts`: the reply would change something for them (bill line, receipt, rate), so it
+ * must not be reported as done. The rest (stock questions, choice chips) only need the fresh list.
+ */
+export function missingItems(intents: readonly Intent[], catalogue: CatalogueIndex, state: BillsState): { acts: Uuid[]; asks: Uuid[] } {
+  const acts = new Set<Uuid>();
+  const asks = new Set<Uuid>();
+  for (const i of intents) {
+    if (i.type === 'add_items' || i.type === 'receive_stock') i.items.forEach((x) => acts.add(x.shop_product_id));
+    else if (i.type === 'set_price' && i.shop_product_id) acts.add(i.shop_product_id);
+    else if (i.type === 'set_qty') {
+      // A line that is already on a bill needs no catalogue row.
+      const onBill = Object.values(state.bills).some((b) => b?.lines.some((l) => l.shop_product_id === i.shop_product_id));
+      if (!onBill) acts.add(i.shop_product_id);
+    } else if (i.type === 'query_stock') [...i.shop_product_ids, ...(i.shop_product_id ? [i.shop_product_id] : [])].forEach((id) => asks.add(id));
+    else if (i.type === 'ask_clarification') i.options.forEach((o) => asks.add(o.shop_product_id));
+  }
+  const gone = (ids: Set<Uuid>) => [...ids].filter((id) => !catalogue.has(id));
+  return { acts: gone(acts), asks: gone(asks) };
 }
 
 export function applyIntents(
@@ -216,6 +264,23 @@ export function applyIntents(
   }
 
   return { state: { bills, active }, clarifications, closeRequested, ordersReady };
+}
+
+/**
+ * Pure: open bill lines at the catalogue's current rates. close_bill prices every line from the
+ * database (customer order bills too), so the total on screen, spoken and in the QR must use the same
+ * rates. Returns the same object when nothing changes.
+ */
+export function repriceBills(state: BillsState, catalogue: CatalogueIndex): BillsState {
+  let bills = state.bills;
+  for (const n of openBillNos(state)) {
+    const bill = state.bills[n]!;
+    const rateOf = (l: BillLine) => catalogue.get(l.shop_product_id)?.price_paise ?? l.rate_paise;
+    if (bill.lines.every((l) => rateOf(l) === l.rate_paise)) continue;
+    const lines = bill.lines.map((l) => (rateOf(l) === l.rate_paise ? l : withQty({ ...l, rate_paise: rateOf(l) }, l.qty)));
+    bills = { ...bills, [n]: { ...bill, lines } };
+  }
+  return bills === state.bills ? state : { ...state, bills };
 }
 
 /** Pure: swap one line's product (choice chip tap). Keeps qty and position, clears the "?". */

@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import Svg, { Circle, Line, Path, Polyline, Rect } from 'react-native-svg';
 
-import { colors } from './theme';
+import { colors, ms } from './theme';
 
 const ICONS = {
   mic: (
@@ -88,6 +88,15 @@ const ICONS = {
     </>
   ),
   chevronRight: <Polyline points="9 5 16 12 9 19" />,
+  chevronLeft: <Polyline points="15 5 8 12 15 19" />,
+  bills: (
+    <>
+      <Path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <Polyline points="14 2 14 8 20 8" />
+      <Line x1={8} y1={13} x2={16} y2={13} />
+      <Line x1={8} y1={17} x2={13} y2={17} />
+    </>
+  ),
   send: (
     <>
       <Path d="M22 2L11 13" />
@@ -167,6 +176,44 @@ const ICONS = {
   sparkle: (
     <Path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z" />
   ),
+  box: (
+    <>
+      <Path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5z" />
+      <Polyline points="3.5 7.5 12 12 20.5 7.5" />
+      <Line x1={12} y1={12} x2={12} y2={21} />
+    </>
+  ),
+  settings: (
+    <>
+      <Circle cx={12} cy={12} r={3} />
+      <Path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+    </>
+  ),
+  camera: (
+    <>
+      <Path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+      <Circle cx={12} cy={13} r={4} />
+    </>
+  ),
+  calendar: (
+    <>
+      <Rect x={3} y={4} width={18} height={18} rx={2} />
+      <Line x1={16} y1={2} x2={16} y2={6} />
+      <Line x1={8} y1={2} x2={8} y2={6} />
+      <Line x1={3} y1={10} x2={21} y2={10} />
+    </>
+  ),
+  truck: (
+    <>
+      <Rect x={1.5} y={5} width={13} height={11} rx={1.5} />
+      <Path d="M14.5 9h4l3 3.5V16h-7z" />
+      <Circle cx={6} cy={18} r={2} />
+      <Circle cx={18} cy={18} r={2} />
+    </>
+  ),
+  minus: <Line x1={5} y1={12} x2={19} y2={12} />,
+  play: <Path d="M7 4.5v15l12-7.5z" />,
+  stop: <Rect x={6} y={6} width={12} height={12} rx={2} />,
   arrowLeft: (
     <>
       <Line x1={19} y1={12} x2={5} y2={12} />
@@ -187,8 +234,8 @@ export interface IconProps {
 export function Icon({ name, size = 24, color = colors.text, strokeWidth = 2.25 }: IconProps) {
   return (
     <Svg
-      width={size}
-      height={size}
+      width={ms(size)}
+      height={ms(size)}
       viewBox="0 0 24 24"
       fill="none"
       stroke={color}

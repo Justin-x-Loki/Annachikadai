@@ -6,11 +6,17 @@ const alias = {
   '@': fileURLToPath(new URL('./src', import.meta.url)),
 };
 
+// Unit tests run under Node: expo-speech needs Expo's native runtime, so they get a stand-in.
+const unitAlias = {
+  ...alias,
+  'expo-speech': fileURLToPath(new URL('./tests/stubs/expo-speech.ts', import.meta.url)),
+};
+
 export default defineConfig({
   test: {
     projects: [
       {
-        resolve: { alias },
+        resolve: { alias: unitAlias },
         test: {
           name: 'unit',
           environment: 'node',

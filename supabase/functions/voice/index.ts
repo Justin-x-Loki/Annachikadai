@@ -9,6 +9,7 @@ import { createClient } from '@supabase/supabase-js';
 import { VoiceRequestSchema, type VoiceError } from '../_shared/contracts/voice.ts';
 import { corsHeaders, parseExtraOrigins } from '../_shared/voice/cors.ts';
 import { parseModels, runPipeline, STATUS_FOR, VoiceHttpError, type VoiceEventRow } from '../_shared/voice/pipeline.ts';
+import { parseVisionModels } from '../_shared/voice/vision.ts';
 
 const env = (k: string): string => Deno.env.get(k) ?? '';
 const extraOrigins = parseExtraOrigins(env('ALLOWED_ORIGINS'));
@@ -43,18 +44,6 @@ Deno.serve(async (req) => {
     return fail(req, 'bad_request', 'Body must be JSON');
   }
 
-  if (body.spike === 'health') {
-    return respond(req, {
-      ok: true,
-      secrets: {
-        SARVAM_API_KEY: env('SARVAM_API_KEY').length > 0,
-        OPENROUTER_API_KEY: env('OPENROUTER_API_KEY').length > 0,
-      },
-      llm: { model: env('LLM_MODEL') || null, fallback: env('LLM_FALLBACK_MODELS') || null },
-      region: env('SB_REGION') || null,
-    });
-  }
-
   const authHeader = req.headers.get('Authorization') ?? '';
   const jwt = authHeader.replace(/^Bearer\s+/i, '');
   if (!jwt) return fail(req, 'unauthorized', 'Missing Authorization header');
@@ -81,6 +70,10 @@ Deno.serve(async (req) => {
         sarvamApiKey: env('SARVAM_API_KEY'),
         openrouterApiKey: env('OPENROUTER_API_KEY'),
         llmModels: parseModels(env('LLM_MODEL'), env('LLM_FALLBACK_MODELS')),
+        // Round 4: photo reading ("idha add panniko" + image). Default anthropic/claude-haiku-5.5.
+        visionModels: parseVisionModels(env('LLM_VISION_MODEL'), env('LLM_FALLBACK_MODELS')),
+        // Finale: unknown barcodes looked up in Open Food Facts only when BARCODE_LOOKUP=openfoodfacts.
+        barcodeLookup: env('BARCODE_LOOKUP'),
       },
     });
 
@@ -90,7 +83,7 @@ Deno.serve(async (req) => {
         if (error) console.error('voice_events insert failed:', error.message);
       }),
     );
-    if (result.debug.notes.length || result.debug.attempts.some((a) => !a.ok)) {
+    if (result.debug.notes.length || result.debug.prenormalise.length || result.debug.attempts.some((a) => !a.ok) || result.debug.vision || result.debug.barcode) {
       console.log('voice debug', JSON.stringify(result.debug));
     }
     return respond(req, result.response);

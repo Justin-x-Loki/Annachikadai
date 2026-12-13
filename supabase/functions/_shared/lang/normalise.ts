@@ -26,6 +26,8 @@ const UNIT_WORDS: Readonly<Record<string, Unit>> = {
   ml: 'ml', millilitre: 'ml', milliliter: 'ml', millilitres: 'ml', milliliters: 'ml', mililitre: 'ml',
   packet: 'pcs', packets: 'pcs', paaket: 'pcs', paket: 'pcs', pack: 'pcs', packs: 'pcs', pkt: 'pcs', pkts: 'pcs',
   pcs: 'pcs', piece: 'pcs', pieces: 'pcs', dabba: 'pcs', dabbe: 'pcs', dabbas: 'pcs',
+  // reliability fix 4: "dus peti" (ten boxes)
+  peti: 'pcs', petti: 'pcs', petis: 'pcs', box: 'pcs', boxes: 'pcs',
 };
 
 /** Short units that only count directly after a number. */
@@ -33,8 +35,10 @@ const AFTER_NUMBER_UNITS: Readonly<Record<string, Unit>> = { g: 'g', gm: 'g', l:
 
 const SIZE_WORDS: Readonly<Record<string, SizeHint>> = {
   chhota: 'smallest', chota: 'smallest', cota: 'smallest', chhoti: 'smallest', choti: 'smallest',
-  chinna: 'smallest', sinna: 'smallest', small: 'smallest', smallest: 'smallest', mini: 'smallest',
-  bada: 'largest', badi: 'largest', periya: 'largest', peria: 'largest', big: 'largest',
+  achhota: 'smallest', chotta: 'smallest', chhotu: 'smallest',
+  chinna: 'smallest', sinna: 'smallest', sinnadhu: 'smallest', chinnadhu: 'smallest',
+  small: 'smallest', smallest: 'smallest', mini: 'smallest',
+  bada: 'largest', badaa: 'largest', badi: 'largest', periya: 'largest', peria: 'largest', periyadhu: 'largest', big: 'largest',
   large: 'largest', largest: 'largest', biggest: 'largest',
 };
 
@@ -47,12 +51,25 @@ const FILLER_LIST = [
   // give/want verbs ("do" is only a filler when it is not a number)
   'do', 'kudunga', 'kodunga', 'kodu', 'kudu', 'koduthu', 'dena', 'dijiye', 'dijie', 'deejiye', 'de', 'give', 'me',
   'i', 'want', 'need', 'get', 'venum', 'venumaa', 'vendum', 'chahiye', 'add', 'some',
+  // "do it" verb endings ("add pannikko", "close panniru", "kar do"): never part of a product name
+  'pannu', 'pannunga', 'pannungo', 'panniru', 'pannirunga', 'pannidu', 'pannidunga', 'pannidungo', 'pannikko', 'pannikka', 'pannikkavo', 'pannikonga', 'panniko', 'pannirukken', 'panniten', 'pannitten', 'panniyachu', 'pannirlam', 'pannalam', 'seyyu', 'seiyu', 'karo', 'kardo', 'kariye', 'kijiye', 'kijie', 'kardijiye',
   // customer questions: "Fortune oil irukka?", "Surf hai kya", "how much is Surf"
   'irukka', 'irukkaa', 'iruka', 'irukku', 'iruku', 'irika', 'irikka', 'irukkuma', 'hai', 'hain', 'kya', 'kaya',
   'how', 'much', 'price', 'rate', 'enna', 'evlo', 'evvalavu', 'kitna', 'kitne', 'available', 'is', 'there', 'any',
   'you', 'have', 'what',
+  // reliability fixes (production log): "Bill two-la vandhu adhe maadhiri Britannia fifty fifty one
+  // add pannikkonga", "… one ad" (= add), "add pannippom", "update pannikko", "pathu quantity"
+  'vandhu', 'adhe', 'athe', 'adhey', 'maadhiri', 'madhiri', 'mathiri', 'maathiri', 'ad', 'pannikkonga', 'pannippom',
+  'pannuvom', 'pannalaam', 'update', 'updated', 'quantity', 'quantities', 'qty', 'nos',
 ];
 const FILLERS: ReadonlySet<string> = new Set(FILLER_LIST);
+
+/**
+ * Fillers only at the edge of a phrase: a stray "to" / "for" (often a misheard bill number) or a
+ * case marker ("Surf ku", "cart la") must never become a product phrase, but inside a phrase
+ * ("tata ka namak") the word is kept so alias phrases still compare equal.
+ */
+const EDGE_FILLERS: ReadonlySet<string> = new Set(['to', 'too', 'for', 'la', 'ku', 'ka', 'ki', 'ko']);
 
 export function isFillerWord(w: string): boolean {
   return FILLERS.has(w);
@@ -99,10 +116,36 @@ function nextMeaningful(raw: string[], from: number): string | undefined {
   return undefined;
 }
 
+/** Tens words ("twenty", "irupathu", "bees") whose value a following 1..9 word adds to. */
+const isTensWord = (w: string): boolean => {
+  const v = parseNumberToken(w);
+  return v !== null && !/^\d/.test(w) && v >= 20 && v <= 90 && v % 10 === 0;
+};
+/** Unit words ("five", "anju", "paanch") that complete a tens word: "twenty five" = 25. */
+const isOneToNineWord = (w: string): boolean => {
+  const v = parseNumberToken(w);
+  return v !== null && !/^\d/.test(w) && Number.isInteger(v) && v >= 1 && v <= 9;
+};
+
+const HUNDRED_WORDS: ReadonlySet<string> = new Set(['hundred', 'nooru', 'nuru', 'sau']);
+
+/** Tokens of a phrase plus the indices that start a new comma / semicolon part ("twenty, five"). */
+function tokenizeParts(text: string): { raw: string[]; starts: Set<number> } {
+  const raw: string[] = [];
+  const starts = new Set<number>();
+  for (const part of text.replace(/(\d),(?=\d{3}(?!\d))/g, '$1').split(/[,;]+/)) {
+    starts.add(raw.length);
+    raw.push(...tokenize(part));
+  }
+  return { raw, starts };
+}
+
 /** Tokenise and classify a phrase. Idempotent: analyse(format(analyse(x))) gives the same tokens. */
 export function analyse(text: string): Tok[] {
-  const raw = tokenize(text);
+  const { raw, starts } = tokenizeParts(text);
   const out: Tok[] = [];
+  /** Index in `raw` of the tens word that made the last number token, or -1. */
+  let tensAt = -1;
   for (let i = 0; i < raw.length; i++) {
     const w = raw[i] as string;
     const prev = out[out.length - 1];
@@ -118,10 +161,22 @@ export function analyse(text: string): Tok[] {
       }
     }
     if (n !== null) {
-      if (prev && prev.k === 'num' && n < 1 && Number.isInteger(prev.v)) prev.v += n;
-      else out.push({ k: 'num', v: n });
+      // Compound number: a tens word right before a 1..9 word ("twenty five", "irupathu anju") is
+      // their sum. Not across a comma ("twenty, five"), and "fifty fifty" stays two numbers.
+      const compound = prev && prev.k === 'num' && tensAt === i - 1 && !starts.has(i) && isOneToNineWord(w);
+      // "three hundred" / "rendu nooru" / "do sau" = 300 / 200, not 3 then 100.
+      const hundreds = prev && prev.k === 'num' && HUNDRED_WORDS.has(w) && !starts.has(i) && i > 0 && isOneToNineWord(raw[i - 1] as string);
+      tensAt = -1;
+      if (compound) prev.v += n;
+      else if (hundreds) prev.v *= 100;
+      else if (prev && prev.k === 'num' && n < 1 && Number.isInteger(prev.v)) prev.v += n;
+      else {
+        out.push({ k: 'num', v: n });
+        if (isTensWord(w)) tensAt = i;
+      }
       continue;
     }
+    tensAt = -1;
 
     const u = UNIT_WORDS[w] ?? (prev?.k === 'num' ? AFTER_NUMBER_UNITS[w] : undefined);
     if (u) {
@@ -136,6 +191,9 @@ export function analyse(text: string): Tok[] {
     if (FILLERS.has(w)) continue;
     out.push({ k: 'word', w });
   }
+  const isEdge = (t: Tok | undefined): boolean => t !== undefined && t.k === 'word' && EDGE_FILLERS.has(t.w);
+  while (isEdge(out[0])) out.shift();
+  while (isEdge(out[out.length - 1])) out.pop();
   return out;
 }
 

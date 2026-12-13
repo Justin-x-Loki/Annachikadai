@@ -4,7 +4,7 @@ import addItems from '../__fixtures__/openrouter-haiku-add-items.json';
 import errorPayload from '../__fixtures__/openrouter-error.json';
 import geminiStock from '../__fixtures__/openrouter-gemini-query-stock.json';
 import malformed from '../__fixtures__/openrouter-malformed.json';
-import { buildRequestBody, callLlm, LlmError, parseLlmResponse } from '../llm.ts';
+import { buildRequestBody, callLlm, LLM_TIMEOUT_MS, LlmError, MAX_MODELS, parseLlmResponse } from '../llm.ts';
 import { toolsFor } from '../tools.ts';
 
 const tools = toolsFor('customer');
@@ -68,23 +68,29 @@ describe('callLlm', () => {
     expect(res.attempts.map((a) => a.ok)).toEqual([false, true]);
   });
 
-  it('retries once on a malformed tool call, then succeeds', async () => {
-    const fetchImpl = vi.fn().mockResolvedValueOnce(reply(malformed)).mockResolvedValueOnce(reply(addItems));
+  it('gives the primary one attempt: a malformed tool call goes straight to the fallback', async () => {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(reply(malformed)).mockResolvedValueOnce(reply(geminiStock));
     const res = await callLlm({ ...cfg, fetchImpl: fetchImpl as unknown as typeof fetch }, input);
     expect(fetchImpl).toHaveBeenCalledTimes(2);
-    expect(res.model).toBe('anthropic/claude-haiku-5.5');
+    expect(bodyOf(fetchImpl, 1).model).toBe('google/gemini-3.8-flash');
+    expect(res.model).toBe('google/gemini-3.8-flash');
     expect(res.malformed).toBe(false);
+    expect(res.attempts).toEqual([
+      { model: 'anthropic/claude-haiku-5.5', ok: false, reason: 'malformed tool call' },
+      { model: 'google/gemini-3.8-flash', ok: true },
+    ]);
   });
 
-  it('moves to the fallback after a repeated malformed call', async () => {
-    const fetchImpl = vi
-      .fn()
-      .mockResolvedValueOnce(reply(malformed))
-      .mockResolvedValueOnce(reply(malformed))
-      .mockResolvedValueOnce(reply(geminiStock));
-    const res = await callLlm({ ...cfg, fetchImpl: fetchImpl as unknown as typeof fetch }, input);
-    expect(fetchImpl).toHaveBeenCalledTimes(3);
-    expect(res.model).toBe('google/gemini-3.8-flash');
+  it('tries at most two models (primary + one fallback), each with a 4 s timeout', async () => {
+    const fetchImpl = vi.fn(async () => reply(errorPayload, 502));
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    await expect(
+      callLlm({ apiKey: 'k', models: ['a/one', 'b/two', 'c/three'], fetchImpl: fetchImpl as unknown as typeof fetch }, input),
+    ).rejects.toThrow(LlmError);
+    expect(fetchImpl).toHaveBeenCalledTimes(MAX_MODELS);
+    expect(timeout.mock.calls.map((c) => c[0])).toEqual([LLM_TIMEOUT_MS, LLM_TIMEOUT_MS]);
+    expect(LLM_TIMEOUT_MS).toBe(4_000);
+    timeout.mockRestore();
   });
 
   it('returns the malformed answer (for validate to downgrade) when nothing better exists', async () => {

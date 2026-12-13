@@ -1,16 +1,29 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Modal, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Modal,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 
 import type { Intent } from '@shared/contracts/intents.ts';
 import type { CatalogueItem, Shop, StockBand } from '@shared/contracts/types.ts';
 import type { StockAnswer, VoiceResponse } from '@shared/contracts/voice.ts';
-import { stockBand } from '@shared/stock.ts';
+import { indiaToday } from '@shared/lang/dates.ts';
+import { freshStock, stockBand } from '@shared/stock.ts';
 
 import { AnswerCard, BandLabel } from '@/customer/AnswerCard';
+import { BuyAgainCard } from '@/customer/BuyAgainCard';
 import { useCart } from '@/customer/cartStore';
 import { getCatalogue, getShop } from '@/lib/db';
+import { isRawError, logRawError, voiceCallErrorText } from '@/lib/errorText';
+import { lineUnit, unitLabel } from '@/lib/lineQty';
 import { useStockChannel } from '@/lib/realtime';
+import { FestivalCard } from '@/customer/FestivalCard';
 import { invokeVoice, invokeVoiceAudio, ttsLanguage } from '@/lib/voice';
 import {
   BigButton,
@@ -29,16 +42,31 @@ import {
   SectionTitle,
   shadow,
   space,
+  fonts,
+  useTalkTexts,
+  ms,
 } from '@/ui';
 import { TalkButton } from '@/voice/TalkButton';
 import { createTts } from '@/voice/tts';
+import { NearbyLine } from '@/customer/NearbyLine';
+import { getUiLanguage, resolveCustomerLanguage, setUiLanguage, t as tr, useT } from '@/lib/i18n';
 
 type Clarification = Extract<Intent, { type: 'ask_clarification' }>;
+
+/** Items shown at a time in the list; "Show more" adds another page. */
+const PAGE_SIZE = 60;
+
+/** "3", "2.5": a stock count for "Only 3 pkt left". */
+function formatCount(n: number): string {
+  return Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10);
+}
 
 export default function ShopScreen() {
   const { shopId } = useLocalSearchParams<{ shopId: string }>();
   const [shop, setShop] = useState<Shop | null>(null);
   const [catalogue, setCatalogue] = useState<CatalogueItem[] | null>(null);
+  /** When this list was loaded: the voice server must not answer from an older copy. */
+  const [loadedAt, setLoadedAt] = useState<number | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
@@ -48,50 +76,96 @@ export default function ShopScreen() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [placeError, setPlaceError] = useState<string | null>(null);
+  const [availableOnly, setAvailableOnly] = useState(true);
+  const [category, setCategory] = useState<string | null>(null);
+  const [more, setMore] = useState<{ key: string; limit: number }>({ key: '', limit: PAGE_SIZE });
+  const t = useT();
+  const talkTexts = useTalkTexts();
 
   const lines = useCart((s) => s.lines);
   const cart = useCart;
   const total = lines.reduce((s, l) => s + l.amount_paise, 0);
-  const { bands: liveBands } = useStockChannel(shopId ?? null);
+  const { bands: liveBands, lowCounts } = useStockChannel(shopId ?? null);
   const tts = useMemo(() => createTts(), []);
 
   useEffect(() => {
     if (!shopId) return;
     cart.getState().setShop(shopId);
     let cancelled = false;
+    const startedAt = Date.now();
     Promise.all([getShop(shopId), getCatalogue(shopId)])
       .then(([s, items]) => {
         if (cancelled) return;
         setShop(s);
         setCatalogue(items);
+        setLoadedAt(startedAt);
+        // No language chosen on this device yet: use the shop's first language.
+        if (s) setUiLanguage(resolveCustomerLanguage(s.languages));
       })
-      .catch(() => !cancelled && setLoadError('Could not load this shop. Please check your internet and try again.'));
+      .catch(() => !cancelled && setLoadError(tr('cust.shopFailed')));
     return () => {
       cancelled = true;
       tts.cancel();
     };
   }, [shopId, cart, tts]);
 
-  const byId = useMemo(() => new Map((catalogue ?? []).map((c) => [c.shop_product_id, c])), [catalogue]);
+  const byId = useMemo(
+    () => new Map((catalogue ?? []).map((c) => [c.shop_product_id, c])),
+    [catalogue],
+  );
 
   const bandOf = useCallback(
-    (c: CatalogueItem): StockBand => liveBands[c.shop_product_id] ?? stockBand(c.stock, c.reorder_level),
+    (c: CatalogueItem): StockBand =>
+      liveBands[c.shop_product_id] ?? stockBand(freshStock(c, indiaToday()), c.reorder_level),
     [liveBands],
   );
 
-  const shown = useMemo(() => {
+  // A new search, category or filter starts the list from the first page again.
+  const listKey = `${search}|${category ?? ''}|${availableOnly}`;
+  const limit = more.key === listKey ? more.limit : PAGE_SIZE;
+
+  const categories = useMemo(
+    () => [...new Set((catalogue ?? []).map((c) => c.category).filter(Boolean))].sort(),
+    [catalogue],
+  );
+
+  const availableCount = useMemo(
+    () => (catalogue ?? []).filter((c) => bandOf(c) !== 'out_of_stock').length,
+    [catalogue, bandOf],
+  );
+
+  /** "3 pkt" for every item running low: the count only then, never for plenty or none. */
+  const lowLeft = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const c of catalogue ?? []) {
+      if (bandOf(c) !== 'few_left') continue;
+      const n = lowCounts[c.shop_product_id] ?? freshStock(c, indiaToday());
+      if (n > 0) out[c.shop_product_id] = `${formatCount(n)} ${unitLabel(lineUnit(c), c.name)}`;
+    }
+    return out;
+  }, [catalogue, bandOf, lowCounts]);
+
+  // Search and category first; then available items only, or out-of-stock ones moved to the end.
+  const { filtered, hiddenOut } = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const all = catalogue ?? [];
-    const list = q
-      ? all.filter((c) => `${c.name} ${c.brand ?? ''} ${c.category}`.toLowerCase().includes(q))
-      : all;
-    return list.slice(0, 60);
-  }, [catalogue, search]);
+    const matches = (catalogue ?? []).filter(
+      (c) =>
+        (!category || c.category === category) &&
+        (!q || `${c.name} ${c.brand ?? ''} ${c.category}`.toLowerCase().includes(q)),
+    );
+    const inStock = matches.filter((c) => bandOf(c) !== 'out_of_stock');
+    const out = matches.filter((c) => bandOf(c) === 'out_of_stock');
+    return availableOnly
+      ? { filtered: inStock, hiddenOut: inStock.length === 0 && out.length > 0 }
+      : { filtered: [...inStock, ...out], hiddenOut: false };
+  }, [catalogue, search, category, availableOnly, bandOf]);
+
+  const shown = filtered.slice(0, limit);
 
   const addById = useCallback(
-    (id: string) => {
+    (id: string, qty = 1) => {
       const item = byId.get(id);
-      if (item) cart.getState().add(item, 1);
+      if (item) cart.getState().add(item, qty);
     },
     [byId, cart],
   );
@@ -113,7 +187,7 @@ export default function ShopScreen() {
       const sa = res.resolved?.stock_answers;
       if (sa && sa.length > 0) setAnswers(sa);
       if (res.echo_text && (spokeAnswer || res.intents.length > 0)) {
-        tts.speak(res.echo_text, ttsLanguage(res.language));
+        tts.speak(res.echo_text, res.reply_language ?? ttsLanguage(res.language));
       }
     },
     [byId, cart, tts],
@@ -122,9 +196,14 @@ export default function ShopScreen() {
   const voiceBase = () => ({
     mode: 'customer' as const,
     shop_id: shopId,
+    // Replies (text and voice) follow the language the customer picked, not the one spoken.
+    ui_language: getUiLanguage(),
     context: {
+      ...(loadedAt !== null ? { catalogue_changed_at: loadedAt } : {}),
       open_bills: [],
-      cart: cart.getState().lines.map((l) => ({ shop_product_id: l.shop_product_id, name: l.name, qty: l.qty })),
+      cart: cart
+        .getState()
+        .lines.map((l) => ({ shop_product_id: l.shop_product_id, name: l.name, qty: l.qty })),
     },
   });
 
@@ -133,7 +212,8 @@ export default function ShopScreen() {
     try {
       handleResponse(await call());
     } catch (e) {
-      setMessage(e instanceof Error ? `Sorry, that did not work: ${e.message}` : 'Sorry, that did not work.');
+      // Our own line in the customer's language; the server's text goes to the console only.
+      setMessage(voiceCallErrorText(e));
     } finally {
       setBusy(false);
     }
@@ -158,7 +238,9 @@ export default function ShopScreen() {
       setConfirmOpen(false);
       router.replace({ pathname: '/customer/order/[orderId]', params: { orderId: res.order_id } });
     } catch (e) {
-      setPlaceError(e instanceof Error ? e.message : 'Could not place the order. Please try again.');
+      const raw = e instanceof Error ? e.message : '';
+      if (isRawError(raw)) logRawError(raw);
+      setPlaceError(raw && !isRawError(raw) ? raw : t('cust.placeFailed'));
     } finally {
       setPlacing(false);
     }
@@ -167,7 +249,7 @@ export default function ShopScreen() {
   if (loadError) {
     return (
       <View style={styles.center}>
-        <EmptyState icon="alert" title="Couldn't open this shop" hint={loadError} />
+        <EmptyState icon="alert" title={t('cust.shopFailedTitle')} hint={loadError} />
       </View>
     );
   }
@@ -181,7 +263,7 @@ export default function ShopScreen() {
 
   return (
     <View style={styles.root}>
-      <Stack.Screen options={{ title: shop?.name ?? 'Shop' }} />
+      <Stack.Screen options={{ title: shop?.name ?? t('cust.shop') }} />
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <FadeIn>
           <View style={styles.shopRow}>
@@ -190,7 +272,7 @@ export default function ShopScreen() {
             </View>
             <View style={styles.flex}>
               <Text style={styles.title} testID="shop-name">
-                {shop?.name ?? 'Shop'}
+                {shop?.name ?? t('cust.shop')}
               </Text>
               <View style={styles.metaRow}>
                 {shop?.area ? (
@@ -201,7 +283,7 @@ export default function ShopScreen() {
                 ) : null}
                 <View style={styles.meta}>
                   <View style={styles.liveDot} />
-                  <Text style={[styles.metaText, styles.liveText]}>Live stock</Text>
+                  <Text style={[styles.metaText, styles.liveText]}>{t('cust.live')}</Text>
                 </View>
               </View>
             </View>
@@ -209,8 +291,23 @@ export default function ShopScreen() {
         </FadeIn>
 
         <FadeIn delay={80}>
-          <TalkButton onAudio={onAudio} onText={onText} busy={busy} label="Hold to ask or order" />
+          <TalkButton
+            onAudio={onAudio}
+            onText={onText}
+            onPressStart={() => tts.cancel()}
+            busy={busy}
+            texts={talkTexts}
+            label={t('cust.holdAsk')}
+          />
         </FadeIn>
+        <FestivalCard
+          catalogue={catalogue}
+          today={indiaToday()}
+          bandOf={bandOf}
+          lowLeft={lowLeft}
+          onAdd={(c) => cart.getState().add(c, 1)}
+        />
+
         {message ? (
           <FadeIn>
             <View style={styles.bubble}>
@@ -230,9 +327,13 @@ export default function ShopScreen() {
                 <Text style={styles.question}>{clarification.question}</Text>
               </View>
               <ChoiceChips
-                options={clarification.options.map((o) => ({ id: o.shop_product_id, label: o.label }))}
+                options={clarification.options.map((o) => ({
+                  id: o.shop_product_id,
+                  label: o.label,
+                }))}
                 onSelect={(id) => {
-                  addById(id);
+                  // "2 litre oil": the number said goes with the oil picked.
+                  addById(id, clarification.qty);
                   setClarification(null);
                 }}
               />
@@ -241,26 +342,44 @@ export default function ShopScreen() {
         ) : null}
 
         {answers.map((a) => (
-          <AnswerCard key={a.shop_product_id} answer={a} liveBands={liveBands} onAdd={addById} />
+          <AnswerCard
+            key={a.shop_product_id}
+            answer={a}
+            liveBands={liveBands}
+            lowLeft={lowLeft}
+            onAdd={addById}
+            productId={byId.get(a.shop_product_id)?.product_id ?? null}
+            shopId={shopId ?? null}
+          />
         ))}
 
         <Card>
           <SectionTitle
-            title="Your cart"
+            title={t('cust.cart')}
             icon="cart"
-            right={lines.length > 0 ? <Pill label={String(lines.length)} color={colors.onPrimary} bg={colors.primary} /> : null}
+            right={
+              lines.length > 0 ? (
+                <Pill label={String(lines.length)} color={colors.onPrimary} bg={colors.primary} />
+              ) : null
+            }
           />
           {lines.length === 0 ? (
-            <EmptyState icon="bag" title="Your bag is empty" hint="Say what you want, or tap Add below." />
+            <EmptyState icon="bag" title={t('cust.bagEmpty')} hint={t('cust.bagHint')} />
           ) : null}
           {lines.map((l) => (
             <View key={l.line_id} style={styles.cartLine}>
               <View style={styles.flex}>
-                <LineItemRow name={l.name} qty={l.qty} unit={l.unit} ratePaise={l.rate_paise} amountPaise={l.amount_paise} />
+                <LineItemRow
+                  name={l.name}
+                  qty={l.qty}
+                  unit={l.unit}
+                  ratePaise={l.rate_paise}
+                  amountPaise={l.amount_paise}
+                />
               </View>
               <PressableScale
                 accessibilityRole="button"
-                accessibilityLabel={`Remove ${l.name}`}
+                accessibilityLabel={t('cust.remove', { name: l.name })}
                 onPress={() => cart.getState().remove(l.shop_product_id)}
                 to={0.88}
                 style={styles.removeBtn}
@@ -271,13 +390,25 @@ export default function ShopScreen() {
           ))}
         </Card>
 
-        <SectionTitle title="All items" icon="search" right={<Text style={styles.count}>{catalogue.length}</Text>} />
+        <BuyAgainCard
+          catalogue={catalogue}
+          today={indiaToday()}
+          bandOf={bandOf}
+          lowLeft={lowLeft}
+          onAdd={(c) => cart.getState().add(c, 1)}
+        />
+
+        <SectionTitle
+          title={t('cust.allItems')}
+          icon="search"
+          right={<Text style={styles.count}>{t('cust.availableCount', { n: availableCount })}</Text>}
+        />
         <View style={[styles.searchBox, shadow.sm]}>
           <Icon name="search" size={22} color={colors.textMuted} />
           <TextInput
             value={search}
             onChangeText={setSearch}
-            placeholder="Search rice, oil, soap…"
+            placeholder={t('cust.search')}
             placeholderTextColor={colors.textMuted}
             style={styles.search}
             testID="catalogue-search"
@@ -293,6 +424,46 @@ export default function ShopScreen() {
             </PressableScale>
           ) : null}
         </View>
+        <PressableScale
+          accessibilityRole="switch"
+          accessibilityState={{ checked: availableOnly }}
+          aria-checked={availableOnly}
+          accessibilityLabel={t('cust.availableOnly')}
+          onPress={() => setAvailableOnly((v) => !v)}
+          style={styles.switchRow}
+          testID="available-only"
+        >
+          <Text style={[styles.switchLabel, styles.flex]}>{t('cust.availableOnly')}</Text>
+          <View style={[styles.track, availableOnly && styles.trackOn]}>
+            <View style={[styles.knob, availableOnly && styles.knobOn]} />
+          </View>
+        </PressableScale>
+        {categories.length > 1 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chips}
+            keyboardShouldPersistTaps="handled"
+          >
+            {[null, ...categories].map((cat) => {
+              const on = cat === category;
+              return (
+                <PressableScale
+                  key={cat ?? '__all'}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                  onPress={() => setCategory(cat)}
+                  style={[styles.chip, on && styles.chipOn]}
+                  testID={`category-${cat ?? 'all'}`}
+                >
+                  <Text style={[styles.chipText, on && styles.chipTextOn]} numberOfLines={1}>
+                    {cat ?? t('cust.allCategories')}
+                  </Text>
+                </PressableScale>
+              );
+            })}
+          </ScrollView>
+        ) : null}
         <View style={styles.grid}>
           {shown.map((c) => {
             const band = bandOf(c);
@@ -319,22 +490,36 @@ export default function ShopScreen() {
                 </View>
                 <View style={styles.itemMeta}>
                   <MoneyText paise={c.price_paise} style={styles.itemPrice} />
-                  <BandLabel band={band} />
+                  <BandLabel band={band} left={lowLeft[c.shop_product_id]} />
                 </View>
                 <BigButton
-                  label={inCart ? 'Add more' : 'Add'}
+                  label={inCart ? t('cust.addMore') : t('cust.add')}
                   icon="plus"
                   size="compact"
                   variant={inCart ? 'success' : 'secondary'}
                   disabled={out}
                   onPress={() => cart.getState().add(c, 1)}
                 />
+                {out && shopId ? <NearbyLine productId={c.product_id} shopId={shopId} /> : null}
               </View>
             );
           })}
         </View>
+        {filtered.length > shown.length ? (
+          <BigButton
+            label={t('cust.showMore', { n: filtered.length - shown.length })}
+            icon="chevronRight"
+            variant="ghost"
+            onPress={() => setMore({ key: listKey, limit: limit + PAGE_SIZE })}
+            testID="show-more"
+          />
+        ) : null}
         {shown.length === 0 ? (
-          <EmptyState icon="search" title="No items found" hint="Try another word, or just ask by voice." />
+          hiddenOut ? (
+            <EmptyState icon="box" title={t('cust.noAvailable')} hint={t('cust.noAvailableHint')} />
+          ) : (
+            <EmptyState icon="search" title={t('cust.noItems')} hint={t('cust.noItemsHint')} />
+          )
         ) : null}
       </ScrollView>
 
@@ -349,11 +534,11 @@ export default function ShopScreen() {
             ) : null}
           </View>
           <View style={styles.barMid}>
-            <Text style={styles.barLabel}>Total</Text>
+            <Text style={styles.barLabel}>{t('common.total')}</Text>
             <MoneyText paise={total} total style={styles.barTotal} />
           </View>
           <BigButton
-            label="Place order"
+            label={t('cust.placeOrder')}
             icon="chevronRight"
             size="compact"
             disabled={lines.length === 0}
@@ -367,12 +552,17 @@ export default function ShopScreen() {
         </View>
       </View>
 
-      <Modal visible={confirmOpen} transparent animationType="slide" onRequestClose={() => setConfirmOpen(false)}>
+      <Modal
+        visible={confirmOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setConfirmOpen(false)}
+      >
         <View style={styles.backdrop}>
           <View style={styles.sheet} testID="confirm-sheet">
             <View style={styles.grabber} />
             <ScrollView contentContainerStyle={styles.sheetContent}>
-              <SectionTitle title="Confirm your order" icon="bag" />
+              <SectionTitle title={t('cust.confirmTitle')} icon="bag" />
               {lines.map((l) => (
                 <LineItemRow
                   key={l.line_id}
@@ -384,12 +574,12 @@ export default function ShopScreen() {
                 />
               ))}
               <View style={styles.sheetTotal}>
-                <Text style={styles.sheetTotalLabel}>Total</Text>
+                <Text style={styles.sheetTotalLabel}>{t('common.total')}</Text>
                 <MoneyText paise={total} total />
               </View>
               <View style={styles.payNote}>
                 <Icon name="cash" size={22} color={colors.leaf} />
-                <Text style={styles.payNoteText}>Pay at the shop when you pick up.</Text>
+                <Text style={styles.payNoteText}>{t('cust.payAtShop')}</Text>
               </View>
               {placeError ? (
                 <View style={styles.errorBox}>
@@ -398,14 +588,19 @@ export default function ShopScreen() {
                 </View>
               ) : null}
               <BigButton
-                label={placing ? 'Placing…' : 'Confirm order'}
+                label={placing ? t('cust.placing') : t('cust.confirmOrder')}
                 icon="check"
                 variant="success"
                 disabled={placing || lines.length === 0}
                 onPress={() => void confirmOrder()}
                 testID="confirm-order"
               />
-              <BigButton label="Back" variant="ghost" disabled={placing} onPress={() => setConfirmOpen(false)} />
+              <BigButton
+                label={t('common.back')}
+                variant="ghost"
+                disabled={placing}
+                onPress={() => setConfirmOpen(false)}
+              />
             </ScrollView>
           </View>
         </View>
@@ -419,26 +614,37 @@ const styles = StyleSheet.create({
   scroll: {
     padding: space.md,
     gap: space.md,
-    paddingBottom: 140,
+    paddingBottom: ms(140),
     width: '100%',
     maxWidth: 900,
     alignSelf: 'center',
   },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.lg, backgroundColor: colors.bg },
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: space.lg,
+    backgroundColor: colors.bg,
+  },
   flex: { flex: 1 },
   shopRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   shopIcon: {
-    width: 60,
-    height: 60,
-    borderRadius: 20,
+    width: ms(60),
+    height: ms(60),
+    borderRadius: ms(20),
     backgroundColor: colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  title: { fontSize: fontSize.large + 2, fontWeight: '900', color: colors.text },
+  title: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.large + 2,
+    fontWeight: '900',
+    color: colors.text,
+  },
   metaRow: { flexDirection: 'row', gap: space.md, flexWrap: 'wrap', marginTop: 2 },
   meta: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  metaText: { fontSize: 15, color: colors.textMuted, fontWeight: '700' },
+  metaText: { fontFamily: fonts.body, fontSize: ms(15), color: colors.textMuted, fontWeight: '700' },
   liveDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.leaf },
   liveText: { color: colors.leaf },
   bubble: {
@@ -452,40 +658,106 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 4,
     backgroundColor: colors.surfaceAlt,
   },
-  message: { fontSize: fontSize.base - 2, color: colors.text, fontStyle: 'italic', flexShrink: 1 },
+  message: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base - 2,
+    color: colors.text,
+    fontStyle: 'italic',
+    flexShrink: 1,
+  },
   clarify: { backgroundColor: colors.warnBg, borderColor: '#FFE08A' },
   clarifyHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  question: { fontSize: fontSize.base, fontWeight: '800', color: colors.text, flex: 1 },
+  question: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base,
+    fontWeight: '800',
+    color: colors.text,
+    flex: 1,
+  },
   cartLine: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   removeBtn: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    width: ms(52),
+    height: ms(52),
+    borderRadius: ms(26),
     backgroundColor: colors.dangerSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  count: { fontSize: fontSize.small - 2, fontWeight: '800', color: colors.textMuted },
+  count: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small - 2,
+    fontWeight: '800',
+    color: colors.textMuted,
+  },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.sm,
     paddingHorizontal: space.md,
-    minHeight: 58,
+    minHeight: ms(58),
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
   },
-  search: { flex: 1, minHeight: 52, fontSize: fontSize.base - 2, color: colors.text },
+  search: {
+    fontFamily: fonts.body,
+    flex: 1,
+    minHeight: ms(52),
+    fontSize: fontSize.base - 2,
+    color: colors.text,
+  },
   clear: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: ms(34),
+    height: ms(34),
+    borderRadius: ms(17),
     backgroundColor: colors.surfaceAlt,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    minHeight: ms(48),
+    paddingHorizontal: space.xs,
+  },
+  switchLabel: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  track: {
+    width: ms(52),
+    height: ms(30),
+    borderRadius: ms(15),
+    backgroundColor: '#BDC9CA',
+    padding: 3,
+    justifyContent: 'center',
+  },
+  trackOn: { backgroundColor: colors.secondary },
+  knob: { width: ms(24), height: ms(24), borderRadius: ms(12), backgroundColor: '#FFFFFF' },
+  knobOn: { alignSelf: 'flex-end' },
+  chips: { gap: space.sm, paddingVertical: space.xs },
+  chip: {
+    minHeight: ms(40),
+    paddingHorizontal: space.md,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    justifyContent: 'center',
+  },
+  chipOn: { backgroundColor: colors.primary, borderColor: colors.primary },
+  chipText: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '700',
+    color: colors.text,
+    textTransform: 'capitalize',
+  },
+  chipTextOn: { color: colors.onPrimary },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm + 4 },
   item: {
     flexGrow: 1,
@@ -501,19 +773,47 @@ const styles = StyleSheet.create({
   itemIn: { borderColor: colors.leaf, borderWidth: 2 },
   itemTop: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   initial: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
+    width: ms(44),
+    height: ms(44),
+    borderRadius: ms(14),
     backgroundColor: colors.surfaceAlt,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  initialText: { fontSize: fontSize.base, fontWeight: '900', color: colors.primaryDark },
-  itemName: { fontSize: fontSize.base - 2, fontWeight: '800', color: colors.text },
-  category: { fontSize: 14, color: colors.textMuted, fontWeight: '600', textTransform: 'capitalize' },
-  itemMeta: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.sm },
-  itemPrice: { fontSize: fontSize.base, fontWeight: '900' },
-  barWrap: { position: 'absolute', left: 0, right: 0, bottom: 0, padding: space.sm + 4, alignItems: 'center' },
+  initialText: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base,
+    fontWeight: '900',
+    color: colors.primaryDark,
+  },
+  itemName: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base - 2,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  category: {
+    fontFamily: fonts.body,
+    fontSize: ms(14),
+    color: colors.textMuted,
+    fontWeight: '600',
+    textTransform: 'capitalize',
+  },
+  itemMeta: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: space.sm,
+  },
+  itemPrice: { fontFamily: fonts.body, fontSize: fontSize.base, fontWeight: '900' },
+  barWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    padding: space.sm + 4,
+    alignItems: 'center',
+  },
   bar: {
     width: '100%',
     maxWidth: 900,
@@ -528,9 +828,9 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   barCart: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    width: ms(52),
+    height: ms(52),
+    borderRadius: ms(26),
     backgroundColor: colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
@@ -539,22 +839,27 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: -4,
     right: -4,
-    minWidth: 24,
-    height: 24,
+    minWidth: ms(24),
+    height: ms(24),
     paddingHorizontal: 6,
-    borderRadius: 12,
+    borderRadius: ms(12),
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
     borderColor: colors.surface,
   },
-  barBadgeText: { color: '#FFFFFF', fontSize: 13, fontWeight: '900' },
-  barLabel: { fontSize: 15, color: colors.textMuted, fontWeight: '800' },
-  barMid: { flexGrow: 1, flexShrink: 1, minWidth: 90 },
-  barTotal: { fontSize: fontSize.large + 2 },
-  placeBtn: { minHeight: 60, paddingHorizontal: space.md + 4, flexShrink: 1 },
-  backdrop: { flex: 1, backgroundColor: 'rgba(43,29,14,0.55)', justifyContent: 'flex-end', alignItems: 'center' },
+  barBadgeText: { fontFamily: fonts.body, color: '#FFFFFF', fontSize: ms(13), fontWeight: '900' },
+  barLabel: { fontFamily: fonts.body, fontSize: ms(15), color: colors.textMuted, fontWeight: '800' },
+  barMid: { flexGrow: 1, flexShrink: 1, minWidth: ms(90) },
+  barTotal: { fontFamily: fonts.body, fontSize: fontSize.large + 2 },
+  placeBtn: { minHeight: ms(60), paddingHorizontal: space.md + 4, flexShrink: 1 },
+  backdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(43,29,14,0.55)',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+  },
   sheet: {
     width: '100%',
     maxWidth: 680,
@@ -563,7 +868,14 @@ const styles = StyleSheet.create({
     borderTopRightRadius: radius.lg + 8,
     maxHeight: '90%',
   },
-  grabber: { alignSelf: 'center', width: 56, height: 6, borderRadius: 3, backgroundColor: colors.border, marginTop: space.sm },
+  grabber: {
+    alignSelf: 'center',
+    width: ms(56),
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: colors.border,
+    marginTop: space.sm,
+  },
   sheetContent: { padding: space.lg, gap: space.sm + 2 },
   sheetTotal: {
     flexDirection: 'row',
@@ -574,7 +886,12 @@ const styles = StyleSheet.create({
     borderTopColor: colors.border,
     borderStyle: 'dashed',
   },
-  sheetTotalLabel: { fontSize: fontSize.large, fontWeight: '800', color: colors.text },
+  sheetTotalLabel: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.large,
+    fontWeight: '800',
+    color: colors.text,
+  },
   payNote: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -583,7 +900,13 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.leafSoft,
   },
-  payNoteText: { fontSize: fontSize.small, color: colors.leaf, fontWeight: '700', flexShrink: 1 },
+  payNoteText: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    color: colors.leaf,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
   errorBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -592,5 +915,11 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.dangerSoft,
   },
-  error: { fontSize: fontSize.base - 2, color: colors.danger, fontWeight: '700', flexShrink: 1 },
+  error: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base - 2,
+    color: colors.danger,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
 });

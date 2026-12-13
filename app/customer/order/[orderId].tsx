@@ -21,13 +21,16 @@ import {
   SectionTitle,
   shadow,
   space,
+  fonts,
+  ms,
 } from '@/ui';
 import { createTts } from '@/voice/tts';
+import { getUiLanguage, type MsgKey, t as tr, useT } from '@/lib/i18n';
 
-const STEPS: { key: OrderStatus; label: string }[] = [
-  { key: 'placed', label: 'Placed' },
-  { key: 'ready', label: 'Ready' },
-  { key: 'completed', label: 'Completed' },
+const STEPS: { key: OrderStatus; label: MsgKey }[] = [
+  { key: 'placed', label: 'cust.placed' },
+  { key: 'ready', label: 'cust.ready' },
+  { key: 'completed', label: 'cust.completed' },
 ];
 
 function stepIndex(status: OrderStatus): number {
@@ -38,6 +41,7 @@ function stepIndex(status: OrderStatus): number {
 }
 
 export default function OrderScreen() {
+  const t = useT();
   const { orderId } = useLocalSearchParams<{ orderId: string }>();
   const { order: live } = useOrderChannel(orderId ?? null);
   const [loaded, setLoaded] = useState<CustomerOrder | null>(null);
@@ -57,8 +61,8 @@ export default function OrderScreen() {
         supabase.from('customer_order_items').select('*').eq('order_id', orderId).order('id'),
       ]);
       if (cancelled) return;
-      if (o.error || i.error) setError('Could not load your order. Please check your internet.');
-      else if (!o.data) setError('Order not found.');
+      if (o.error || i.error) setError(tr('cust.orderFailed'));
+      else if (!o.data) setError(tr('cust.orderNotFound'));
       else {
         setLoaded(o.data as unknown as CustomerOrder);
         setItems((i.data ?? []) as unknown as CustomerOrderItem[]);
@@ -66,7 +70,7 @@ export default function OrderScreen() {
       setLoading(false);
     })().catch(() => {
       if (!cancelled) {
-        setError('Could not load your order. Please check your internet.');
+        setError(tr('cust.orderFailed'));
         setLoading(false);
       }
     });
@@ -88,12 +92,12 @@ export default function OrderScreen() {
     if (prev !== null && prev !== 'ready' && status === 'ready' && code) {
       try {
         if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-          new Notification('Your order is ready', { body: `Order ${code} is ready for pickup.` });
+          new Notification(tr('cust.readyTitle'), { body: tr('cust.readyBody', { code }) });
         }
       } catch {
         /* notifications unsupported in this context */
       }
-      tts.speak(`Your order ${code} is ready`, 'en');
+      tts.speak(tr('cust.readySpeak', { code }), getUiLanguage());
     }
   }, [status, code, tts]);
 
@@ -107,7 +111,7 @@ export default function OrderScreen() {
   if (!order) {
     return (
       <View style={styles.center}>
-        <EmptyState icon="alert" title={error ?? 'Order not found.'} />
+        <EmptyState icon="alert" title={error ?? t('cust.orderNotFound')} />
       </View>
     );
   }
@@ -123,7 +127,7 @@ export default function OrderScreen() {
           <Gradient colors={ready ? gradients.leaf : gradients.saffron} />
           <View style={[styles.blob, styles.blobA]} />
           <View style={[styles.blob, styles.blobB]} />
-          <Text style={styles.ticketLabel}>YOUR ORDER CODE</Text>
+          <Text style={styles.ticketLabel}>{t('cust.codeLabel')}</Text>
           <Text
             style={styles.code}
             testID="order-code"
@@ -133,7 +137,7 @@ export default function OrderScreen() {
           </Text>
           <View style={styles.ticketHint}>
             <Icon name="store" size={18} color="#FFFFFF" />
-            <Text style={styles.ticketHintText}>Show this code at the shop counter</Text>
+            <Text style={styles.ticketHintText}>{t('cust.showCode')}</Text>
           </View>
           {/* Ticket notches */}
           <View style={[styles.notch, styles.notchL]} />
@@ -144,7 +148,7 @@ export default function OrderScreen() {
       {cancelled ? (
         <View style={styles.cancelled} testID="order-cancelled">
           <Icon name="x" size={24} color={colors.danger} strokeWidth={3} />
-          <Text style={styles.error}>This order was cancelled.</Text>
+          <Text style={styles.error}>{t('cust.cancelled')}</Text>
         </View>
       ) : (
         <Card>
@@ -154,7 +158,9 @@ export default function OrderScreen() {
               const current = i === idx;
               return (
                 <View key={s.key} style={styles.step}>
-                  {i > 0 ? <View style={[styles.connector, i <= idx && styles.connectorDone]} /> : null}
+                  {i > 0 ? (
+                    <View style={[styles.connector, i <= idx && styles.connectorDone]} />
+                  ) : null}
                   <View style={[styles.dot, done && styles.dotDone, current && shadow.glow]}>
                     {done ? (
                       <Icon name="check" size={24} color={colors.onPrimary} strokeWidth={3.5} />
@@ -162,7 +168,7 @@ export default function OrderScreen() {
                       <Text style={styles.dotText}>{String(i + 1)}</Text>
                     )}
                   </View>
-                  <Text style={[styles.stepLabel, current && styles.stepCurrent]}>{s.label}</Text>
+                  <Text style={[styles.stepLabel, current && styles.stepCurrent]}>{t(s.label)}</Text>
                 </View>
               );
             })}
@@ -175,13 +181,17 @@ export default function OrderScreen() {
             <View style={styles.readyIcon}>
               <Icon name="bag" size={28} color="#FFFFFF" />
             </View>
-            <Text style={styles.ready}>Your order is ready. Please collect it.</Text>
+            <Text style={styles.ready}>{t('cust.readyLine')}</Text>
           </View>
         </FadeIn>
       ) : null}
 
       <Card>
-        <SectionTitle title="Items" icon="receipt" right={<Text style={styles.count}>{items.length}</Text>} />
+        <SectionTitle
+          title={t('cust.items')}
+          icon="receipt"
+          right={<Text style={styles.count}>{items.length}</Text>}
+        />
         <View style={styles.items}>
           {items.map((it) => (
             <LineItemRow
@@ -195,13 +205,13 @@ export default function OrderScreen() {
           ))}
         </View>
         <View style={styles.totalRow}>
-          <Text style={styles.totalLabel}>Total</Text>
+          <Text style={styles.totalLabel}>{t('common.total')}</Text>
           <MoneyText paise={order.total_paise} total />
         </View>
       </Card>
       <View style={styles.payNote}>
         <Icon name="cash" size={22} color={colors.leaf} />
-        <Text style={styles.payNoteText}>Pay at the shop when you pick up.</Text>
+        <Text style={styles.payNoteText}>{t('cust.payAtShop')}</Text>
       </View>
     </ScrollView>
   );
@@ -209,8 +219,21 @@ export default function OrderScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  root: { padding: space.lg, gap: space.md, flexGrow: 1, width: '100%', maxWidth: 720, alignSelf: 'center' },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.lg, backgroundColor: colors.bg },
+  root: {
+    padding: space.lg,
+    gap: space.md,
+    flexGrow: 1,
+    width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
+  },
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: space.lg,
+    backgroundColor: colors.bg,
+  },
   ticket: {
     borderRadius: radius.lg + 4,
     paddingVertical: space.lg,
@@ -218,32 +241,49 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     overflow: 'hidden',
   },
-  blob: { position: 'absolute', borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.10)' },
-  blobA: { width: 220, height: 220, top: -90, right: -60 },
-  blobB: { width: 150, height: 150, bottom: -70, left: -40 },
-  ticketLabel: { color: 'rgba(255,255,255,0.9)', fontSize: 15, fontWeight: '900', letterSpacing: 3 },
+  blob: { position: 'absolute', borderRadius: ms(999), backgroundColor: 'rgba(255,255,255,0.10)' },
+  blobA: { width: ms(220), height: ms(220), top: -90, right: -60 },
+  blobB: { width: ms(150), height: ms(150), bottom: -70, left: -40 },
+  ticketLabel: {
+    fontFamily: fonts.body,
+    color: 'rgba(255,255,255,0.9)',
+    fontSize: ms(15),
+    fontWeight: '900',
+    letterSpacing: 3,
+  },
   code: {
-    fontSize: 112,
-    lineHeight: 124,
+    fontFamily: fonts.body,
+    fontSize: ms(112),
+    lineHeight: ms(124),
     fontWeight: '900',
     letterSpacing: 10,
     textAlign: 'center',
     color: '#FFFFFF',
   },
   ticketHint: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  ticketHintText: { color: '#FFFFFF', fontSize: fontSize.small - 2, fontWeight: '700' },
+  ticketHintText: {
+    fontFamily: fonts.body,
+    color: '#FFFFFF',
+    fontSize: fontSize.small - 2,
+    fontWeight: '700',
+  },
   notch: {
     position: 'absolute',
     top: '50%',
-    width: 28,
-    height: 28,
+    width: ms(28),
+    height: ms(28),
     marginTop: -14,
-    borderRadius: 14,
+    borderRadius: ms(14),
     backgroundColor: colors.bg,
   },
   notchL: { left: -14 },
   notchR: { right: -14 },
-  error: { fontSize: fontSize.base, color: colors.danger, fontWeight: '800' },
+  error: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base,
+    color: colors.danger,
+    fontWeight: '800',
+  },
   cancelled: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -263,14 +303,20 @@ const styles = StyleSheet.create({
     borderColor: colors.leaf,
   },
   readyIcon: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    width: ms(52),
+    height: ms(52),
+    borderRadius: ms(26),
     backgroundColor: colors.leaf,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  ready: { fontSize: fontSize.base, fontWeight: '900', color: colors.leaf, flex: 1 },
+  ready: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base,
+    fontWeight: '900',
+    color: colors.leaf,
+    flex: 1,
+  },
   timeline: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: space.sm },
   step: { alignItems: 'center', gap: space.xs, flex: 1 },
   connector: {
@@ -284,9 +330,9 @@ const styles = StyleSheet.create({
   },
   connectorDone: { backgroundColor: colors.primary },
   dot: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    width: ms(52),
+    height: ms(52),
+    borderRadius: ms(26),
     borderWidth: 3,
     borderColor: colors.border,
     alignItems: 'center',
@@ -295,10 +341,25 @@ const styles = StyleSheet.create({
     zIndex: 1,
   },
   dotDone: { backgroundColor: colors.primary, borderColor: colors.primary },
-  dotText: { fontSize: fontSize.base, fontWeight: '900', color: colors.textMuted },
-  stepLabel: { fontSize: fontSize.small, color: colors.textMuted, fontWeight: '700' },
+  dotText: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base,
+    fontWeight: '900',
+    color: colors.textMuted,
+  },
+  stepLabel: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    color: colors.textMuted,
+    fontWeight: '700',
+  },
   stepCurrent: { color: colors.text, fontWeight: '900' },
-  count: { fontSize: fontSize.small - 2, fontWeight: '800', color: colors.textMuted },
+  count: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small - 2,
+    fontWeight: '800',
+    color: colors.textMuted,
+  },
   items: { gap: space.sm },
   totalRow: {
     flexDirection: 'row',
@@ -310,7 +371,12 @@ const styles = StyleSheet.create({
     borderTopColor: colors.border,
     borderStyle: 'dashed',
   },
-  totalLabel: { fontSize: fontSize.large, fontWeight: '800', color: colors.text },
+  totalLabel: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.large,
+    fontWeight: '800',
+    color: colors.text,
+  },
   payNote: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -319,5 +385,11 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.leafSoft,
   },
-  payNoteText: { fontSize: fontSize.small, color: colors.leaf, fontWeight: '700', flexShrink: 1 },
+  payNoteText: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    color: colors.leaf,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
 });

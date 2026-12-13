@@ -115,6 +115,7 @@ export type Database = {
           created_at: string
           created_by: string | null
           id: string
+          invoice_no: number
           order_id: string | null
           paid_at: string | null
           payment_mode: string | null
@@ -128,6 +129,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           id?: string
+          invoice_no?: number
           order_id?: string | null
           paid_at?: string | null
           payment_mode?: string | null
@@ -141,6 +143,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           id?: string
+          invoice_no?: number
           order_id?: string | null
           paid_at?: string | null
           payment_mode?: string | null
@@ -272,6 +275,7 @@ export type Database = {
           brand: string | null
           category: string
           created_at: string
+          gtin: string | null
           id: string
           is_loose: boolean
           mrp_paise: number
@@ -284,6 +288,7 @@ export type Database = {
           brand?: string | null
           category: string
           created_at?: string
+          gtin?: string | null
           id?: string
           is_loose?: boolean
           mrp_paise: number
@@ -296,6 +301,7 @@ export type Database = {
           brand?: string | null
           category?: string
           created_at?: string
+          gtin?: string | null
           id?: string
           is_loose?: boolean
           mrp_paise?: number
@@ -340,7 +346,10 @@ export type Database = {
       }
       shop_products: {
         Row: {
+          expires_on: string | null
+          expiry_qty: number | null
           id: string
+          next_expires_on: string | null
           price_paise: number
           product_id: string
           reorder_level: number
@@ -349,7 +358,10 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          expires_on?: string | null
+          expiry_qty?: number | null
           id?: string
+          next_expires_on?: string | null
           price_paise: number
           product_id: string
           reorder_level?: number
@@ -358,7 +370,10 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          expires_on?: string | null
+          expiry_qty?: number | null
           id?: string
+          next_expires_on?: string | null
           price_paise?: number
           product_id?: string
           reorder_level?: number
@@ -391,6 +406,8 @@ export type Database = {
           is_test: boolean
           languages: string[]
           name: string
+          onboarded_at: string | null
+          ui_language: string | null
           upi_vpa: string
         }
         Insert: {
@@ -400,6 +417,8 @@ export type Database = {
           is_test?: boolean
           languages?: string[]
           name: string
+          onboarded_at?: string | null
+          ui_language?: string | null
           upi_vpa: string
         }
         Update: {
@@ -409,6 +428,8 @@ export type Database = {
           is_test?: boolean
           languages?: string[]
           name?: string
+          onboarded_at?: string | null
+          ui_language?: string | null
           upi_vpa?: string
         }
         Relationships: []

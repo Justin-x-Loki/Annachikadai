@@ -83,6 +83,7 @@ export function makeAliases(): Alias[] {
   return [
     ...alias('sugar', 'en', ['sugar']),
     ...alias('sakkarai', 'ta', ['sugar']),
+    ...alias('sarkarai', 'ta', ['sugar']),
     ...alias('cheeni', 'hi', ['sugar']),
     ...alias('chini', 'hi', ['sugar']),
     ...alias('tel', 'hi', OILS),
@@ -120,6 +121,9 @@ export function makeAliases(): Alias[] {
     ...alias('chai patti', 'hi', ['tea']),
     ...alias('manjal', 'ta', ['turmeric']),
     ...alias('rin', 'en', ['rin']),
+    // round 4 (as in the real seed: 'aavin paal' is the Aavin pack)
+    ...alias('aavin paal', 'ta', ['aavin']),
+    ...alias('bread', 'en', ['bread']),
     // shop-specific
     ...alias('annachi tel', 'ta', ['goldwinner'], FIXTURE_SHOP_ID),
     ...alias('thanga ponni', 'ta', ['ponni'], FIXTURE_SHOP_ID),

@@ -3,7 +3,7 @@
 # With none set, the app still starts and shows a "Backend key not set" banner.
 
 # ---- Build stage ----
-FROM node:22-slim AS build
+FROM node:22.23-slim AS build
 WORKDIR /app
 
 COPY package.json package-lock.json ./
@@ -26,8 +26,11 @@ ENV EXPO_PUBLIC_SUPABASE_URL=$EXPO_PUBLIC_SUPABASE_URL \
 RUN npx expo export -p web
 
 # ---- Run stage ----
-FROM nginx:alpine
+FROM nginx:1.28-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 3000
+# busybox wget ships with the alpine image; 127.0.0.1 avoids an IPv6 localhost surprise.
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+  CMD wget -q --spider http://127.0.0.1:3000/ || exit 1
 CMD ["nginx", "-g", "daemon off;"]

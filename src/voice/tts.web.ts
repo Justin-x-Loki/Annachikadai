@@ -1,87 +1,117 @@
-// Browser TTS via speechSynthesis. Voice choice: the requested language first, then
-// ta-IN -> hi-IN -> en-IN, then any en-* voice, then the browser default.
+// Web TTS: Sarvam bulbul through the `tts` Edge Function, played with an <audio> element.
+// Same voice on every device, Tamil and Hindi included. If Sarvam is slow (> 6 s), fails, or the
+// browser refuses to play, the same text is spoken by the browser voice (browserTts.ts) instead,
+// so the counter never goes silent.
 import type { Language } from '@shared/contracts/types.ts';
 
-import { NotImplemented } from './recorderShared.ts';
-import type { Tts } from './types.ts';
+import { fetchSpeech, SPEECH_TIMEOUT_MS } from '@/lib/voice';
+
+import { createBrowserTts, NotImplemented } from './browserTts.ts';
+import type { Tts, TtsSpeakOptions } from './types.ts';
+import { isSpeechMuted, registerSpeechStopper, ttsStarted } from './voiceActivity.ts';
 
 export { NotImplemented };
 
-const LOCALE: Record<Language, string> = { ta: 'ta-IN', hi: 'hi-IN', en: 'en-IN' };
-const FALLBACK_ORDER = ['ta-IN', 'hi-IN', 'en-IN'];
-
-function norm(tag: string): string {
-  return tag.replace('_', '-').toLowerCase();
-}
-
-/** Pure voice picker (exported for tests). */
-export function pickVoice(voices: readonly SpeechSynthesisVoice[], lang: Language): SpeechSynthesisVoice | null {
-  const order = [LOCALE[lang], ...FALLBACK_ORDER.filter((l) => l !== LOCALE[lang])];
-  for (const tag of order) {
-    const exact = voices.find((v) => norm(v.lang) === norm(tag));
-    if (exact) return exact;
-  }
-  for (const tag of order) {
-    const prefix = norm(tag).split('-')[0];
-    const loose = voices.find((v) => norm(v.lang).startsWith(prefix));
-    if (loose) return loose;
-  }
-  return null;
-}
+/** Short phrases repeat a lot ("Bill 1 closed"); keep their audio instead of paying for it again. */
+const CACHE_LIMIT = 40;
 
 export function createTts(): Tts {
-  const synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined;
-  let voices: SpeechSynthesisVoice[] = synth ? synth.getVoices() : [];
-  let pending: { text: string; lang: Language } | null = null;
+  const browser = createBrowserTts();
+  const cache = new Map<string, Blob>();
+  let seq = 0;
+  let current: {
+    ctrl: AbortController;
+    audio?: HTMLAudioElement;
+    url?: string;
+    end: () => void;
+  } | null = null;
 
-  const speakNow = (text: string, lang: Language) => {
-    if (!synth) return;
-    synth.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    const voice = pickVoice(voices, lang);
-    if (voice) {
-      u.voice = voice;
-      u.lang = voice.lang;
-    } else {
-      u.lang = LOCALE[lang];
-    }
-    synth.speak(u);
+  const remember = (key: string, blob: Blob) => {
+    cache.delete(key);
+    cache.set(key, blob);
+    if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value as string);
   };
 
-  // Chrome loads voices asynchronously: refresh on voiceschanged and flush a waiting request.
-  synth?.addEventListener?.('voiceschanged', () => {
-    voices = synth.getVoices();
-    if (pending) {
-      const p = pending;
-      pending = null;
-      speakNow(p.text, p.lang);
+  // Stops what is playing or loading and reports it as ended.
+  const stop = () => {
+    const c = current;
+    current = null;
+    if (!c) return;
+    c.ctrl.abort();
+    if (c.audio) {
+      c.audio.onended = null;
+      c.audio.onerror = null;
+      c.audio.pause();
     }
-  });
+    if (c.url) URL.revokeObjectURL(c.url);
+    c.end();
+  };
+
+  const speak = (text: string, lang: Language, opts?: TtsSpeakOptions) => {
+    seq++;
+    stop();
+    browser.cancel();
+    if (!text.trim() || isSpeechMuted()) {
+      opts?.onEnd?.(); // "No talkback": nothing is spoken, callers carry on as if it ended
+      return;
+    }
+    const mine = seq;
+    let ended = false;
+    let endActivity: (() => void) | null = null; // hands-free listening pauses while this plays
+    const end = () => {
+      if (ended) return;
+      ended = true;
+      endActivity?.();
+      opts?.onEnd?.();
+    };
+    const ctrl = new AbortController();
+    const me = { ctrl, end } as NonNullable<typeof current>;
+    current = me;
+    const timer = setTimeout(() => ctrl.abort(), SPEECH_TIMEOUT_MS);
+
+    const fallBack = () => {
+      if (mine !== seq) return; // replaced or cancelled meanwhile: already ended
+      if (me.url) URL.revokeObjectURL(me.url);
+      current = null;
+      browser.speak(text, lang, { onEnd: end });
+    };
+
+    (async () => {
+      const key = `${lang}|${text}`;
+      const blob = cache.get(key) ?? (await fetchSpeech(text, lang, ctrl.signal));
+      remember(key, blob);
+      clearTimeout(timer);
+      if (mine !== seq) return;
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      me.audio = audio;
+      me.url = url;
+      audio.onended = () => {
+        if (mine !== seq) return;
+        current = null;
+        URL.revokeObjectURL(url);
+        end();
+      };
+      audio.onerror = fallBack;
+      await audio.play(); // rejects when autoplay is blocked: the browser voice tries instead
+      if (mine === seq && !ended) endActivity = ttsStarted();
+    })().catch(() => {
+      clearTimeout(timer);
+      fallBack();
+    });
+  };
+
+  const cancel = () => {
+    seq++;
+    stop();
+    browser.cancel();
+  };
+  registerSpeechStopper(cancel);
 
   return {
-    speak(text, lang) {
-      if (!synth || !text.trim()) return;
-      if (voices.length === 0) voices = synth.getVoices();
-      if (voices.length === 0) {
-        // Not loaded yet: remember the latest request; speak when voiceschanged fires.
-        // Also fall back after 700 ms (some browsers never fire the event or have no voices).
-        synth.cancel();
-        const mine = { text, lang };
-        pending = mine;
-        setTimeout(() => {
-          if (pending === mine) {
-            pending = null;
-            speakNow(text, lang);
-          }
-        }, 700);
-        return;
-      }
-      pending = null;
-      speakNow(text, lang);
-    },
-    cancel() {
-      pending = null;
-      synth?.cancel();
-    },
+    speak,
+    cancel,
+    // Sarvam speaks Tamil, Hindi and English on every device.
+    hasVoice: () => true,
   };
 }

@@ -11,7 +11,7 @@ const GROUPS: [string, Group][] = [
   [
     'sugar-loose',
     {
-      ta: ['sakkarai', 'sakkara', 'sarkarai', 'sakare', 'randu kilo sakare', 'rendu kilo sakkarai', 'oru kilo sakkarai', 'sakkarai kilo'],
+      ta: ['sakkarai', 'sakkara', 'sarkarai', 'sarkkarai', 'sakare', 'randu kilo sakare', 'rendu kilo sakkarai', 'oru kilo sakkarai', 'sakkarai kilo'],
       hi: ['cheeni', 'chini', 'shakkar', 'do kilo cheeni', 'ek kilo cheeni', 'paanch kilo chini'],
       en: ['sugar', 'white sugar', 'loose sugar', 'sugar kilo'],
     },
@@ -19,9 +19,25 @@ const GROUPS: [string, Group][] = [
   [
     'rice-ponni-loose',
     {
-      ta: ['arisi', 'ponni arisi', 'pacharisi', 'oru kilo arisi', 'anju kilo arisi'],
-      hi: ['chawal', 'chaval', 'ek kilo chawal', 'do kilo chawal'],
+      ta: ['arisi', 'ponni arisi', 'pacharisi', 'pachai arisi', 'pongal arisi', 'oru kilo arisi', 'anju kilo arisi'],
+      hi: ['chawal', 'chaval', 'kachcha chawal', 'ek kilo chawal', 'do kilo chawal'],
       en: ['rice', 'raw rice', 'ponni rice', 'loose rice'],
+    },
+  ],
+  [
+    'jaggery-loose',
+    {
+      ta: ['vellam', 'vellam kilo', 'achu vellam', 'mandai vellam', 'oru kilo vellam', 'vellakatti'],
+      hi: ['gud', 'gur', 'gudh', 'ek kilo gud', 'desi gud'],
+      en: ['jaggery', 'loose jaggery', 'jaggery kilo'],
+    },
+  ],
+  [
+    'cashew-loose',
+    {
+      ta: ['mundhiri', 'munthiri', 'mundhiri paruppu', 'munthiri paruppu'],
+      hi: ['kaju', 'kaaju', 'kaju kilo'],
+      en: ['cashew', 'cashews', 'cashew nut', 'cashew nuts', 'loose cashew'],
     },
   ],
   ['rice-idli-loose', { ta: ['idli arisi'], hi: ['idli chawal'], en: ['idli rice'] }],
@@ -61,7 +77,7 @@ const GROUPS: [string, Group][] = [
   ['sundrop-heart-1l', { en: ['sundrop', 'sundrop oil', 'sundrop heart'], hi: ['sundrop tel'], ta: ['sundrop ennai'] }],
   ['saffola-gold-1l', { en: ['saffola', 'saffola oil', 'saffola gold'], hi: ['saffola tel'], ta: ['saffola ennai'] }],
   ['fortune-kachi-ghani-1l', { en: ['mustard oil', 'kachi ghani'], hi: ['sarson ka tel', 'sarson tel'], ta: ['kadugu ennai'] }],
-  ['fortune-rice-bran-1l', { en: ['rice bran oil'], hi: ['rice bran tel'], ta: ['rice bran ennai'] }],
+  ['fortune-rice-bran-1l', { en: ['rice bran oil', 'fortune rice bran oil'], hi: ['rice bran tel'], ta: ['rice bran ennai'] }],
   ['dhara-groundnut-1l', { en: ['groundnut oil', 'peanut oil', 'dhara oil'], ta: ['kadalai ennai', 'verkadalai ennai'], hi: ['moongphali tel'] }],
   ['idhayam-gingelly-500ml', { ta: ['nalla ennai', 'idhayam nalla ennai', 'ellu ennai'], hi: ['til ka tel', 'til tel'], en: ['gingelly oil', 'sesame oil', 'idhayam oil', 'idhayam'] }],
   ['idhayam-gingelly-1l', { ta: ['periya nalla ennai'], en: ['gingelly oil 1 litre', 'idhayam 1 litre'] }],
@@ -112,7 +128,7 @@ const GROUPS: [string, Group][] = [
 
   // --- snacks ---
   ['parle-g-56g', { en: ['parle g small', 'five rupee parle'], ta: ['chinna parle'], hi: ['chhota parle g'] }],
-  ['parle-g-130g', { en: ['parle', 'parle g', 'parle biscuit', 'parle biscuits', 'biscuit', 'biscuits'], hi: ['laal parle', 'parle biscuit packet', 'biskut'], ta: ['parle biscot', 'biscot'] }],
+  ['parle-g-130g', { en: ['parle', 'parle g', 'parleji', 'parle ji', 'parlegi', 'parle biscuit', 'parle biscuits', 'biscuit', 'biscuits'], hi: ['laal parle', 'parle biscuit packet', 'biskut'], ta: ['parle biscot', 'biscot'] }],
   ['parle-g-250g', { en: ['parle g 250 g', 'medium parle'] }],
   ['parle-g-800g', { en: ['parle g 800 g', 'big parle'], hi: ['bada parle'], ta: ['periya parle'] }],
   ['parle-monaco-63g', { en: ['monaco', 'parle monaco'], hi: ['monaco biscuit'] }],
@@ -151,12 +167,13 @@ const GROUPS: [string, Group][] = [
   ['aavin-ghee-200ml', { ta: ['nei', 'aavin nei', 'chinna nei'], hi: ['ghee', 'aavin ghee', 'chhota ghee'], en: ['ghee', 'aavin ghee 200 ml'] }],
   ['aavin-ghee-500ml', { ta: ['aavin nei 500', 'arai litre nei'], hi: ['aavin ghee 500'], en: ['aavin ghee 500 ml'] }],
   ['amul-ghee-1l', { en: ['amul ghee', 'amul ghee 1 litre'], hi: ['amul ghee', 'desi ghee'], ta: ['amul nei'] }],
+  ['modern-bread-400g', { en: ['bread', 'bread packet', 'sandwich bread', 'modern bread'], ta: ['bredu', 'bread pocket'], hi: ['double roti', 'pav', 'bread wala'] }],
   ['amul-paneer-200g', { en: ['paneer', 'amul paneer'], hi: ['paneer', 'amul paneer'], ta: ['paneer packet'] }],
 
   // --- detergents ---
   // 'surf' / 'surf excel' also map to the 1 kg pack below: two rows for one phrase = deliberately
   // ambiguous, so plain "Surf" yields the "?" line with 500 g / 1 kg choice chips (PRD OB-9 demo).
-  ['surf-excel-500g', { hi: ['chhota surf', 'chota surf', 'chhota surf excel'], ta: ['cota surf', 'chinna surf', 'chinna surf excel'], en: ['surf', 'surf excel', 'small surf', 'small surf excel', 'surf excel 500', 'surf excel half kilo'] }],
+  ['surf-excel-500g', { hi: ['chhota surf', 'chota surf', 'achhota surf', 'chhota surf excel'], ta: ['cota surf', 'chinna surf', 'chinna surf excel'], en: ['surf', 'surf excel', 'small surf', 'small surf excel', 'surf excel 500', 'surf excel half kilo'] }],
   ['surf-excel-1kg', { en: ['surf', 'surf excel', 'surf powder', 'washing powder', 'detergent', 'surf excel 1 kg'], hi: ['surf excel powder', 'kapde dhone ka powder'], ta: ['surf powder packet', 'thuni powder'] }],
   ['surf-excel-2kg', { hi: ['bada surf', 'bada surf excel'], ta: ['periya surf', 'periya surf excel'], en: ['big surf', 'big surf excel', 'surf excel 2 kg'] }],
   ['rin-powder-1kg', { en: ['rin', 'rin powder'], hi: ['rin powder'], ta: ['rin podi'] }],
@@ -204,6 +221,17 @@ const GROUPS: [string, Group][] = [
   ['bisleri-1l', { en: ['water bottle', 'bisleri', 'drinking water', 'mineral water'], hi: ['pani bottle', 'paani bottle', 'bisleri bottle'], ta: ['thanni bottle', 'thanneer bottle'] }],
   ['coca-cola-750ml', { en: ['coke', 'coca cola', 'cola'], hi: ['coke bottle', 'cold drink'], ta: ['coke bottle', 'cool drinks'] }],
   ['maaza-600ml', { en: ['maaza', 'mango drink'], hi: ['maaza bottle'], ta: ['maaza bottle'] }],
+
+  // --- native script (Tamil / Devanagari), for transcripts Sarvam returns in script ---
+  // The matcher romanises these exactly like a transcript (romaniseNativeScript), so spell them the
+  // way Sarvam writes the word. Checked against shop 1's catalogue: each is an exact, locked hit,
+  // except the bare Surf words, which tie 500 g and 1 kg on purpose (like the romanised 'surf').
+  ['parle-g-130g', { ta: ['பார்லே ஜி', 'பார்லேஜி'], hi: ['पारले जी', 'पारले-जी'] }],
+  ['surf-excel-500g', { ta: ['சர்ஃப்', 'சர்ப்', 'சர்ஃப் எக்செல்', 'சின்ன சர்ஃப்'], hi: ['सर्फ', 'सर्फ एक्सेल', 'छोटा सर्फ'] }],
+  ['surf-excel-1kg', { ta: ['சர்ஃப்', 'சர்ப்', 'சர்ஃப் எக்செல்'], hi: ['सर्फ', 'सर्फ एक्सेल'] }],
+  ['fortune-sunflower-1l', { ta: ['ஃபார்ச்சூன்', 'ஃபார்ச்சூன் ஆயில்', 'ஃபார்ச்சூன் எண்ணெய்'], hi: ['फॉर्च्यून', 'फॉर्च्यून तेल'] }],
+  ['maggi-masala-70g', { ta: ['மேகி', 'மேக்கி'], hi: ['मैगी'] }],
+  ['sugar-loose', { ta: ['சக்கரை', 'சர்க்கரை', 'சீனி'], hi: ['चीनी', 'शक्कर'] }],
 ];
 
 function build(): SeedAlias[] {

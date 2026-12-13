@@ -6,6 +6,7 @@ node_modules/
 # Expo
 .expo/
 dist/
+.certs/
 web-build/
 expo-env.d.ts
 
@@ -43,6 +44,8 @@ yarn-error.*
 # env: .env holds public EXPO_PUBLIC_* values (template: .env.example); .env.local holds the service-role key
 .env
 .env.local
+.env.*
+!.env.example
 
 # Claude Code personal settings
 .claude/settings.local.json
@@ -50,3 +53,6 @@ yarn-error.*
 # test output
 test-results/
 playwright-report/
+
+# Supabase CLI local cache (linked project, CLI version)
+supabase/.temp/

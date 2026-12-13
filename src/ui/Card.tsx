@@ -3,9 +3,17 @@ import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-na
 
 import { Icon, type IconName } from './Icon';
 import { PressableScale } from './motion';
-import { colors, fontSize, radius, shadow, space } from './theme';
+import { colors, fontSize, radius, shadow, space, fonts, ms } from './theme';
 
-export function Card({ children, style, testID }: { children: ReactNode; style?: StyleProp<ViewStyle>; testID?: string }) {
+export function Card({
+  children,
+  style,
+  testID,
+}: {
+  children: ReactNode;
+  style?: StyleProp<ViewStyle>;
+  testID?: string;
+}) {
   return (
     <View testID={testID} style={[styles.card, shadow.md, style]}>
       {children}
@@ -14,7 +22,15 @@ export function Card({ children, style, testID }: { children: ReactNode; style?:
 }
 
 /** Section heading with an optional icon bubble and right-aligned slot (count, action). */
-export function SectionTitle({ title, icon, right }: { title: string; icon?: IconName; right?: ReactNode }) {
+export function SectionTitle({
+  title,
+  icon,
+  right,
+}: {
+  title: string;
+  icon?: IconName;
+  right?: ReactNode;
+}) {
   return (
     <View style={styles.section}>
       {icon ? (
@@ -29,7 +45,15 @@ export function SectionTitle({ title, icon, right }: { title: string; icon?: Ico
 }
 
 /** Friendly empty state: big soft icon + one line of guidance. */
-export function EmptyState({ icon, title, hint }: { icon: IconName; title: string; hint?: string }) {
+export function EmptyState({
+  icon,
+  title,
+  hint,
+}: {
+  icon: IconName;
+  title: string;
+  hint?: string;
+}) {
   return (
     <View style={styles.empty}>
       <View style={styles.emptyIcon}>
@@ -47,6 +71,7 @@ export function IconButton({
   label,
   onPress,
   tone = 'light',
+  large = false,
   testID,
 }: {
   icon: IconName;
@@ -54,6 +79,8 @@ export function IconButton({
   onPress: () => void;
   /** `light` = white glass on a coloured header; `plain` = on cream background. */
   tone?: 'light' | 'plain';
+  /** 56 px target (owner screens) instead of 48 px. */
+  large?: boolean;
   testID?: string;
 }) {
   const light = tone === 'light';
@@ -64,7 +91,11 @@ export function IconButton({
       onPress={onPress}
       testID={testID}
       to={0.9}
-      style={[styles.iconBtn, light ? styles.iconBtnLight : styles.iconBtnPlain]}
+      style={[
+        styles.iconBtn,
+        large && styles.iconBtnLarge,
+        light ? styles.iconBtnLight : styles.iconBtnPlain,
+      ]}
     >
       <Icon name={icon} size={22} color={light ? '#FFFFFF' : colors.text} strokeWidth={2.5} />
     </PressableScale>
@@ -72,7 +103,17 @@ export function IconButton({
 }
 
 /** Small rounded label (status, counts). */
-export function Pill({ label, color, bg, icon }: { label: string; color: string; bg: string; icon?: IconName }) {
+export function Pill({
+  label,
+  color,
+  bg,
+  icon,
+}: {
+  label: string;
+  color: string;
+  bg: string;
+  icon?: IconName;
+}) {
   return (
     <View style={[styles.pill, { backgroundColor: bg }]}>
       {icon ? <Icon name={icon} size={16} color={color} strokeWidth={3} /> : null}
@@ -92,29 +133,62 @@ const styles = StyleSheet.create({
   },
   section: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.xs },
   sectionIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: ms(36),
+    height: ms(36),
+    borderRadius: ms(18),
     backgroundColor: colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sectionText: { fontSize: fontSize.large - 4, fontWeight: '900', color: colors.text, flex: 1 },
+  sectionText: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.large - 4,
+    fontWeight: '900',
+    color: colors.text,
+    flex: 1,
+  },
   sectionRight: { alignItems: 'flex-end' },
-  empty: { alignItems: 'center', gap: space.sm, paddingVertical: space.lg, paddingHorizontal: space.md },
+  empty: {
+    alignItems: 'center',
+    gap: space.sm,
+    paddingVertical: space.lg,
+    paddingHorizontal: space.md,
+  },
   emptyIcon: {
-    width: 84,
-    height: 84,
-    borderRadius: 42,
+    width: ms(84),
+    height: ms(84),
+    borderRadius: ms(42),
     backgroundColor: colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: space.xs,
   },
-  emptyTitle: { fontSize: fontSize.base, fontWeight: '800', color: colors.text, textAlign: 'center' },
-  emptyHint: { fontSize: fontSize.small, color: colors.textMuted, textAlign: 'center' },
-  iconBtn: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
-  iconBtnLight: { backgroundColor: 'rgba(255,255,255,0.2)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.35)' },
+  emptyTitle: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.base,
+    fontWeight: '800',
+    color: colors.text,
+    textAlign: 'center',
+  },
+  emptyHint: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    color: colors.textMuted,
+    textAlign: 'center',
+  },
+  iconBtnLarge: { width: ms(56), height: ms(56), borderRadius: ms(28) },
+  iconBtn: {
+    width: ms(48),
+    height: ms(48),
+    borderRadius: ms(24),
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconBtnLight: {
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.35)',
+  },
   iconBtnPlain: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   pill: {
     flexDirection: 'row',
@@ -124,5 +198,10 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: radius.pill,
   },
-  pillText: { fontSize: fontSize.small - 2, fontWeight: '900', letterSpacing: 0.5 },
+  pillText: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
 });

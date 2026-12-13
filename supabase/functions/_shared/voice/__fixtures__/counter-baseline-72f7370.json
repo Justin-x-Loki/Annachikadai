@@ -1,0 +1,3282 @@
+{
+ "main|-|pudhu item Britannia 50-50, pathu packet, pathu rubai": {
+  "intents": [
+   {
+    "type": "add_product",
+    "name": "Britannia 50-50",
+    "brand": "Britannia",
+    "is_loose": false,
+    "price_paise": 1000,
+    "mrp_paise": null,
+    "qty": 10,
+    "expiry": null,
+    "needs_confirm": true,
+    "alternatives": [
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day 100 g"
+     }
+    ],
+    "source": "voice"
+   }
+  ],
+  "echo": "Is this Britannia Good Day 100 g?",
+  "llm": 0
+ },
+ "main|6291007901085|pudhu item Britannia 50-50, pathu packet, pathu rubai": {
+  "intents": [
+   {
+    "type": "add_product",
+    "name": "Britannia 50-50",
+    "brand": "Britannia",
+    "is_loose": false,
+    "price_paise": 1000,
+    "mrp_paise": null,
+    "qty": 10,
+    "expiry": null,
+    "needs_confirm": true,
+    "alternatives": [
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day 100 g"
+     }
+    ],
+    "source": "voice"
+   }
+  ],
+  "echo": "Is this Britannia Good Day 100 g?",
+  "llm": 0
+ },
+ "main|-|Pudhu item Britannia fifty fifty, onnu pathu roopai, add ten.": {
+  "intents": [
+   {
+    "type": "add_product",
+    "name": "Britannia roopai",
+    "brand": "Britannia",
+    "is_loose": false,
+    "price_paise": null,
+    "mrp_paise": null,
+    "qty": 50,
+    "expiry": null,
+    "needs_confirm": true,
+    "alternatives": [
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day 100 g"
+     }
+    ],
+    "source": "voice"
+   }
+  ],
+  "echo": "Is this Britannia Good Day 100 g?",
+  "llm": 0
+ },
+ "main|6291007901085|Pudhu item Britannia fifty fifty, onnu pathu roopai, add ten.": {
+  "intents": [
+   {
+    "type": "add_product",
+    "name": "Britannia roopai",
+    "brand": "Britannia",
+    "is_loose": false,
+    "price_paise": null,
+    "mrp_paise": null,
+    "qty": 50,
+    "expiry": null,
+    "needs_confirm": true,
+    "alternatives": [
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day 100 g"
+     }
+    ],
+    "source": "voice"
+   }
+  ],
+  "echo": "Is this Britannia Good Day 100 g?",
+  "llm": 0
+ },
+ "main|-|Add this as a new item. Each is Britannia fifty fifty, each cost rupees ten, total fifty kaman.": {
+  "intents": [
+   {
+    "type": "add_product",
+    "name": "this as Each Britannia each cost total kaman",
+    "brand": null,
+    "is_loose": false,
+    "price_paise": null,
+    "mrp_paise": null,
+    "qty": 50,
+    "expiry": null,
+    "needs_confirm": true,
+    "source": "voice"
+   }
+  ],
+  "echo": "New item: this as Each Britannia each cost total kaman, 50 packets. Please confirm",
+  "llm": 0
+ },
+ "main|6291007901085|Add this as a new item. Each is Britannia fifty fifty, each cost rupees ten, total fifty kaman.": {
+  "intents": [
+   {
+    "type": "add_product",
+    "name": "this as Each Britannia each cost total kaman",
+    "brand": null,
+    "is_loose": false,
+    "price_paise": null,
+    "mrp_paise": null,
+    "qty": 50,
+    "expiry": null,
+    "needs_confirm": true,
+    "source": "voice"
+   }
+  ],
+  "echo": "New item: this as Each Britannia each cost total kaman, 50 packets. Please confirm",
+  "llm": 0
+ },
+ "main|-|Britannia fifty fifty, a new item.": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which item is it? Please say the item name.",
+    "options": [],
+    "spoken_phrase": "a new item",
+    "then": "receive_stock"
+   }
+  ],
+  "echo": "Which item is it? Please say the item name.",
+  "llm": 1
+ },
+ "main|6291007901085|Britannia fifty fifty, a new item.": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which item is it? Please say the item name.",
+    "options": [],
+    "spoken_phrase": "a new item",
+    "then": "receive_stock",
+    "gtin": "6291007901085"
+   }
+  ],
+  "echo": "Which item is it? Please say the item name.",
+  "llm": 1
+ },
+ "main|-|No, it's named Britannia fifty fifty, new item.": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which item is it? Please say the item name.",
+    "options": [],
+    "spoken_phrase": "new item",
+    "then": "receive_stock"
+   }
+  ],
+  "echo": "Which item is it? Please say the item name.",
+  "llm": 1
+ },
+ "main|6291007901085|No, it's named Britannia fifty fifty, new item.": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which item is it? Please say the item name.",
+    "options": [],
+    "spoken_phrase": "new item",
+    "then": "receive_stock",
+    "gtin": "6291007901085"
+   }
+  ],
+  "echo": "Which item is it? Please say the item name.",
+  "llm": 1
+ },
+ "main|-|Add a new item for this barcode please.": {
+  "intents": [
+   {
+    "type": "add_product",
+    "name": "for this barcode",
+    "brand": null,
+    "is_loose": false,
+    "price_paise": null,
+    "mrp_paise": null,
+    "expiry": null,
+    "needs_confirm": true,
+    "source": "voice"
+   }
+  ],
+  "echo": "New item: for this barcode. Please confirm",
+  "llm": 0
+ },
+ "main|6291007901085|Add a new item for this barcode please.": {
+  "intents": [
+   {
+    "type": "add_product",
+    "name": "for this barcode",
+    "brand": null,
+    "is_loose": false,
+    "price_paise": null,
+    "mrp_paise": null,
+    "expiry": null,
+    "needs_confirm": true,
+    "source": "voice"
+   }
+  ],
+  "echo": "New item: for this barcode. Please confirm",
+  "llm": 0
+ },
+ "main|-|Can you scan this barcode?": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Didn't catch that. Say it again, or pick one.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     },
+     {
+      "shop_product_id": "sp-surf500",
+      "label": "Surf Excel 500 g"
+     },
+     {
+      "shop_product_id": "sp-fortune1",
+      "label": "Fortune Sunflower Oil 1 L"
+     },
+     {
+      "shop_product_id": "sp-maggi",
+      "label": "Maggi Noodles 70 g"
+     },
+     {
+      "shop_product_id": "sp-sugar",
+      "label": "Sugar (loose)"
+     }
+    ],
+    "spoken_phrase": "Can you scan this barcode",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Didn't catch that. Say it again, or pick one.",
+  "llm": 1
+ },
+ "main|6291007901085|Can you scan this barcode?": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Didn't catch that. Say it again, or pick one.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     },
+     {
+      "shop_product_id": "sp-surf500",
+      "label": "Surf Excel 500 g"
+     },
+     {
+      "shop_product_id": "sp-fortune1",
+      "label": "Fortune Sunflower Oil 1 L"
+     },
+     {
+      "shop_product_id": "sp-maggi",
+      "label": "Maggi Noodles 70 g"
+     },
+     {
+      "shop_product_id": "sp-sugar",
+      "label": "Sugar (loose)"
+     }
+    ],
+    "spoken_phrase": "Can you scan this barcode",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Didn't catch that. Say it again, or pick one.",
+  "llm": 1
+ },
+ "main|-|Barcode.": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Didn't catch that. Say it again, or pick one.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     },
+     {
+      "shop_product_id": "sp-surf500",
+      "label": "Surf Excel 500 g"
+     },
+     {
+      "shop_product_id": "sp-fortune1",
+      "label": "Fortune Sunflower Oil 1 L"
+     },
+     {
+      "shop_product_id": "sp-maggi",
+      "label": "Maggi Noodles 70 g"
+     },
+     {
+      "shop_product_id": "sp-sugar",
+      "label": "Sugar (loose)"
+     }
+    ],
+    "spoken_phrase": "Barcode",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Didn't catch that. Say it again, or pick one.",
+  "llm": 1
+ },
+ "main|6291007901085|Barcode.": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Didn't catch that. Say it again, or pick one.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     },
+     {
+      "shop_product_id": "sp-surf500",
+      "label": "Surf Excel 500 g"
+     },
+     {
+      "shop_product_id": "sp-fortune1",
+      "label": "Fortune Sunflower Oil 1 L"
+     },
+     {
+      "shop_product_id": "sp-maggi",
+      "label": "Maggi Noodles 70 g"
+     },
+     {
+      "shop_product_id": "sp-sugar",
+      "label": "Sugar (loose)"
+     }
+    ],
+    "spoken_phrase": "Barcode",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Didn't catch that. Say it again, or pick one.",
+  "llm": 1
+ },
+ "main|-|Britannia kutte.": {
+  "intents": [
+   {
+    "type": "add_items",
+    "items": [
+     {
+      "shop_product_id": "sp-goodday",
+      "qty": 1,
+      "unit": "pcs",
+      "spoken": "britannia kutte",
+      "confidence": 0.9
+     }
+    ]
+   }
+  ],
+  "echo": "Bill 1, 1 item, ₹30",
+  "llm": 0
+ },
+ "main|6291007901085|Britannia kutte.": {
+  "intents": [
+   {
+    "type": "add_items",
+    "items": [
+     {
+      "shop_product_id": "sp-goodday",
+      "qty": 1,
+      "unit": "pcs",
+      "spoken": "britannia kutte",
+      "confidence": 0.9
+     }
+    ]
+   }
+  ],
+  "echo": "Bill 1, 1 item, ₹30",
+  "llm": 0
+ },
+ "main|-|Britannia fifty fifty": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day 100 g"
+     },
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     }
+    ],
+    "spoken_phrase": "Britannia fifty fifty",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "main|6291007901085|Britannia fifty fifty": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day 100 g"
+     },
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     }
+    ],
+    "spoken_phrase": "Britannia fifty fifty",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "main|-|britannia ten": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day 100 g"
+     },
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     }
+    ],
+    "spoken_phrase": "britannia ten",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "main|6291007901085|britannia ten": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day 100 g"
+     },
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     }
+    ],
+    "spoken_phrase": "britannia ten",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "main|-|Parle-G fifty fifty and surpa.": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     },
+     {
+      "shop_product_id": "sp-parle800",
+      "label": "Parle-G 800 g"
+     }
+    ],
+    "spoken_phrase": "Parle-G fifty fifty",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "main|6291007901085|Parle-G fifty fifty and surpa.": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     },
+     {
+      "shop_product_id": "sp-parle800",
+      "label": "Parle-G 800 g"
+     }
+    ],
+    "spoken_phrase": "Parle-G fifty fifty",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "main|-|Parle-G, Parle-G, ninety rupees, ten.": {
+  "intents": [
+   {
+    "type": "set_price",
+    "price_paise": 9000,
+    "applies_to": "last_item"
+   }
+  ],
+  "echo": "Rate ₹90",
+  "llm": 1
+ },
+ "main|6291007901085|Parle-G, Parle-G, ninety rupees, ten.": {
+  "intents": [
+   {
+    "type": "set_price",
+    "price_paise": 9000,
+    "applies_to": "last_item"
+   }
+  ],
+  "echo": "Rate ₹90",
+  "llm": 1
+ },
+ "main|-|add ten of these to bill one": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which item is it? Please say the item name.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     },
+     {
+      "shop_product_id": "sp-surf500",
+      "label": "Surf Excel 500 g"
+     },
+     {
+      "shop_product_id": "sp-fortune1",
+      "label": "Fortune Sunflower Oil 1 L"
+     },
+     {
+      "shop_product_id": "sp-maggi",
+      "label": "Maggi Noodles 70 g"
+     },
+     {
+      "shop_product_id": "sp-sugar",
+      "label": "Sugar (loose)"
+     }
+    ],
+    "spoken_phrase": "ten of these to",
+    "then": "receive_stock",
+    "qty": 10
+   },
+   {
+    "type": "switch_bill",
+    "bill_no": 1
+   }
+  ],
+  "echo": "Which item is it? Please say the item name.. Bill 1, empty",
+  "llm": 0
+ },
+ "main|6291007901085|add ten of these to bill one": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which item is it? Please say the item name.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     },
+     {
+      "shop_product_id": "sp-surf500",
+      "label": "Surf Excel 500 g"
+     },
+     {
+      "shop_product_id": "sp-fortune1",
+      "label": "Fortune Sunflower Oil 1 L"
+     },
+     {
+      "shop_product_id": "sp-maggi",
+      "label": "Maggi Noodles 70 g"
+     },
+     {
+      "shop_product_id": "sp-sugar",
+      "label": "Sugar (loose)"
+     }
+    ],
+    "spoken_phrase": "ten of these to",
+    "then": "receive_stock",
+    "qty": 10,
+    "gtin": "6291007901085"
+   },
+   {
+    "type": "switch_bill",
+    "bill_no": 1
+   }
+  ],
+  "echo": "Which item is it? Please say the item name.. Bill 1, empty",
+  "llm": 0
+ },
+ "main|-|idhu pathu bill onnukku add pannikko": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which item is it? Please say the item name.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     },
+     {
+      "shop_product_id": "sp-surf500",
+      "label": "Surf Excel 500 g"
+     },
+     {
+      "shop_product_id": "sp-fortune1",
+      "label": "Fortune Sunflower Oil 1 L"
+     },
+     {
+      "shop_product_id": "sp-maggi",
+      "label": "Maggi Noodles 70 g"
+     },
+     {
+      "shop_product_id": "sp-sugar",
+      "label": "Sugar (loose)"
+     }
+    ],
+    "spoken_phrase": "idhu pathu",
+    "then": "receive_stock",
+    "qty": 10
+   },
+   {
+    "type": "ask_clarification",
+    "question": "Didn't catch that. Say it again, or pick one.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     },
+     {
+      "shop_product_id": "sp-surf500",
+      "label": "Surf Excel 500 g"
+     },
+     {
+      "shop_product_id": "sp-fortune1",
+      "label": "Fortune Sunflower Oil 1 L"
+     },
+     {
+      "shop_product_id": "sp-maggi",
+      "label": "Maggi Noodles 70 g"
+     },
+     {
+      "shop_product_id": "sp-sugar",
+      "label": "Sugar (loose)"
+     }
+    ],
+    "spoken_phrase": "onnukku",
+    "then": "receive_stock"
+   }
+  ],
+  "echo": "Didn't catch that. Say it again, or pick one.",
+  "llm": 0
+ },
+ "main|6291007901085|idhu pathu bill onnukku add pannikko": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which item is it? Please say the item name.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     },
+     {
+      "shop_product_id": "sp-surf500",
+      "label": "Surf Excel 500 g"
+     },
+     {
+      "shop_product_id": "sp-fortune1",
+      "label": "Fortune Sunflower Oil 1 L"
+     },
+     {
+      "shop_product_id": "sp-maggi",
+      "label": "Maggi Noodles 70 g"
+     },
+     {
+      "shop_product_id": "sp-sugar",
+      "label": "Sugar (loose)"
+     }
+    ],
+    "spoken_phrase": "idhu pathu",
+    "then": "receive_stock",
+    "qty": 10,
+    "gtin": "6291007901085"
+   },
+   {
+    "type": "ask_clarification",
+    "question": "Didn't catch that. Say it again, or pick one.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     },
+     {
+      "shop_product_id": "sp-surf500",
+      "label": "Surf Excel 500 g"
+     },
+     {
+      "shop_product_id": "sp-fortune1",
+      "label": "Fortune Sunflower Oil 1 L"
+     },
+     {
+      "shop_product_id": "sp-maggi",
+      "label": "Maggi Noodles 70 g"
+     },
+     {
+      "shop_product_id": "sp-sugar",
+      "label": "Sugar (loose)"
+     }
+    ],
+    "spoken_phrase": "onnukku",
+    "then": "receive_stock"
+   }
+  ],
+  "echo": "Didn't catch that. Say it again, or pick one.",
+  "llm": 0
+ },
+ "main|-|rendu Maggi, bill 2, oru Surf": {
+  "intents": [
+   {
+    "type": "switch_bill",
+    "bill_no": 2
+   }
+  ],
+  "echo": "Bill 2, empty",
+  "llm": 1
+ },
+ "main|6291007901085|rendu Maggi, bill 2, oru Surf": {
+  "intents": [
+   {
+    "type": "switch_bill",
+    "bill_no": 2
+   }
+  ],
+  "echo": "Bill 2, empty",
+  "llm": 1
+ },
+ "main|-|Bill 1 close, cash": {
+  "intents": [
+   {
+    "type": "close_bill",
+    "bill_no": 1
+   },
+   {
+    "type": "mark_paid",
+    "mode": "cash"
+   }
+  ],
+  "echo": "Bill 1 closed. Paid in cash",
+  "llm": 0
+ },
+ "main|6291007901085|Bill 1 close, cash": {
+  "intents": [
+   {
+    "type": "close_bill",
+    "bill_no": 1
+   },
+   {
+    "type": "mark_paid",
+    "mode": "cash"
+   }
+  ],
+  "echo": "Bill 1 closed. Paid in cash",
+  "llm": 0
+ },
+ "main|-|can you give two Maggi please": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-maggi",
+      "label": "Maggi Noodles 70 g"
+     },
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     }
+    ],
+    "spoken_phrase": "two Maggi please",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "main|6291007901085|can you give two Maggi please": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-maggi",
+      "label": "Maggi Noodles 70 g"
+     },
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     }
+    ],
+    "spoken_phrase": "two Maggi please",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "main|-|no, Surf hatao": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-surf500",
+      "label": "Surf Excel 500 g"
+     },
+     {
+      "shop_product_id": "sp-surf1000",
+      "label": "Surf Excel 1 kg"
+     },
+     {
+      "shop_product_id": "sp-surf100",
+      "label": "Surf Excel 100 g"
+     }
+    ],
+    "spoken_phrase": "Surf hatao",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "main|6291007901085|no, Surf hatao": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-surf500",
+      "label": "Surf Excel 500 g"
+     },
+     {
+      "shop_product_id": "sp-surf1000",
+      "label": "Surf Excel 1 kg"
+     },
+     {
+      "shop_product_id": "sp-surf100",
+      "label": "Surf Excel 100 g"
+     }
+    ],
+    "spoken_phrase": "Surf hatao",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "main|-|please add Parle-G": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     },
+     {
+      "shop_product_id": "sp-parle800",
+      "label": "Parle-G 800 g"
+     }
+    ],
+    "spoken_phrase": "please add Parle-G",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "main|6291007901085|please add Parle-G": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     },
+     {
+      "shop_product_id": "sp-parle800",
+      "label": "Parle-G 800 g"
+     }
+    ],
+    "spoken_phrase": "please add Parle-G",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "main|-|it is ok, one Aavin milk": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     }
+    ],
+    "spoken_phrase": "one Aavin milk",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "main|6291007901085|it is ok, one Aavin milk": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     }
+    ],
+    "spoken_phrase": "one Aavin milk",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "main|-|you can take rendu Tata salt": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-salt",
+      "label": "Tata Salt 1 kg"
+     },
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     }
+    ],
+    "spoken_phrase": "rendu Tata salt",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "main|6291007901085|you can take rendu Tata salt": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-salt",
+      "label": "Tata Salt 1 kg"
+     },
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     }
+    ],
+    "spoken_phrase": "rendu Tata salt",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "main|-|maal aaya, pathu Surf, anju Fortune": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-surf500",
+      "label": "Surf Excel 500 g"
+     },
+     {
+      "shop_product_id": "sp-surf1000",
+      "label": "Surf Excel 1 kg"
+     }
+    ],
+    "spoken_phrase": "pathu Surf",
+    "then": "receive_stock",
+    "qty": 10
+   },
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-fortune1",
+      "label": "Fortune Sunflower Oil 1 L"
+     },
+     {
+      "shop_product_id": "sp-fortune5",
+      "label": "Fortune Sunflower Oil 5 L"
+     }
+    ],
+    "spoken_phrase": "anju Fortune",
+    "then": "receive_stock",
+    "qty": 5
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 0
+ },
+ "main|6291007901085|maal aaya, pathu Surf, anju Fortune": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-surf500",
+      "label": "Surf Excel 500 g"
+     },
+     {
+      "shop_product_id": "sp-surf1000",
+      "label": "Surf Excel 1 kg"
+     }
+    ],
+    "spoken_phrase": "pathu Surf",
+    "then": "receive_stock",
+    "qty": 10
+   },
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-fortune1",
+      "label": "Fortune Sunflower Oil 1 L"
+     },
+     {
+      "shop_product_id": "sp-fortune5",
+      "label": "Fortune Sunflower Oil 5 L"
+     }
+    ],
+    "spoken_phrase": "anju Fortune",
+    "then": "receive_stock",
+    "qty": 5
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 0
+ },
+ "main|-|Surf evlo irukku?": {
+  "intents": [
+   {
+    "type": "query_stock",
+    "shop_product_ids": [
+     "sp-surf500",
+     "sp-surf1000"
+    ],
+    "shop_product_id": "sp-surf500"
+   }
+  ],
+  "echo": "Surf Excel 500 g: 12 left. Surf Excel 1 kg: 6 left",
+  "llm": 0
+ },
+ "main|6291007901085|Surf evlo irukku?": {
+  "intents": [
+   {
+    "type": "query_stock",
+    "shop_product_ids": [
+     "sp-surf500",
+     "sp-surf1000"
+    ],
+    "shop_product_id": "sp-surf500"
+   }
+  ],
+  "echo": "Surf Excel 500 g: 12 left. Surf Excel 1 kg: 6 left",
+  "llm": 0
+ },
+ "main|-|onnu 50 rs": {
+  "intents": [
+   {
+    "type": "set_price",
+    "price_paise": 5000,
+    "applies_to": "last_item"
+   }
+  ],
+  "echo": "Rate ₹50",
+  "llm": 0
+ },
+ "main|6291007901085|onnu 50 rs": {
+  "intents": [
+   {
+    "type": "set_price",
+    "price_paise": 5000,
+    "applies_to": "last_item"
+   }
+  ],
+  "echo": "Rate ₹50",
+  "llm": 0
+ },
+ "main|-|Milk Biggies ten": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-amulmilk",
+      "label": "Amul Taaza Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "Milk Biggies ten",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "main|6291007901085|Milk Biggies ten": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-amulmilk",
+      "label": "Amul Taaza Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "Milk Biggies ten",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "main|-|milk": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-amulmilk",
+      "label": "Amul Taaza Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "milk",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "main|6291007901085|milk": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-amulmilk",
+      "label": "Amul Taaza Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "milk",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "main|-|teen Maggi ek Amul doodh": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-maggi",
+      "label": "Maggi Noodles 70 g"
+     },
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     }
+    ],
+    "spoken_phrase": "teen Maggi",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "main|6291007901085|teen Maggi ek Amul doodh": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-maggi",
+      "label": "Maggi Noodles 70 g"
+     },
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     }
+    ],
+    "spoken_phrase": "teen Maggi",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "main|-|twenty five Parle-G": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     },
+     {
+      "shop_product_id": "sp-parle800",
+      "label": "Parle-G 800 g"
+     }
+    ],
+    "spoken_phrase": "twenty five Parle-G",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "main|6291007901085|twenty five Parle-G": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     },
+     {
+      "shop_product_id": "sp-parle800",
+      "label": "Parle-G 800 g"
+     }
+    ],
+    "spoken_phrase": "twenty five Parle-G",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "main|-|naya saman Tiger biscuit, anju rubai, irupadhu packet": {
+  "intents": [
+   {
+    "type": "add_product",
+    "name": "Tiger biscuit",
+    "brand": null,
+    "is_loose": false,
+    "price_paise": 500,
+    "mrp_paise": null,
+    "qty": 20,
+    "expiry": null,
+    "needs_confirm": true,
+    "source": "voice"
+   }
+  ],
+  "echo": "New item: Tiger biscuit, ₹5, 20 packets. Please confirm",
+  "llm": 0
+ },
+ "main|6291007901085|naya saman Tiger biscuit, anju rubai, irupadhu packet": {
+  "intents": [
+   {
+    "type": "add_product",
+    "name": "Tiger biscuit",
+    "brand": null,
+    "is_loose": false,
+    "price_paise": 500,
+    "mrp_paise": null,
+    "qty": 20,
+    "expiry": null,
+    "needs_confirm": true,
+    "source": "voice"
+   }
+  ],
+  "echo": "New item: Tiger biscuit, ₹5, 20 packets. Please confirm",
+  "llm": 0
+ },
+ "main|-|scan this": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Didn't catch that. Say it again, or pick one.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     },
+     {
+      "shop_product_id": "sp-surf500",
+      "label": "Surf Excel 500 g"
+     },
+     {
+      "shop_product_id": "sp-fortune1",
+      "label": "Fortune Sunflower Oil 1 L"
+     },
+     {
+      "shop_product_id": "sp-maggi",
+      "label": "Maggi Noodles 70 g"
+     },
+     {
+      "shop_product_id": "sp-sugar",
+      "label": "Sugar (loose)"
+     }
+    ],
+    "spoken_phrase": "scan this",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Didn't catch that. Say it again, or pick one.",
+  "llm": 1
+ },
+ "main|6291007901085|scan this": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Didn't catch that. Say it again, or pick one.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     },
+     {
+      "shop_product_id": "sp-surf500",
+      "label": "Surf Excel 500 g"
+     },
+     {
+      "shop_product_id": "sp-fortune1",
+      "label": "Fortune Sunflower Oil 1 L"
+     },
+     {
+      "shop_product_id": "sp-maggi",
+      "label": "Maggi Noodles 70 g"
+     },
+     {
+      "shop_product_id": "sp-sugar",
+      "label": "Sugar (loose)"
+     }
+    ],
+    "spoken_phrase": "scan this",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Didn't catch that. Say it again, or pick one.",
+  "llm": 1
+ },
+ "main|-|hello anna, rendu kilo sakkarai": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-sugar",
+      "label": "Sugar (loose)"
+     },
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     }
+    ],
+    "spoken_phrase": "rendu kilo sakkarai",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "main|6291007901085|hello anna, rendu kilo sakkarai": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-sugar",
+      "label": "Sugar (loose)"
+     },
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     }
+    ],
+    "spoken_phrase": "rendu kilo sakkarai",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "main|-|okay, Good Day": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day 100 g"
+     },
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     }
+    ],
+    "spoken_phrase": "Good Day",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "main|6291007901085|okay, Good Day": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day 100 g"
+     },
+     {
+      "shop_product_id": "sp-parle55",
+      "label": "Parle-G 55 g"
+     }
+    ],
+    "spoken_phrase": "Good Day",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "main|-|enna expire aagudhu": {
+  "intents": [
+   {
+    "type": "query_expiring"
+   }
+  ],
+  "echo": "Nothing expires in the next 7 days",
+  "llm": 0
+ },
+ "main|6291007901085|enna expire aagudhu": {
+  "intents": [
+   {
+    "type": "query_expiring"
+   }
+  ],
+  "echo": "Nothing expires in the next 7 days",
+  "llm": 0
+ },
+ "main|-|stock kaattu": {
+  "intents": [
+   {
+    "type": "navigate",
+    "screen": "stock"
+   }
+  ],
+  "echo": "Opening stock",
+  "llm": 0
+ },
+ "main|6291007901085|stock kaattu": {
+  "intents": [
+   {
+    "type": "navigate",
+    "screen": "stock"
+   }
+  ],
+  "echo": "Opening stock",
+  "llm": 0
+ },
+ "scan|-|pudhu item Britannia 50-50, pathu packet, pathu rubai": {
+  "intents": [
+   {
+    "type": "receive_stock",
+    "items": [
+     {
+      "shop_product_id": "sp-goodday",
+      "qty": 10
+     }
+    ]
+   },
+   {
+    "type": "set_price",
+    "shop_product_id": "sp-goodday",
+    "price_paise": 1000
+   }
+  ],
+  "echo": "Stock in: 10 × Britannia Good Day Cashew 75 g. Britannia Good Day Cashew 75 g: rate ₹10",
+  "llm": 0
+ },
+ "scan|6291007901085|pudhu item Britannia 50-50, pathu packet, pathu rubai": {
+  "intents": [
+   {
+    "type": "receive_stock",
+    "items": [
+     {
+      "shop_product_id": "sp-goodday",
+      "qty": 10
+     }
+    ]
+   },
+   {
+    "type": "set_price",
+    "shop_product_id": "sp-goodday",
+    "price_paise": 1000
+   }
+  ],
+  "echo": "Stock in: 10 × Britannia Good Day Cashew 75 g. Britannia Good Day Cashew 75 g: rate ₹10",
+  "llm": 0
+ },
+ "scan|-|Pudhu item Britannia fifty fifty, onnu pathu roopai, add ten.": {
+  "intents": [
+   {
+    "type": "add_product",
+    "name": "Britannia roopai",
+    "brand": "Britannia",
+    "is_loose": false,
+    "price_paise": null,
+    "mrp_paise": null,
+    "qty": 50,
+    "expiry": null,
+    "needs_confirm": true,
+    "alternatives": [
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day Cashew 75 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     }
+    ],
+    "source": "voice"
+   }
+  ],
+  "echo": "Is this Britannia Good Day Cashew 75 g?",
+  "llm": 0
+ },
+ "scan|6291007901085|Pudhu item Britannia fifty fifty, onnu pathu roopai, add ten.": {
+  "intents": [
+   {
+    "type": "add_product",
+    "name": "Britannia roopai",
+    "brand": "Britannia",
+    "is_loose": false,
+    "price_paise": null,
+    "mrp_paise": null,
+    "qty": 50,
+    "expiry": null,
+    "needs_confirm": true,
+    "alternatives": [
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day Cashew 75 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     }
+    ],
+    "source": "voice"
+   }
+  ],
+  "echo": "Is this Britannia Good Day Cashew 75 g?",
+  "llm": 0
+ },
+ "scan|-|Add this as a new item. Each is Britannia fifty fifty, each cost rupees ten, total fifty kaman.": {
+  "intents": [
+   {
+    "type": "add_product",
+    "name": "this as Each Britannia each cost total kaman",
+    "brand": null,
+    "is_loose": false,
+    "price_paise": null,
+    "mrp_paise": null,
+    "qty": 50,
+    "expiry": null,
+    "needs_confirm": true,
+    "source": "voice"
+   }
+  ],
+  "echo": "New item: this as Each Britannia each cost total kaman, 50 packets. Please confirm",
+  "llm": 0
+ },
+ "scan|6291007901085|Add this as a new item. Each is Britannia fifty fifty, each cost rupees ten, total fifty kaman.": {
+  "intents": [
+   {
+    "type": "add_product",
+    "name": "this as Each Britannia each cost total kaman",
+    "brand": null,
+    "is_loose": false,
+    "price_paise": null,
+    "mrp_paise": null,
+    "qty": 50,
+    "expiry": null,
+    "needs_confirm": true,
+    "source": "voice"
+   }
+  ],
+  "echo": "New item: this as Each Britannia each cost total kaman, 50 packets. Please confirm",
+  "llm": 0
+ },
+ "scan|-|Britannia fifty fifty, a new item.": {
+  "intents": [
+   {
+    "type": "add_items",
+    "items": [
+     {
+      "shop_product_id": "sp-goodday",
+      "qty": 50,
+      "unit": "pcs",
+      "spoken": "britannia",
+      "confidence": 0.95
+     }
+    ]
+   },
+   {
+    "type": "ask_clarification",
+    "question": "Which item is it? Please say the item name.",
+    "options": [],
+    "spoken_phrase": "a new item",
+    "then": "receive_stock"
+   }
+  ],
+  "echo": "Bill 1, 1 item, ₹1,500. Which item is it? Please say the item name.",
+  "llm": 0
+ },
+ "scan|6291007901085|Britannia fifty fifty, a new item.": {
+  "intents": [
+   {
+    "type": "add_items",
+    "items": [
+     {
+      "shop_product_id": "sp-goodday",
+      "qty": 50,
+      "unit": "pcs",
+      "spoken": "britannia",
+      "confidence": 0.95
+     }
+    ]
+   },
+   {
+    "type": "ask_clarification",
+    "question": "Which item is it? Please say the item name.",
+    "options": [],
+    "spoken_phrase": "a new item",
+    "then": "receive_stock",
+    "gtin": "6291007901085"
+   }
+  ],
+  "echo": "Bill 1, 1 item, ₹1,500. Which item is it? Please say the item name.",
+  "llm": 0
+ },
+ "scan|-|No, it's named Britannia fifty fifty, new item.": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which item is it? Please say the item name.",
+    "options": [],
+    "spoken_phrase": "new item",
+    "then": "receive_stock"
+   }
+  ],
+  "echo": "Which item is it? Please say the item name.",
+  "llm": 1
+ },
+ "scan|6291007901085|No, it's named Britannia fifty fifty, new item.": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which item is it? Please say the item name.",
+    "options": [],
+    "spoken_phrase": "new item",
+    "then": "receive_stock",
+    "gtin": "6291007901085"
+   }
+  ],
+  "echo": "Which item is it? Please say the item name.",
+  "llm": 1
+ },
+ "scan|-|Add a new item for this barcode please.": {
+  "intents": [
+   {
+    "type": "add_product",
+    "name": "for this barcode",
+    "brand": null,
+    "is_loose": false,
+    "price_paise": null,
+    "mrp_paise": null,
+    "expiry": null,
+    "needs_confirm": true,
+    "source": "voice"
+   }
+  ],
+  "echo": "New item: for this barcode. Please confirm",
+  "llm": 0
+ },
+ "scan|6291007901085|Add a new item for this barcode please.": {
+  "intents": [
+   {
+    "type": "add_product",
+    "name": "for this barcode",
+    "brand": null,
+    "is_loose": false,
+    "price_paise": null,
+    "mrp_paise": null,
+    "expiry": null,
+    "needs_confirm": true,
+    "source": "voice"
+   }
+  ],
+  "echo": "New item: for this barcode. Please confirm",
+  "llm": 0
+ },
+ "scan|-|Can you scan this barcode?": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Didn't catch that. Say it again, or pick one.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle130",
+      "label": "Parle-G Biscuits 130 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     },
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day Cashew 75 g"
+     },
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-taaza",
+      "label": "Amul Taaza Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "Can you scan this barcode",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Didn't catch that. Say it again, or pick one.",
+  "llm": 1
+ },
+ "scan|6291007901085|Can you scan this barcode?": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Didn't catch that. Say it again, or pick one.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle130",
+      "label": "Parle-G Biscuits 130 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     },
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day Cashew 75 g"
+     },
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-taaza",
+      "label": "Amul Taaza Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "Can you scan this barcode",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Didn't catch that. Say it again, or pick one.",
+  "llm": 1
+ },
+ "scan|-|Barcode.": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Didn't catch that. Say it again, or pick one.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle130",
+      "label": "Parle-G Biscuits 130 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     },
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day Cashew 75 g"
+     },
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-taaza",
+      "label": "Amul Taaza Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "Barcode",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Didn't catch that. Say it again, or pick one.",
+  "llm": 1
+ },
+ "scan|6291007901085|Barcode.": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Didn't catch that. Say it again, or pick one.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle130",
+      "label": "Parle-G Biscuits 130 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     },
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day Cashew 75 g"
+     },
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-taaza",
+      "label": "Amul Taaza Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "Barcode",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Didn't catch that. Say it again, or pick one.",
+  "llm": 1
+ },
+ "scan|-|Britannia kutte.": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day Cashew 75 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     }
+    ],
+    "spoken_phrase": "Britannia kutte",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "scan|6291007901085|Britannia kutte.": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day Cashew 75 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     }
+    ],
+    "spoken_phrase": "Britannia kutte",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "scan|-|Britannia fifty fifty": {
+  "intents": [
+   {
+    "type": "add_items",
+    "items": [
+     {
+      "shop_product_id": "sp-goodday",
+      "qty": 50,
+      "unit": "pcs",
+      "spoken": "britannia",
+      "confidence": 0.95
+     }
+    ]
+   }
+  ],
+  "echo": "Bill 1, 1 item, ₹1,500",
+  "llm": 0
+ },
+ "scan|6291007901085|Britannia fifty fifty": {
+  "intents": [
+   {
+    "type": "add_items",
+    "items": [
+     {
+      "shop_product_id": "sp-goodday",
+      "qty": 50,
+      "unit": "pcs",
+      "spoken": "britannia",
+      "confidence": 0.95
+     }
+    ]
+   }
+  ],
+  "echo": "Bill 1, 1 item, ₹1,500",
+  "llm": 0
+ },
+ "scan|-|britannia ten": {
+  "intents": [
+   {
+    "type": "add_items",
+    "items": [
+     {
+      "shop_product_id": "sp-goodday",
+      "qty": 10,
+      "unit": "pcs",
+      "spoken": "britannia",
+      "confidence": 0.95
+     }
+    ]
+   }
+  ],
+  "echo": "Bill 1, 1 item, ₹300",
+  "llm": 0
+ },
+ "scan|6291007901085|britannia ten": {
+  "intents": [
+   {
+    "type": "add_items",
+    "items": [
+     {
+      "shop_product_id": "sp-goodday",
+      "qty": 10,
+      "unit": "pcs",
+      "spoken": "britannia",
+      "confidence": 0.95
+     }
+    ]
+   }
+  ],
+  "echo": "Bill 1, 1 item, ₹300",
+  "llm": 0
+ },
+ "scan|-|Parle-G fifty fifty and surpa.": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-parle130",
+      "label": "Parle-G Biscuits 130 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     }
+    ],
+    "spoken_phrase": "Parle-G fifty fifty",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "scan|6291007901085|Parle-G fifty fifty and surpa.": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-parle130",
+      "label": "Parle-G Biscuits 130 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     }
+    ],
+    "spoken_phrase": "Parle-G fifty fifty",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "scan|-|Parle-G, Parle-G, ninety rupees, ten.": {
+  "intents": [
+   {
+    "type": "set_price",
+    "price_paise": 9000,
+    "applies_to": "last_item"
+   }
+  ],
+  "echo": "Rate ₹90",
+  "llm": 1
+ },
+ "scan|6291007901085|Parle-G, Parle-G, ninety rupees, ten.": {
+  "intents": [
+   {
+    "type": "set_price",
+    "price_paise": 9000,
+    "applies_to": "last_item"
+   }
+  ],
+  "echo": "Rate ₹90",
+  "llm": 1
+ },
+ "scan|-|add ten of these to bill one": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which item is it? Please say the item name.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle130",
+      "label": "Parle-G Biscuits 130 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     },
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day Cashew 75 g"
+     },
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-taaza",
+      "label": "Amul Taaza Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "ten of these to",
+    "then": "receive_stock",
+    "qty": 10
+   },
+   {
+    "type": "switch_bill",
+    "bill_no": 1
+   }
+  ],
+  "echo": "Which item is it? Please say the item name.. Bill 1, empty",
+  "llm": 0
+ },
+ "scan|6291007901085|add ten of these to bill one": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which item is it? Please say the item name.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle130",
+      "label": "Parle-G Biscuits 130 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     },
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day Cashew 75 g"
+     },
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-taaza",
+      "label": "Amul Taaza Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "ten of these to",
+    "then": "receive_stock",
+    "qty": 10,
+    "gtin": "6291007901085"
+   },
+   {
+    "type": "switch_bill",
+    "bill_no": 1
+   }
+  ],
+  "echo": "Which item is it? Please say the item name.. Bill 1, empty",
+  "llm": 0
+ },
+ "scan|-|idhu pathu bill onnukku add pannikko": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which item is it? Please say the item name.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle130",
+      "label": "Parle-G Biscuits 130 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     },
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day Cashew 75 g"
+     },
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-taaza",
+      "label": "Amul Taaza Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "idhu pathu",
+    "then": "receive_stock",
+    "qty": 10
+   },
+   {
+    "type": "ask_clarification",
+    "question": "Didn't catch that. Say it again, or pick one.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle130",
+      "label": "Parle-G Biscuits 130 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     },
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day Cashew 75 g"
+     },
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-taaza",
+      "label": "Amul Taaza Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "onnukku",
+    "then": "receive_stock"
+   }
+  ],
+  "echo": "Didn't catch that. Say it again, or pick one.",
+  "llm": 0
+ },
+ "scan|6291007901085|idhu pathu bill onnukku add pannikko": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which item is it? Please say the item name.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle130",
+      "label": "Parle-G Biscuits 130 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     },
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day Cashew 75 g"
+     },
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-taaza",
+      "label": "Amul Taaza Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "idhu pathu",
+    "then": "receive_stock",
+    "qty": 10,
+    "gtin": "6291007901085"
+   },
+   {
+    "type": "ask_clarification",
+    "question": "Didn't catch that. Say it again, or pick one.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle130",
+      "label": "Parle-G Biscuits 130 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     },
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day Cashew 75 g"
+     },
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-taaza",
+      "label": "Amul Taaza Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "onnukku",
+    "then": "receive_stock"
+   }
+  ],
+  "echo": "Didn't catch that. Say it again, or pick one.",
+  "llm": 0
+ },
+ "scan|-|rendu Maggi, bill 2, oru Surf": {
+  "intents": [
+   {
+    "type": "switch_bill",
+    "bill_no": 2
+   }
+  ],
+  "echo": "Bill 2, empty",
+  "llm": 1
+ },
+ "scan|6291007901085|rendu Maggi, bill 2, oru Surf": {
+  "intents": [
+   {
+    "type": "switch_bill",
+    "bill_no": 2
+   }
+  ],
+  "echo": "Bill 2, empty",
+  "llm": 1
+ },
+ "scan|-|Bill 1 close, cash": {
+  "intents": [
+   {
+    "type": "close_bill",
+    "bill_no": 1
+   },
+   {
+    "type": "mark_paid",
+    "mode": "cash"
+   }
+  ],
+  "echo": "Bill 1 closed. Paid in cash",
+  "llm": 0
+ },
+ "scan|6291007901085|Bill 1 close, cash": {
+  "intents": [
+   {
+    "type": "close_bill",
+    "bill_no": 1
+   },
+   {
+    "type": "mark_paid",
+    "mode": "cash"
+   }
+  ],
+  "echo": "Bill 1 closed. Paid in cash",
+  "llm": 0
+ },
+ "scan|-|can you give two Maggi please": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Didn't catch that. Say it again, or pick one.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle130",
+      "label": "Parle-G Biscuits 130 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     },
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day Cashew 75 g"
+     },
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-taaza",
+      "label": "Amul Taaza Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "can you give",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Didn't catch that. Say it again, or pick one.",
+  "llm": 1
+ },
+ "scan|6291007901085|can you give two Maggi please": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Didn't catch that. Say it again, or pick one.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle130",
+      "label": "Parle-G Biscuits 130 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     },
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day Cashew 75 g"
+     },
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-taaza",
+      "label": "Amul Taaza Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "can you give",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Didn't catch that. Say it again, or pick one.",
+  "llm": 1
+ },
+ "scan|-|no, Surf hatao": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Didn't catch that. Say it again, or pick one.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle130",
+      "label": "Parle-G Biscuits 130 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     },
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day Cashew 75 g"
+     },
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-taaza",
+      "label": "Amul Taaza Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "no",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Didn't catch that. Say it again, or pick one.",
+  "llm": 1
+ },
+ "scan|6291007901085|no, Surf hatao": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Didn't catch that. Say it again, or pick one.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle130",
+      "label": "Parle-G Biscuits 130 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     },
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day Cashew 75 g"
+     },
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-taaza",
+      "label": "Amul Taaza Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "no",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Didn't catch that. Say it again, or pick one.",
+  "llm": 1
+ },
+ "scan|-|please add Parle-G": {
+  "intents": [
+   {
+    "type": "add_items",
+    "items": [
+     {
+      "shop_product_id": "sp-parle130",
+      "qty": 1,
+      "unit": "pcs",
+      "spoken": "parle g",
+      "confidence": 0.95
+     }
+    ]
+   }
+  ],
+  "echo": "Bill 1, 1 item, ₹10",
+  "llm": 0
+ },
+ "scan|6291007901085|please add Parle-G": {
+  "intents": [
+   {
+    "type": "add_items",
+    "items": [
+     {
+      "shop_product_id": "sp-parle130",
+      "qty": 1,
+      "unit": "pcs",
+      "spoken": "parle g",
+      "confidence": 0.95
+     }
+    ]
+   }
+  ],
+  "echo": "Bill 1, 1 item, ₹10",
+  "llm": 0
+ },
+ "scan|-|it is ok, one Aavin milk": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-parle130",
+      "label": "Parle-G Biscuits 130 g"
+     }
+    ],
+    "spoken_phrase": "one Aavin milk",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "scan|6291007901085|it is ok, one Aavin milk": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-parle130",
+      "label": "Parle-G Biscuits 130 g"
+     }
+    ],
+    "spoken_phrase": "one Aavin milk",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "scan|-|you can take rendu Tata salt": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-brand7",
+      "label": "Tata Sampann 200 g"
+     },
+     {
+      "shop_product_id": "sp-taaza",
+      "label": "Amul Taaza Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "rendu Tata salt",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "scan|6291007901085|you can take rendu Tata salt": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-brand7",
+      "label": "Tata Sampann 200 g"
+     },
+     {
+      "shop_product_id": "sp-taaza",
+      "label": "Amul Taaza Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "rendu Tata salt",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "scan|-|maal aaya, pathu Surf, anju Fortune": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Didn't catch that. Say it again, or pick one.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle130",
+      "label": "Parle-G Biscuits 130 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     },
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day Cashew 75 g"
+     },
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-taaza",
+      "label": "Amul Taaza Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "pathu Surf",
+    "then": "receive_stock"
+   },
+   {
+    "type": "ask_clarification",
+    "question": "Didn't catch that. Say it again, or pick one.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle130",
+      "label": "Parle-G Biscuits 130 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     },
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day Cashew 75 g"
+     },
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-taaza",
+      "label": "Amul Taaza Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "anju Fortune",
+    "then": "receive_stock"
+   }
+  ],
+  "echo": "Didn't catch that. Say it again, or pick one.",
+  "llm": 0
+ },
+ "scan|6291007901085|maal aaya, pathu Surf, anju Fortune": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Didn't catch that. Say it again, or pick one.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle130",
+      "label": "Parle-G Biscuits 130 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     },
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day Cashew 75 g"
+     },
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-taaza",
+      "label": "Amul Taaza Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "pathu Surf",
+    "then": "receive_stock"
+   },
+   {
+    "type": "ask_clarification",
+    "question": "Didn't catch that. Say it again, or pick one.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle130",
+      "label": "Parle-G Biscuits 130 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     },
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day Cashew 75 g"
+     },
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-taaza",
+      "label": "Amul Taaza Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "anju Fortune",
+    "then": "receive_stock"
+   }
+  ],
+  "echo": "Didn't catch that. Say it again, or pick one.",
+  "llm": 0
+ },
+ "scan|-|Surf evlo irukku?": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Didn't catch that. Say it again, or pick one.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle130",
+      "label": "Parle-G Biscuits 130 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     },
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day Cashew 75 g"
+     },
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-taaza",
+      "label": "Amul Taaza Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "Surf",
+    "then": "query_stock"
+   }
+  ],
+  "echo": "Didn't catch that. Say it again, or pick one.",
+  "llm": 0
+ },
+ "scan|6291007901085|Surf evlo irukku?": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Didn't catch that. Say it again, or pick one.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle130",
+      "label": "Parle-G Biscuits 130 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     },
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day Cashew 75 g"
+     },
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-taaza",
+      "label": "Amul Taaza Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "Surf",
+    "then": "query_stock"
+   }
+  ],
+  "echo": "Didn't catch that. Say it again, or pick one.",
+  "llm": 0
+ },
+ "scan|-|onnu 50 rs": {
+  "intents": [
+   {
+    "type": "set_price",
+    "price_paise": 5000,
+    "applies_to": "last_item"
+   }
+  ],
+  "echo": "Rate ₹50",
+  "llm": 0
+ },
+ "scan|6291007901085|onnu 50 rs": {
+  "intents": [
+   {
+    "type": "set_price",
+    "price_paise": 5000,
+    "applies_to": "last_item"
+   }
+  ],
+  "echo": "Rate ₹50",
+  "llm": 0
+ },
+ "scan|-|Milk Biggies ten": {
+  "intents": [
+   {
+    "type": "add_items",
+    "items": [
+     {
+      "shop_product_id": "sp-bikis",
+      "qty": 10,
+      "unit": "pcs",
+      "spoken": "milk biggies",
+      "confidence": 0.9
+     }
+    ]
+   }
+  ],
+  "echo": "Bill 1, 1 item, ₹250",
+  "llm": 0
+ },
+ "scan|6291007901085|Milk Biggies ten": {
+  "intents": [
+   {
+    "type": "add_items",
+    "items": [
+     {
+      "shop_product_id": "sp-bikis",
+      "qty": 10,
+      "unit": "pcs",
+      "spoken": "milk biggies",
+      "confidence": 0.9
+     }
+    ]
+   }
+  ],
+  "echo": "Bill 1, 1 item, ₹250",
+  "llm": 0
+ },
+ "scan|-|milk": {
+  "intents": [
+   {
+    "type": "add_items",
+    "items": [
+     {
+      "shop_product_id": "sp-aavin",
+      "qty": 1,
+      "unit": "pcs",
+      "spoken": "milk",
+      "confidence": 0.95
+     }
+    ]
+   }
+  ],
+  "echo": "Bill 1, 1 item, ₹28",
+  "llm": 0
+ },
+ "scan|6291007901085|milk": {
+  "intents": [
+   {
+    "type": "add_items",
+    "items": [
+     {
+      "shop_product_id": "sp-aavin",
+      "qty": 1,
+      "unit": "pcs",
+      "spoken": "milk",
+      "confidence": 0.95
+     }
+    ]
+   }
+  ],
+  "echo": "Bill 1, 1 item, ₹28",
+  "llm": 0
+ },
+ "scan|-|teen Maggi ek Amul doodh": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-taaza",
+      "label": "Amul Taaza Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-gold",
+      "label": "Amul Gold Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "ek Amul doodh",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "scan|6291007901085|teen Maggi ek Amul doodh": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Which one did you mean?",
+    "options": [
+     {
+      "shop_product_id": "sp-taaza",
+      "label": "Amul Taaza Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-gold",
+      "label": "Amul Gold Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "ek Amul doodh",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Which one did you mean?",
+  "llm": 1
+ },
+ "scan|-|twenty five Parle-G": {
+  "intents": [
+   {
+    "type": "add_items",
+    "items": [
+     {
+      "shop_product_id": "sp-parle130",
+      "qty": 25,
+      "unit": "pcs",
+      "spoken": "parle g",
+      "confidence": 0.95
+     }
+    ]
+   }
+  ],
+  "echo": "Bill 1, 1 item, ₹250",
+  "llm": 0
+ },
+ "scan|6291007901085|twenty five Parle-G": {
+  "intents": [
+   {
+    "type": "add_items",
+    "items": [
+     {
+      "shop_product_id": "sp-parle130",
+      "qty": 25,
+      "unit": "pcs",
+      "spoken": "parle g",
+      "confidence": 0.95
+     }
+    ]
+   }
+  ],
+  "echo": "Bill 1, 1 item, ₹250",
+  "llm": 0
+ },
+ "scan|-|naya saman Tiger biscuit, anju rubai, irupadhu packet": {
+  "intents": [
+   {
+    "type": "add_product",
+    "name": "Tiger biscuit",
+    "brand": null,
+    "is_loose": false,
+    "price_paise": 500,
+    "mrp_paise": null,
+    "qty": 20,
+    "expiry": null,
+    "needs_confirm": true,
+    "alternatives": [
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day Cashew 75 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     },
+     {
+      "shop_product_id": "sp-parle130",
+      "label": "Parle-G Biscuits 130 g"
+     }
+    ],
+    "source": "voice"
+   }
+  ],
+  "echo": "Is this Britannia Good Day Cashew 75 g?",
+  "llm": 0
+ },
+ "scan|6291007901085|naya saman Tiger biscuit, anju rubai, irupadhu packet": {
+  "intents": [
+   {
+    "type": "add_product",
+    "name": "Tiger biscuit",
+    "brand": null,
+    "is_loose": false,
+    "price_paise": 500,
+    "mrp_paise": null,
+    "qty": 20,
+    "expiry": null,
+    "needs_confirm": true,
+    "alternatives": [
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day Cashew 75 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     },
+     {
+      "shop_product_id": "sp-parle130",
+      "label": "Parle-G Biscuits 130 g"
+     }
+    ],
+    "source": "voice"
+   }
+  ],
+  "echo": "Is this Britannia Good Day Cashew 75 g?",
+  "llm": 0
+ },
+ "scan|-|scan this": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Didn't catch that. Say it again, or pick one.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle130",
+      "label": "Parle-G Biscuits 130 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     },
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day Cashew 75 g"
+     },
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-taaza",
+      "label": "Amul Taaza Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "scan this",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Didn't catch that. Say it again, or pick one.",
+  "llm": 1
+ },
+ "scan|6291007901085|scan this": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Didn't catch that. Say it again, or pick one.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle130",
+      "label": "Parle-G Biscuits 130 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     },
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day Cashew 75 g"
+     },
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-taaza",
+      "label": "Amul Taaza Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "scan this",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Didn't catch that. Say it again, or pick one.",
+  "llm": 1
+ },
+ "scan|-|hello anna, rendu kilo sakkarai": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Didn't catch that. Say it again, or pick one.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle130",
+      "label": "Parle-G Biscuits 130 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     },
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day Cashew 75 g"
+     },
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-taaza",
+      "label": "Amul Taaza Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "hello anna",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Didn't catch that. Say it again, or pick one.",
+  "llm": 1
+ },
+ "scan|6291007901085|hello anna, rendu kilo sakkarai": {
+  "intents": [
+   {
+    "type": "ask_clarification",
+    "question": "Didn't catch that. Say it again, or pick one.",
+    "options": [
+     {
+      "shop_product_id": "sp-parle130",
+      "label": "Parle-G Biscuits 130 g"
+     },
+     {
+      "shop_product_id": "sp-bikis",
+      "label": "Britannia Milk Bikis 100 g"
+     },
+     {
+      "shop_product_id": "sp-goodday",
+      "label": "Britannia Good Day Cashew 75 g"
+     },
+     {
+      "shop_product_id": "sp-aavin",
+      "label": "Aavin Milk 500 ml"
+     },
+     {
+      "shop_product_id": "sp-taaza",
+      "label": "Amul Taaza Milk 500 ml"
+     }
+    ],
+    "spoken_phrase": "hello anna",
+    "then": "add_items"
+   }
+  ],
+  "echo": "Didn't catch that. Say it again, or pick one.",
+  "llm": 1
+ },
+ "scan|-|okay, Good Day": {
+  "intents": [
+   {
+    "type": "add_items",
+    "items": [
+     {
+      "shop_product_id": "sp-goodday",
+      "qty": 1,
+      "unit": "pcs",
+      "spoken": "good day",
+      "confidence": 0.95
+     }
+    ]
+   }
+  ],
+  "echo": "Bill 1, 1 item, ₹30",
+  "llm": 0
+ },
+ "scan|6291007901085|okay, Good Day": {
+  "intents": [
+   {
+    "type": "add_items",
+    "items": [
+     {
+      "shop_product_id": "sp-goodday",
+      "qty": 1,
+      "unit": "pcs",
+      "spoken": "good day",
+      "confidence": 0.95
+     }
+    ]
+   }
+  ],
+  "echo": "Bill 1, 1 item, ₹30",
+  "llm": 0
+ },
+ "scan|-|enna expire aagudhu": {
+  "intents": [
+   {
+    "type": "query_expiring"
+   }
+  ],
+  "echo": "Nothing expires in the next 7 days",
+  "llm": 0
+ },
+ "scan|6291007901085|enna expire aagudhu": {
+  "intents": [
+   {
+    "type": "query_expiring"
+   }
+  ],
+  "echo": "Nothing expires in the next 7 days",
+  "llm": 0
+ },
+ "scan|-|stock kaattu": {
+  "intents": [
+   {
+    "type": "navigate",
+    "screen": "stock"
+   }
+  ],
+  "echo": "Opening stock",
+  "llm": 0
+ },
+ "scan|6291007901085|stock kaattu": {
+  "intents": [
+   {
+    "type": "navigate",
+    "screen": "stock"
+   }
+  ],
+  "echo": "Opening stock",
+  "llm": 0
+ }
+}

@@ -17,6 +17,13 @@ export function lineUnit(item: CatalogueItem): Unit {
   return item.is_loose ? item.unit : 'pcs';
 }
 
+/** Unit as shown to people: "pkt" for a pack with a size in its name (Surf Excel 500 g),
+ *  "pc" for other counted goods (a soap, a pen); kg / g / l / ml stay as they are. */
+export function unitLabel(unit: Unit, name = ''): string {
+  if (unit !== 'pcs') return unit;
+  return /\d\s?(kg|g|ml|l|litre|gm)\b/i.test(name) ? 'pkt' : 'pc';
+}
+
 /** Pack goods: a count, or a spoken amount ("2 kilo" of a 1 kg pack) turned into packs (≥ 1).
  *  Loose goods: the spoken amount in the item's unit ("arai kilo" → 0.5). */
 export function lineQty(it: Pick<IntentItem, 'qty' | 'unit'>, item: CatalogueItem): number {
