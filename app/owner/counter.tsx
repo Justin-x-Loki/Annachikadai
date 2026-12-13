@@ -445,6 +445,33 @@ export default function Counter() {
     </View>
   );
 
+  // Typed command: always on screen, the fallback when voice fails.
+  const typedRow = (
+    <View style={[styles.inputRow, shadow.sm]}>
+      <TextInput
+        value={typed}
+        onChangeText={setTyped}
+        onSubmitEditing={sendTyped}
+        placeholder={t('counter.typePlaceholder')}
+        placeholderTextColor={colors.textMuted}
+        style={styles.input}
+        returnKeyType="send"
+        editable={!busy}
+        accessibilityLabel={t('counter.typeA11y')}
+        testID="typed-input"
+      />
+      <PressableScale
+        accessibilityRole="button"
+        accessibilityLabel={t('common.send')}
+        onPress={sendTyped}
+        style={styles.send}
+        testID="typed-send"
+      >
+        <Icon name="send" size={22} color={colors.onPrimary} strokeWidth={2.5} />
+      </PressableScale>
+    </View>
+  );
+
   const moreBlock = (
     <>
       <PressableScale
@@ -468,29 +495,6 @@ export default function Counter() {
               {t('counter.heard', { text: heard.raw })}
             </Text>
           ) : null}
-          <View style={[styles.inputRow, shadow.sm]}>
-            <TextInput
-              value={typed}
-              onChangeText={setTyped}
-              onSubmitEditing={sendTyped}
-              placeholder={t('counter.typePlaceholder')}
-              placeholderTextColor={colors.textMuted}
-              style={styles.input}
-              returnKeyType="send"
-              editable={!busy}
-              accessibilityLabel={t('counter.typeA11y')}
-              testID="typed-input"
-            />
-            <PressableScale
-              accessibilityRole="button"
-              accessibilityLabel={t('common.send')}
-              onPress={sendTyped}
-              style={styles.send}
-              testID="typed-send"
-            >
-              <Icon name="send" size={22} color={colors.onPrimary} strokeWidth={2.5} />
-            </PressableScale>
-          </View>
           {openNos.length > 0 ? (
             <PressableScale
               testID="clear-all-bills"
@@ -530,6 +534,7 @@ export default function Counter() {
             ) : null}
           </View>
           {prompts}
+          {typedRow}
           {billCard}
           {moreBlock}
         </View>
@@ -596,6 +601,7 @@ export default function Counter() {
         </PressableScale>
       </View>
       {adding ? <ItemSearch variant="panel" autoFocus /> : null}
+      {typedRow}
 
       {billCard}
       {moreBlock}
