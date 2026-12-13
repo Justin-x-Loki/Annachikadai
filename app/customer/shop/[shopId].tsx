@@ -23,6 +23,7 @@ import { getCatalogue, getShop } from '@/lib/db';
 import { isRawError, logRawError, voiceCallErrorText } from '@/lib/errorText';
 import { lineUnit, unitLabel } from '@/lib/lineQty';
 import { useStockChannel } from '@/lib/realtime';
+import { FestivalCard } from '@/customer/FestivalCard';
 import { invokeVoice, invokeVoiceAudio, ttsLanguage } from '@/lib/voice';
 import {
   BigButton,
@@ -298,6 +299,14 @@ export default function ShopScreen() {
             label={t('cust.holdAsk')}
           />
         </FadeIn>
+        <FestivalCard
+          catalogue={catalogue}
+          today={indiaToday()}
+          bandOf={bandOf}
+          lowLeft={lowLeft}
+          onAdd={(c) => cart.getState().add(c, 1)}
+        />
+
         {message ? (
           <FadeIn>
             <View style={styles.bubble}>

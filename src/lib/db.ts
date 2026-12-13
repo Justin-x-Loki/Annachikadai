@@ -48,6 +48,8 @@ export type StockCatalogueItem = CatalogueItem & {
   expires_on: string | null;
   expiry_qty: number | null;
   next_expires_on: string | null;
+  /** products.sku (already in `products(*)`); optional so hand-built rows need not carry it. */
+  sku?: string | null;
 };
 
 /** shop_products row with its embedded product (select `*, products(*)`). */
@@ -130,6 +132,7 @@ export function toStockCatalogueItem(row: ShopProductWithProduct): StockCatalogu
     expires_on: row.expires_on ?? null,
     expiry_qty: row.expiry_qty == null ? null : Number(row.expiry_qty),
     next_expires_on: row.next_expires_on ?? null,
+    sku: row.products?.sku ?? null,
   };
 }
 
@@ -475,3 +478,42 @@ export async function getStockLog(shopId: Uuid, limit = 20): Promise<StockLogEnt
 }
 
 export const getBriefing = (args: ClientRpcArgs<'get_briefing'>) => callRpc('get_briefing', args);
+
+export interface FestivalRow {
+  name: string;
+  name_ta: string | null;
+  name_hi: string | null;
+  festival_date: string;
+}
+
+/** The earliest festival on or after `today` (YYYY-MM-DD), or null. Everyone signed in may read (0011). */
+export async function getNextFestival(today: string): Promise<FestivalRow | null> {
+  const { data, error } = await (
+    supabase as unknown as {
+      from(t: 'festivals'): {
+        select(c: string): {
+          gte(
+            c: string,
+            v: string,
+          ): {
+            order(
+              c: string,
+              o: { ascending: boolean },
+            ): {
+              limit(
+                n: number,
+              ): PromiseLike<{ data: FestivalRow[] | null; error: PgErrorLike | null }>;
+            };
+          };
+        };
+      };
+    }
+  )
+    .from('festivals')
+    .select('name, name_ta, name_hi, festival_date')
+    .gte('festival_date', today)
+    .order('festival_date', { ascending: true })
+    .limit(1);
+  if (error) throw toDbError(error);
+  return data?.[0] ?? null;
+}
