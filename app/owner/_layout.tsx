@@ -19,6 +19,8 @@ import { OwnerDock } from '@/owner/OwnerDock';
 import { HandsFreeHost } from '@/owner/HandsFreeDock';
 import { OwnerOnboarding } from '@/owner/Onboarding';
 import { OwnerScanSheet } from '@/owner/OwnerScanSheet';
+import { SetupFlow } from '@/owner/SetupFlow';
+import { useSetupFlow } from '@/owner/setupFlow';
 import { useOwnerUi } from '@/owner/ownerUi';
 import { VoiceConfirm } from '@/owner/VoiceConfirm';
 import { setOwnerNavigator, setOwnerStockLevels, useOwnerVoice } from '@/owner/ownerVoice';
@@ -140,6 +142,7 @@ export default function OwnerLayout() {
   const t = useT();
   const { width } = useWindowDimensions();
   const desktop = width >= DESKTOP_MIN_WIDTH;
+  const setupOpen = useSetupFlow((s) => s.open);
 
   // Shared by every tab and by the voice loop.
   const catalogueError = useOwnerCatalogue((s) => s.error);
@@ -169,6 +172,8 @@ export default function OwnerLayout() {
   if (shop && shop.settings_available && !shop.onboarded_at) {
     return <OwnerOnboarding initial={ownerLang} />;
   }
+  // Easy setup (after the language screen, or Settings → Run setup again): skippable, full screen.
+  if (setupOpen) return <SetupFlow />;
 
   if (desktop) {
     return (

@@ -14,6 +14,7 @@ import { useBillStore } from '@/owner/billStore';
 import { useAutoStart } from '@/owner/handsFree';
 import { useOwnerVoice } from '@/owner/ownerVoice';
 import { isDemoUpi, isValidUpiVpa, saveOwnerLanguage, saveShopSettings } from '@/owner/settings';
+import { useSetupFlow } from '@/owner/setupFlow';
 import { useSession } from '@/session';
 import {
   BigButton,
@@ -208,6 +209,16 @@ export default function Settings() {
       </Section>
 
       <SpeechSettingsCard />
+
+      <Section icon="sparkle" title={t('settings.setupAgain')} hint={t('settings.setupHint')}>
+        <BigButton
+          label={t('settings.setupAgain')}
+          icon="chevronRight"
+          variant="secondary"
+          onPress={() => useSetupFlow.getState().start(shop?.id ?? null)}
+          testID="settings-setup-again"
+        />
+      </Section>
 
       <Section icon="user" title={t('settings.account')}>
         <Text style={styles.hint}>{t('settings.clearBillsHint')}</Text>

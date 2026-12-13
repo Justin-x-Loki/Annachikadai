@@ -20,6 +20,7 @@ import {
   fonts,
   ms,
 } from '@/ui';
+import { NearbyLine } from '@/customer/NearbyLine';
 import { type MsgKey, t as tr, useT } from '@/lib/i18n';
 
 const BAND_KEY: Record<StockBand, MsgKey> = {
@@ -74,9 +75,19 @@ export interface AnswerCardProps {
   /** "3 pkt" per item that is running low (shop_product_id to text), for "Only 3 pkt left". */
   lowLeft?: Readonly<Record<Uuid, string>>;
   onAdd: (shopProductId: Uuid) => void;
+  /** With both set, an out-of-stock answer shows other shops that have this product. */
+  productId?: Uuid | null;
+  shopId?: Uuid | null;
 }
 
-export function AnswerCard({ answer, liveBands, lowLeft, onAdd }: AnswerCardProps) {
+export function AnswerCard({
+  answer,
+  liveBands,
+  lowLeft,
+  onAdd,
+  productId,
+  shopId,
+}: AnswerCardProps) {
   const t = useT();
   const band = liveBands?.[answer.shop_product_id] ?? answer.stock_band;
   return (
@@ -129,6 +140,9 @@ export function AnswerCard({ answer, liveBands, lowLeft, onAdd }: AnswerCardProp
               );
             })}
           </View>
+        ) : null}
+        {band === 'out_of_stock' && productId && shopId ? (
+          <NearbyLine productId={productId} shopId={shopId} />
         ) : null}
       </Card>
     </FadeIn>

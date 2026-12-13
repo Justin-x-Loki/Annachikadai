@@ -17,11 +17,13 @@ import { indiaToday } from '@shared/lang/dates.ts';
 import { freshStock, stockBand } from '@shared/stock.ts';
 
 import { AnswerCard, BandLabel } from '@/customer/AnswerCard';
+import { BuyAgainCard } from '@/customer/BuyAgainCard';
 import { useCart } from '@/customer/cartStore';
 import { getCatalogue, getShop } from '@/lib/db';
 import { isRawError, logRawError, voiceCallErrorText } from '@/lib/errorText';
 import { lineUnit, unitLabel } from '@/lib/lineQty';
 import { useStockChannel } from '@/lib/realtime';
+import { FestivalCard } from '@/customer/FestivalCard';
 import { invokeVoice, invokeVoiceAudio, ttsLanguage } from '@/lib/voice';
 import {
   BigButton,
@@ -46,6 +48,7 @@ import {
 } from '@/ui';
 import { TalkButton } from '@/voice/TalkButton';
 import { createTts } from '@/voice/tts';
+import { NearbyLine } from '@/customer/NearbyLine';
 import { getUiLanguage, resolveCustomerLanguage, setUiLanguage, t as tr, useT } from '@/lib/i18n';
 
 type Clarification = Extract<Intent, { type: 'ask_clarification' }>;
@@ -297,6 +300,14 @@ export default function ShopScreen() {
             label={t('cust.holdAsk')}
           />
         </FadeIn>
+        <FestivalCard
+          catalogue={catalogue}
+          today={indiaToday()}
+          bandOf={bandOf}
+          lowLeft={lowLeft}
+          onAdd={(c) => cart.getState().add(c, 1)}
+        />
+
         {message ? (
           <FadeIn>
             <View style={styles.bubble}>
@@ -337,6 +348,8 @@ export default function ShopScreen() {
             liveBands={liveBands}
             lowLeft={lowLeft}
             onAdd={addById}
+            productId={byId.get(a.shop_product_id)?.product_id ?? null}
+            shopId={shopId ?? null}
           />
         ))}
 
@@ -376,6 +389,14 @@ export default function ShopScreen() {
             </View>
           ))}
         </Card>
+
+        <BuyAgainCard
+          catalogue={catalogue}
+          today={indiaToday()}
+          bandOf={bandOf}
+          lowLeft={lowLeft}
+          onAdd={(c) => cart.getState().add(c, 1)}
+        />
 
         <SectionTitle
           title={t('cust.allItems')}
@@ -479,6 +500,7 @@ export default function ShopScreen() {
                   disabled={out}
                   onPress={() => cart.getState().add(c, 1)}
                 />
+                {out && shopId ? <NearbyLine productId={c.product_id} shopId={shopId} /> : null}
               </View>
             );
           })}

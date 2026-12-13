@@ -48,6 +48,8 @@ export type StockCatalogueItem = CatalogueItem & {
   expires_on: string | null;
   expiry_qty: number | null;
   next_expires_on: string | null;
+  /** products.sku (already in `products(*)`); optional so hand-built rows need not carry it. */
+  sku?: string | null;
 };
 
 /** shop_products row with its embedded product (select `*, products(*)`). */
@@ -130,6 +132,7 @@ export function toStockCatalogueItem(row: ShopProductWithProduct): StockCatalogu
     expires_on: row.expires_on ?? null,
     expiry_qty: row.expiry_qty == null ? null : Number(row.expiry_qty),
     next_expires_on: row.next_expires_on ?? null,
+    sku: row.products?.sku ?? null,
   };
 }
 
@@ -287,6 +290,38 @@ export async function getCatalogue(shopId: Uuid): Promise<StockCatalogueItem[]> 
   return items;
 }
 
+/**
+ * Customer: products in the signed-in customer's own past orders (any shop), newest first.
+ * RLS (0003) limits customer_orders to the caller's own; cancelled orders are left out.
+ */
+export async function getMyPastPurchases(
+  limit = 40,
+): Promise<{ product_id: Uuid; ordered_at: string }[]> {
+  const { data: auth, error: authError } = await supabase.auth.getUser();
+  if (authError) throw toDbError(authError);
+  const { data, error } = await supabase
+    .from('customer_orders')
+    .select('created_at, status, customer_order_items(shop_products(product_id))')
+    .eq('customer_id', auth.user.id)
+    .neq('status', 'cancelled')
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) throw toDbError(error);
+  type Row = {
+    created_at: string;
+    customer_order_items: { shop_products: { product_id: string } | null }[] | null;
+  };
+  const out: { product_id: Uuid; ordered_at: string }[] = [];
+  for (const o of data as unknown as Row[]) {
+    for (const i of o.customer_order_items ?? []) {
+      if (i.shop_products?.product_id) {
+        out.push({ product_id: i.shop_products.product_id, ordered_at: o.created_at });
+      }
+    }
+  }
+  return out;
+}
+
 /** The signed-in caller's profile row, or null when there is none. */
 export async function getMyProfile(): Promise<Profile | null> {
   const { data: auth, error: authError } = await supabase.auth.getUser();
@@ -421,6 +456,51 @@ export const createProduct = (p: NewProductInput): Promise<CreatedProduct> =>
 export const setProductGtin = (shopProductId: Uuid, gtin: string): Promise<GtinChange> =>
   callRpc('set_product_gtin', { p_shop_product_id: shopProductId, p_gtin: gtin });
 
+/**
+ * Customer: every shop's offer for one product with stock above zero (shop_products and shops are
+ * readable by every signed-in user, 0003). Expiry and test shops are filtered by the caller.
+ */
+export async function getProductOffers(productId: Uuid): Promise<
+  {
+    shop_id: Uuid;
+    shop_name: string;
+    area: string | null;
+    is_test: boolean;
+    price_paise: number;
+    stock: number;
+    expires_on: string | null;
+    expiry_qty: number | null;
+  }[]
+> {
+  const { data, error } = await supabase
+    .from('shop_products')
+    .select('shop_id, price_paise, stock, expires_on, expiry_qty, shops(name, area, is_test)')
+    .eq('product_id', productId)
+    .gt('stock', 0)
+    .limit(50);
+  if (error) throw toDbError(error);
+  type Row = {
+    shop_id: string;
+    price_paise: number;
+    stock: number | string;
+    expires_on: string | null;
+    expiry_qty: number | string | null;
+    shops: { name: string; area: string | null; is_test: boolean } | null;
+  };
+  return (data as unknown as Row[])
+    .filter((r) => r.shops)
+    .map((r) => ({
+      shop_id: r.shop_id,
+      shop_name: r.shops!.name,
+      area: r.shops!.area,
+      is_test: r.shops!.is_test,
+      price_paise: r.price_paise,
+      stock: Number(r.stock),
+      expires_on: r.expires_on ?? null,
+      expiry_qty: r.expiry_qty == null ? null : Number(r.expiry_qty),
+    }));
+}
+
 export interface StockLogEntry {
   id: Uuid;
   shop_product_id: Uuid;
@@ -461,3 +541,42 @@ export async function getStockLog(shopId: Uuid, limit = 20): Promise<StockLogEnt
 }
 
 export const getBriefing = (args: ClientRpcArgs<'get_briefing'>) => callRpc('get_briefing', args);
+
+export interface FestivalRow {
+  name: string;
+  name_ta: string | null;
+  name_hi: string | null;
+  festival_date: string;
+}
+
+/** The earliest festival on or after `today` (YYYY-MM-DD), or null. Everyone signed in may read (0011). */
+export async function getNextFestival(today: string): Promise<FestivalRow | null> {
+  const { data, error } = await (
+    supabase as unknown as {
+      from(t: 'festivals'): {
+        select(c: string): {
+          gte(
+            c: string,
+            v: string,
+          ): {
+            order(
+              c: string,
+              o: { ascending: boolean },
+            ): {
+              limit(
+                n: number,
+              ): PromiseLike<{ data: FestivalRow[] | null; error: PgErrorLike | null }>;
+            };
+          };
+        };
+      };
+    }
+  )
+    .from('festivals')
+    .select('name, name_ta, name_hi, festival_date')
+    .gte('festival_date', today)
+    .order('festival_date', { ascending: true })
+    .limit(1);
+  if (error) throw toDbError(error);
+  return data?.[0] ?? null;
+}

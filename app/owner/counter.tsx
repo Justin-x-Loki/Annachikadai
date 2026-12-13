@@ -19,9 +19,11 @@ import { useShopStock } from '@/lib/realtime';
 import { BILL_NOS, billTotalPaise } from '@/owner/applyIntents';
 import { useBillStore } from '@/owner/billStore';
 import { BriefingCard } from '@/owner/BriefingCard';
+import { FestivalBanner } from '@/owner/FestivalBanner';
 import { selectPlayedToday, useBriefingStore } from '@/owner/briefingStore';
 import { useOwnerCatalogue } from '@/owner/catalogueStore';
 import { useCloseFlow } from '@/owner/closeFlow';
+import { FirstRunGuide } from '@/owner/FirstRunGuide';
 import { ItemSearch } from '@/owner/ItemSearch';
 import { maybeAutoStart, useHandsFree } from '@/owner/handsFree';
 import { applyTapIntents, useOwnerVoice } from '@/owner/ownerVoice';
@@ -532,7 +534,9 @@ export default function Counter() {
           {moreBlock}
         </View>
         <View style={styles.colSide}>
+          <FestivalBanner shopId={shopId} />
           {feedbackBanner}
+          <FirstRunGuide shopId={shopId} />
           {shopId ? (
             <BriefingCard
               shopId={shopId}
@@ -555,6 +559,7 @@ export default function Counter() {
       contentContainerStyle={styles.scroll}
       keyboardShouldPersistTaps="handled"
     >
+      <FestivalBanner shopId={shopId} />
       {shopId ? (
         playedToday || openNos.length > 0 ? (
           <BriefingCard shopId={shopId} open={false} onToggle={() => {}} row />
@@ -569,6 +574,7 @@ export default function Counter() {
 
       {feedbackBanner}
       {prompts}
+      <FirstRunGuide shopId={shopId} />
 
       <View style={styles.switcherRow}>
         {switcher}
