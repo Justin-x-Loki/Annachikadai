@@ -445,6 +445,26 @@ export default function Counter() {
     </View>
   );
 
+  // Add item: sits beside the bill switcher so it is reachable without scrolling.
+  const addButton = (
+    <PressableScale
+      accessibilityRole="button"
+      accessibilityLabel={t('counter.addItem')}
+      accessibilityState={{ expanded: adding }}
+      onPress={() => setAdding((a) => !a)}
+      style={[styles.addBtn, adding && styles.addBtnOn]}
+      testID="add-item"
+    >
+      <Icon
+        name={adding ? 'x' : 'cart'}
+        size={20}
+        color={colors.primaryDark}
+        strokeWidth={2.5}
+      />
+      <Text style={styles.addText}>{adding ? t('common.done') : t('counter.addItem')}</Text>
+    </PressableScale>
+  );
+
   // Typed command: always on screen, the fallback when voice fails.
   const typedRow = (
     <View style={[styles.inputRow, shadow.sm]}>
@@ -532,7 +552,9 @@ export default function Counter() {
                 {t.n('counter.lineItems1', 'counter.lineItemsN', itemCount)}
               </Text>
             ) : null}
+            {addButton}
           </View>
+          {adding ? <ItemSearch variant="panel" autoFocus /> : null}
           {prompts}
           {typedRow}
           {billCard}
@@ -578,30 +600,14 @@ export default function Counter() {
       ) : null}
 
       {feedbackBanner}
-      {prompts}
-      <FirstRunGuide shopId={shopId} />
-
       <View style={styles.switcherRow}>
         {switcher}
-        <PressableScale
-          accessibilityRole="button"
-          accessibilityLabel={t('counter.addItem')}
-          accessibilityState={{ expanded: adding }}
-          onPress={() => setAdding((a) => !a)}
-          style={[styles.addBtn, adding && styles.addBtnOn]}
-          testID="add-item"
-        >
-          <Icon
-            name={adding ? 'x' : 'cart'}
-            size={20}
-            color={colors.primaryDark}
-            strokeWidth={2.5}
-          />
-          <Text style={styles.addText}>{adding ? t('common.done') : t('counter.addItem')}</Text>
-        </PressableScale>
+        {addButton}
       </View>
       {adding ? <ItemSearch variant="panel" autoFocus /> : null}
       {typedRow}
+      {prompts}
+      <FirstRunGuide shopId={shopId} />
 
       {billCard}
       {moreBlock}
