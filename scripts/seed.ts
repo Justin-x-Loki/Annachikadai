@@ -19,6 +19,10 @@ import {
   DEMO_SHOP_IDS,
   DEMO_SHOPS,
   buildExpiries,
+  buildDistributorProducts,
+  DEMO_DISTRIBUTOR,
+  DEMO_DISTRIBUTOR_ID,
+  DEMO_SHOP_DISTRIBUTORS,
   HISTORY_DAYS,
   PRODUCTS,
 } from '../supabase/seed/index.ts';
@@ -403,6 +407,68 @@ async function seedOwners() {
   }
 }
 
+const isMissingSupply = (e: { code?: string; message: string } | null) =>
+  !!e && (e.code === '42P01' || e.code === 'PGRST205' || /distributor|supply_orders/.test(e.message));
+
+/**
+ * Distributor mode (0023): the demo distributor, its link to every demo shop and its price list,
+ * plus a demo login (same password as the owners). Skipped on a database without 0023.
+ */
+async function seedDistributor(productIds: Map<string, string>) {
+  const { error: dErr } = await db.from('distributors').upsert(DEMO_DISTRIBUTOR, { onConflict: 'id' });
+  if (isMissingSupply(dErr)) {
+    console.warn('  distributors: table not found. Apply migration 0023, then run the seed again. Skipped.');
+    return;
+  }
+  fail('upsert distributors', dErr);
+  const { error: lErr } = await db
+    .from('shop_distributors')
+    .upsert(DEMO_SHOP_DISTRIBUTORS, { onConflict: 'shop_id,distributor_id' });
+  fail('upsert shop_distributors', lErr);
+  const prices = buildDistributorProducts().map((p) => ({
+    distributor_id: DEMO_DISTRIBUTOR_ID,
+    product_id: productIds.get(p.sku)!,
+    price_paise: p.price_paise,
+    active: true,
+  }));
+  for (let i = 0; i < prices.length; i += 500) {
+    const { error } = await db
+      .from('distributor_products')
+      .upsert(prices.slice(i, i + 500), { onConflict: 'distributor_id,product_id' });
+    fail('upsert distributor_products', error);
+  }
+  bump('distributor prices', 0, prices.length);
+
+  const email = `${emailPrefix}-distributor@annachikadai.test`.toLowerCase();
+  const display_name = `${DEMO_DISTRIBUTOR.name} (demo distributor)`;
+  const app_metadata = { role: 'distributor', distributor_id: DEMO_DISTRIBUTOR_ID };
+  const found = await findUserByEmail(email);
+  let userId: string;
+  if (!found) {
+    const { data, error } = await db.auth.admin.createUser({
+      email, password: ownerPassword, email_confirm: true, app_metadata, user_metadata: { display_name },
+    });
+    fail(`create user ${email}`, error);
+    userId = data.user.id;
+    bump('distributor users', 1, 0);
+  } else {
+    userId = found.id;
+    const metaOk = found.app_metadata.role === 'distributor' && found.app_metadata.distributor_id === DEMO_DISTRIBUTOR_ID;
+    if (!metaOk || !(await passwordWorks(email))) {
+      const { error } = await db.auth.admin.updateUserById(userId, {
+        password: ownerPassword, email_confirm: true, app_metadata, user_metadata: { display_name },
+      });
+      fail(`update user ${email}`, error);
+      bump('distributor users', 0, 1);
+    }
+  }
+  const { error: pErr } = await db.from('profiles').upsert(
+    { user_id: userId, role: 'distributor', shop_id: null, distributor_id: DEMO_DISTRIBUTOR_ID, display_name },
+    { onConflict: 'user_id' },
+  );
+  fail('upsert distributor profile', pErr);
+}
+
 async function resetDemoData() {
   // Safety: never touch is_test shops (demo shops are is_test = false by construction).
   const { data: shops, error } = await db.from('shops').select('id, is_test').in('id', [...DEMO_SHOP_IDS]);
@@ -419,6 +485,16 @@ async function resetDemoData() {
     console.log(`  reset: deleted ${count ?? 0} ${label}`);
   };
   await del('stock_movements', 'stock_movements', (q) => q.in('shop_id', ids));
+  {
+    // Distributor mode (0023): supply orders of the demo shops, and their last buying prices.
+    const { error: e } = await db.from('supply_orders').delete().in('shop_id', ids);
+    if (!isMissingSupply(e)) {
+      fail('delete supply_orders', e);
+      const { error: c } = await db.from('shop_products').update({ cost_paise: null }).in('shop_id', ids);
+      fail('reset cost_paise', c);
+      console.log('  reset: deleted supply orders');
+    }
+  }
   await del('bills (+items)', 'bills', (q) => q.in('shop_id', ids));
   await del('customer_orders (+items)', 'customer_orders', (q) => q.in('shop_id', ids));
   await del('learned aliases', 'aliases', (q) => q.in('shop_id', ids));
@@ -435,6 +511,7 @@ async function main() {
   await seedSalesHistory(productIds);
   await seedYesterdayBills(productIds);
   await seedOwners();
+  await seedDistributor(productIds);
   let changes = 0;
   for (const [k, v] of Object.entries(summary)) {
     if (k.includes('(+') || k === 'learned aliases' || k === 'stock_movements') continue;

@@ -176,7 +176,7 @@ export const AddProductIntent = z.object({
   gtin: GtinSchema.optional(),
 });
 
-export const SCREENS = ['counter', 'orders', 'stock', 'settings'] as const;
+export const SCREENS = ['counter', 'orders', 'stock', 'settings', 'supply'] as const;
 /** Owner: go to a screen ("stock kaattu", "orders dikhao", "open settings", "bill screen"). */
 export const NavigateIntent = z.object({
   type: z.literal('navigate'),

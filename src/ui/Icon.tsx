@@ -203,6 +203,14 @@ const ICONS = {
       <Line x1={3} y1={10} x2={21} y2={10} />
     </>
   ),
+  truck: (
+    <>
+      <Rect x={1.5} y={5} width={13} height={11} rx={1.5} />
+      <Path d="M14.5 9h4l3 3.5V16h-7z" />
+      <Circle cx={6} cy={18} r={2} />
+      <Circle cx={18} cy={18} r={2} />
+    </>
+  ),
   minus: <Line x1={5} y1={12} x2={19} y2={12} />,
   play: <Path d="M7 4.5v15l12-7.5z" />,
   stop: <Rect x={6} y={6} width={12} height={12} rx={2} />,

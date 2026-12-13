@@ -30,6 +30,7 @@ import { buildEcho, clarifyText, languageOf } from './echo-text.ts';
 import { cardAnswer, cardValuesOnly, resolveCardUpdate, resolveNewItem, resolveNewItemAnswer, detectNewItem } from './new-item.ts';
 import { sameName } from './alt-rank.ts';
 import { scanBillIntents, scanBillSafe } from './scan-bill.ts';
+import { stripSendWords, supplyIntents } from './supply.ts';
 import { applyScanBarcode, bindScanPrices, capScanQuestions, isScanChatter, extractOrdinal, prepareScan, scanIntents } from './scan.ts';
 import { fastPathCalls, unsupportedKind, unsupportedReply } from './fastpath.ts';
 import { callLlm, LlmError, type LlmResult } from './llm.ts';
@@ -112,7 +113,7 @@ export interface PipelineResult {
     /** Finale: what the request's barcode did. */
     barcode?: { status: 'invalid' | 'unused' | 'hit' | 'unknown' | 'conflict'; gtin?: string; shop_product_id?: string; lookup?: 'used' | 'none'; new_item?: true };
     /** Scan-fix: the request came from the open "Scan item" sheet (context.mode 'scan'). */
-    scan?: { dropped: string[]; target?: 'stock' | 'bill'; new_item?: 'empty' | 'llm' | 'fallback' };
+    scan?: { dropped: string[]; target?: 'stock' | 'bill' | 'supply'; new_item?: 'empty' | 'llm' | 'fallback' };
   };
 }
 
@@ -270,7 +271,8 @@ export async function runPipeline(args: {
   const { client, userId, env, request: req } = args;
   const t0 = args.startedAt ?? performance.now();
   if (!UUID.test(req.shop_id)) throw new VoiceHttpError('bad_request', 'shop_id must be a UUID', 400);
-  const imageBase64 = req.image_base64 ? stripDataUrl(req.image_base64) : null;
+  // Distributor mode (0023): the Supply screen never reads a photo.
+  const imageBase64 = req.image_base64 && req.context.mode !== 'supply' ? stripDataUrl(req.image_base64) : null;
   if (imageBase64 && base64ByteLength(imageBase64) > MAX_IMAGE_BYTES) throw new VoiceHttpError('bad_request', 'image_too_large: image must be at most 1.5 MB', 400);
 
   // Cold-cache policy: STT does NOT wait for a cold catalogue (that would serialise the two slowest
@@ -417,16 +419,20 @@ export async function runPipeline(args: {
   const tMatch = performance.now();
   const today = req.today ?? indiaToday();
   // Scan-fix: speech from the open "Scan item" sheet is stock intake only (scan.ts).
-  const scan = req.mode === 'owner' && req.context.mode === 'scan';
-  const gtin = req.mode === 'owner' && req.barcode ? normalizeGtin(req.barcode) : null;
+  // Distributor mode (0023): the Supply screen reads like the scan sheet (quantity lines, no model),
+  // without barcode / photo / new item / rate, and "send" ends the order (supply.ts).
+  const supply = req.mode === 'owner' && req.context.mode === 'supply';
+  const scan = req.mode === 'owner' && (req.context.mode === 'scan' || supply);
+  const sent = supply ? stripSendWords(transcript) : { text: transcript, send: false };
+  const gtin = req.mode === 'owner' && req.barcode && !supply ? normalizeGtin(req.barcode) : null;
   // Speech-to-text echoed our keyterm hints back ("Parle-G, Gold Winner, Idhayam, …"): nothing was said.
   const echoed = isKeytermEcho(transcript, [...buildKeyterms(warm?.brands ?? []), ...shop.brands]);
   // Scan follow-up: "the first one" picks a chip of the question on screen, it is never an item.
   // "rendavadhu bill" / "doosra bill" name a bill, not a chip: bill references are read first.
-  const ord = scan && !echoed ? extractOrdinal(normaliseBillRefs(transcript)) : { text: transcript, ordinal: null };
+  const ord = scan && !echoed ? extractOrdinal(normaliseBillRefs(sent.text)) : { text: transcript, ordinal: null };
   const pending = scan ? req.context.pending : undefined;
   // Scan to bill: the sheet opened from the counter's camera. Only the barcode's item is ever added.
-  const scanTarget = scan ? (req.context.scan_target ?? 'stock') : null;
+  const scanTarget = scan && !supply ? (req.context.scan_target ?? 'stock') : null;
   const earlyLanguage: Language = req.ui_language ?? languageOf(stt?.value.language) ?? req.language_hint ?? 'en';
   // Voice new item: a new-item card is open in the app (context.new_item: `ask` = the field the card
   // asked for by voice, `values` = the card's current values). Not in the bill sheet (no cards
@@ -443,7 +449,7 @@ export async function runPipeline(args: {
   //    ten rupees, totally ten quantity", "100 g", "expiry next month") fills the card through the
   //    new-item extraction (model with code checks, deterministic fallback): one merged add_product;
   //  - anything else is read as usual.
-  const cardCtx = req.mode === 'owner' && !echoed && !imageBase64 && transcript && scanTarget !== 'bill' ? req.context.new_item : undefined;
+  const cardCtx = req.mode === 'owner' && !supply && !echoed && !imageBase64 && transcript && scanTarget !== 'bill' ? req.context.new_item : undefined;
   const cardOpen = cardCtx && (cardCtx.ask !== undefined || cardCtx.values !== undefined) ? cardCtx : undefined;
   const cardFresh = cardOpen ? detectNewItem(scan ? ord.text : transcript, { strict: !scan }) : null;
   const cardGtin = cardOpen?.values?.gtin ? normalizeGtin(cardOpen.values.gtin) : null;
@@ -863,6 +869,8 @@ export async function runPipeline(args: {
     }
   }
 
+  if (supply) intents = supplyIntents(intents, replyLanguage, { send: sent.send, transcript }, validated.notes);
+
   return finish({
     intents,
     notes: validated.notes,
@@ -873,7 +881,7 @@ export async function runPipeline(args: {
     attempts: llm?.attempts ?? [],
     rescue: digest !== undefined,
     barcode: barcodeDebug,
-    scanDebug: prep ? { dropped: prep.dropped } : undefined,
+    scanDebug: prep ? { dropped: prep.dropped, ...(supply ? { target: 'supply' as const } : {}) } : undefined,
     vision: vision && vision.status !== 'skipped' ? { status: vision.status, read: vision.read, model: vision.model, attempts: vision.attempts, shop_product_id: vision.shop_product_id } : undefined,
     replyLanguage,
   });

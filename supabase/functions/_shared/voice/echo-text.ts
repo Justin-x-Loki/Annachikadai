@@ -48,7 +48,7 @@ interface Words {
   /** A new-item card whose first alternative is an item of the same name. */
   already: (label: string) => string;
   packets: (n: number) => string;
-  screen: Record<'counter' | 'orders' | 'stock' | 'settings', string>;
+  screen: Record<'counter' | 'orders' | 'stock' | 'settings' | 'supply', string>;
   expired_head: string;
   expiring_head: string;
   expiring_none: string;
@@ -88,7 +88,7 @@ const WORDS: Record<Language, Words> = {
     is_this: (label) => `Is this ${label}?`,
     already: (label) => `Already in your shop: ${label}. Add stock to it, or confirm to create a new item.`,
     packets: (n) => `${n} ${n === 1 ? 'packet' : 'packets'}`,
-    screen: { counter: 'Opening the counter', orders: 'Opening orders', stock: 'Opening stock', settings: 'Opening settings' },
+    screen: { counter: 'Opening the counter', orders: 'Opening orders', stock: 'Opening stock', settings: 'Opening settings', supply: 'Opening supply' },
     expired_head: 'Already expired',
     expiring_head: 'Expiring soon',
     expiring_none: 'Nothing expires in the next 7 days',
@@ -126,7 +126,7 @@ const WORDS: Record<Language, Words> = {
     is_this: (label) => `இது ${label} ஆ?`,
     already: (label) => `ஏற்கனவே உங்க கடையில இருக்கு: ${label}. அதுக்கு ஸ்டாக் சேருங்க, இல்லை புது பொருளா சேர்க்க உறுதி செய்யுங்க.`,
     packets: (n) => `${n} பாக்கெட்`,
-    screen: { counter: 'பில் திரை திறக்கிறேன்', orders: 'ஆர்டர்கள் திறக்கிறேன்', stock: 'ஸ்டாக் திறக்கிறேன்', settings: 'செட்டிங்ஸ் திறக்கிறேன்' },
+    screen: { counter: 'பில் திரை திறக்கிறேன்', orders: 'ஆர்டர்கள் திறக்கிறேன்', stock: 'ஸ்டாக் திறக்கிறேன்', settings: 'செட்டிங்ஸ் திறக்கிறேன்', supply: 'சப்ளை திறக்கிறேன்' },
     expired_head: 'ஏற்கனவே காலாவதி ஆனது',
     expiring_head: 'சீக்கிரம் காலாவதி ஆகுது',
     expiring_none: 'அடுத்த 7 நாளில் எதுவும் காலாவதி ஆகவில்லை',
@@ -164,7 +164,7 @@ const WORDS: Record<Language, Words> = {
     is_this: (label) => `क्या यह ${label} है?`,
     already: (label) => `आपकी दुकान में पहले से है: ${label}. उसमें स्टॉक जोड़िए, या नया आइटम बनाने के लिए कन्फर्म कीजिए।`,
     packets: (n) => `${n} पैकेट`,
-    screen: { counter: 'बिल स्क्रीन खोल रहा हूँ', orders: 'ऑर्डर खोल रहा हूँ', stock: 'स्टॉक खोल रहा हूँ', settings: 'सेटिंग्स खोल रहा हूँ' },
+    screen: { counter: 'बिल स्क्रीन खोल रहा हूँ', orders: 'ऑर्डर खोल रहा हूँ', stock: 'स्टॉक खोल रहा हूँ', settings: 'सेटिंग्स खोल रहा हूँ', supply: 'सप्लाई खोल रहा हूँ' },
     expired_head: 'एक्सपायर हो चुके',
     expiring_head: 'जल्द एक्सपायर होंगे',
     expiring_none: 'अगले 7 दिन में कुछ एक्सपायर नहीं हो रहा',
@@ -186,6 +186,7 @@ export type ClarifyKind =
   | 'which' | 'repeat' | 'quantity' | 'price' | 'name' | 'scan_qty' | 'scan_big' | 'scan_which' | 'scan_only' | 'scan_one'
   | 'scan_which_new' | 'scan_hint' | 'scan_bill_qty' | 'scan_bill_point' | 'scan_bill_unknown' | 'scan_bill_only'
   | 'scan_linked' | 'scan_stock_bill' | 'voice_expiry' | 'voice_offer'
+  | 'supply_qty' | 'supply_big' | 'supply_which' | 'supply_only' | 'supply_one'
   | 'remove_what' | 'remove_which' | 'remove_qty' | 'remove_absent' | 'remove_empty'
   | 'packets' | 'which_pack' | 'which_oil';
 
@@ -209,6 +210,11 @@ const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
     scan_bill_only: 'Scan an item and say how many. Close the camera to close the bill or take payment.',
     scan_linked: 'This barcode is already saved for this item. How many came in?',
     scan_stock_bill: 'This camera is for receiving stock. To add to a bill, open the camera from the bill page.',
+    supply_qty: 'How many to order?',
+    supply_big: 'That is a big order. Tap the item to confirm, or say the quantity again.',
+    supply_which: "Which one is it? Say the item name again if it is not in the list.",
+    supply_only: "Say the items to order and how many, then say 'send'.",
+    supply_one: 'Say one item at a time, and how many to order.',
     voice_expiry: 'To set an expiry date, say it when stock comes in, or use the Stock screen.',
     voice_offer: 'Discounts, offers and damaged stock are not supported by voice yet. Nothing was added.',
     remove_what: 'Remove what? Say the item name, “last item cancel” or “bill cancel”. Nothing was changed.',
@@ -239,6 +245,11 @@ const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
     scan_bill_only: 'பொருளை ஸ்கேன் பண்ணி எத்தனைன்னு சொல்லுங்க. பில் முடிக்க, பணம் வாங்க கேமராவை மூடுங்க.',
     scan_linked: 'இந்த பார்கோடு ஏற்கனவே இந்த பொருளுக்கு சேமிச்சாச்சு. எத்தனை வந்திருக்கு?',
     scan_stock_bill: 'இந்த கேமரா ஸ்டாக் வரவுக்கு. பில்லில் சேர்க்க, பில் பக்கத்திலிருந்து கேமராவைத் திறங்க.',
+    supply_qty: 'எத்தனை வேணும்?',
+    supply_big: 'பெரிய ஆர்டரா இருக்கு. சரின்னா பொருளைத் தொடுங்க, இல்லை அளவை மறுபடி சொல்லுங்க.',
+    supply_which: 'இதுல எது? லிஸ்ட்ல இல்லைன்னா பெயரை மறுபடி சொல்லுங்க.',
+    supply_only: "ஆர்டர் பண்ண வேண்டிய பொருளும் எத்தனைன்னும் சொல்லுங்க, அப்புறம் 'அனுப்பு'ன்னு சொல்லுங்க.",
+    supply_one: 'ஒரு நேரத்துல ஒரு பொருள் சொல்லுங்க, எத்தனை வேணும்னும் சொல்லுங்க.',
     voice_expiry: 'காலாவதி தேதியை ஸ்டாக் வரும்போதே சொல்லுங்க, இல்லை ஸ்டாக் திரையில போடுங்க.',
     voice_offer: 'தள்ளுபடி, ஆஃபர், சேதமான ஸ்டாக் இன்னும் குரல் வழியா செய்ய முடியாது. எதுவும் சேர்க்கல.',
     remove_what: 'எதை எடுக்கணும்? பொருளின் பெயர், “last item cancel” இல்லை “bill cancel”னு சொல்லுங்க. எதுவும் மாறல.',
@@ -269,6 +280,11 @@ const CLARIFY: Record<Language, Record<ClarifyKind, string>> = {
     scan_bill_only: 'आइटम स्कैन करके कितने बोलिए। बिल बंद करने या पैसे लेने के लिए कैमरा बंद कीजिए।',
     scan_linked: 'यह बारकोड पहले से इसी आइटम के लिए सेव है। कितने आए?',
     scan_stock_bill: 'यह कैमरा स्टॉक आने के लिए है। बिल में जोड़ने के लिए बिल पेज से कैमरा खोलिए।',
+    supply_qty: 'कितने मँगवाने हैं?',
+    supply_big: 'यह बड़ी संख्या है। सही है तो सामान दबाइए, या मात्रा फिर से बोलिए।',
+    supply_which: 'इनमें से कौन सा? लिस्ट में नहीं है तो नाम फिर से बोलिए।',
+    supply_only: "मँगवाने वाला सामान और कितना, बोलिए, फिर 'भेजो' बोलिए।",
+    supply_one: 'एक बार में एक सामान बोलिए, और कितने मँगवाने हैं।',
     voice_expiry: 'एक्सपायरी डेट स्टॉक आते समय बोलिए, या स्टॉक स्क्रीन पर डालिए।',
     voice_offer: 'छूट, ऑफ़र और खराब माल अभी आवाज़ से नहीं होता। कुछ नहीं जोड़ा।',
     remove_what: 'क्या हटाना है? आइटम का नाम, “last item cancel” या “bill cancel” बोलिए। कुछ नहीं बदला।',

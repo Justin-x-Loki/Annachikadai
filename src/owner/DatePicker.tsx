@@ -11,6 +11,10 @@ import { colors, fonts, fontSize, Icon, PressableScale, radius, shadow, space } 
 export interface DatePickerProps {
   value: string;
   max: string;
+  /** Days before this cannot be picked (supply ETA: from today). */
+  min?: string;
+  /** The day ringed as "today" (default: max, the Bills tab's today). */
+  today?: string;
   locale: string;
   onPick(day: string): void;
   onClose(): void;
@@ -34,7 +38,7 @@ export function monthGrid(first: string): string[] {
   return Array.from({ length: 42 }, (_, i) => addDaysYmd(start, i));
 }
 
-export function DatePicker({ value, max, locale, onPick, onClose }: DatePickerProps) {
+export function DatePicker({ value, max, min, today: todayYmd, locale, onPick, onClose }: DatePickerProps) {
   const t = useT();
   const [month, setMonth] = useState(() => monthOf(value));
 
@@ -90,9 +94,9 @@ export function DatePicker({ value, max, locale, onPick, onClose }: DatePickerPr
           <View style={styles.grid}>
             {days.map((d) => {
               const inMonth = d.slice(0, 7) === month.slice(0, 7);
-              const future = d > max;
+              const future = d > max || (min !== undefined && d < min);
               const selected = d === value;
-              const today = d === max;
+              const today = d === (todayYmd ?? max);
               return (
                 <Pressable
                   key={d}

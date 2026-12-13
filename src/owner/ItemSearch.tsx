@@ -29,9 +29,12 @@ export interface ItemSearchProps {
   autoFocus?: boolean;
   /** Called after an item was added (the phone panel closes itself). */
   onAdded?(item: CatalogueItem): void;
+  /** When set, a picked item goes here instead of onto the active bill (Supply screen). */
+  onPick?(item: CatalogueItem): void;
+  placeholder?: string;
 }
 
-export function ItemSearch({ variant = 'panel', inputRef, autoFocus, onAdded }: ItemSearchProps) {
+export function ItemSearch({ variant = 'panel', inputRef, autoFocus, onAdded, onPick, placeholder }: ItemSearchProps) {
   const catalogue = useOwnerCatalogue((s) => s.items);
   const [query, setQuery] = useState('');
   const bar = variant === 'bar';
@@ -46,6 +49,11 @@ export function ItemSearch({ variant = 'panel', inputRef, autoFocus, onAdded }: 
   }, [catalogue, query, bar]);
 
   const add = (item: CatalogueItem) => {
+    if (onPick) {
+      onPick(item);
+      setQuery('');
+      return;
+    }
     applyTapIntents([
       {
         type: 'add_items',
@@ -73,7 +81,7 @@ export function ItemSearch({ variant = 'panel', inputRef, autoFocus, onAdded }: 
           value={query}
           onChangeText={setQuery}
           onSubmitEditing={() => matches[0] && add(matches[0])}
-          placeholder={t('search.itemOrSku')}
+          placeholder={placeholder ?? t('search.itemOrSku')}
           placeholderTextColor={colors.textMuted}
           style={styles.input}
           autoFocus={autoFocus}

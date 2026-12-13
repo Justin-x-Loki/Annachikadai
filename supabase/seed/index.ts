@@ -17,3 +17,11 @@ export type { SeedAlias, SeedProduct, SeedShop, SeedShopProduct } from './types.
 export { hash32, normalisePhrase } from './util.ts';
 export { EXPIRY_CANDIDATES, EXPIRY_OFFSETS, addDaysIso, buildExpiries } from './expiry.ts';
 export type { SeedExpiry } from './expiry.ts';
+export {
+  DEMO_DISTRIBUTOR,
+  DEMO_DISTRIBUTOR_ID,
+  DEMO_SHOP_DISTRIBUTORS,
+  buildDistributorProducts,
+  distributorPricePaise,
+} from './distributors.ts';
+export type { SeedDistributorProduct } from './distributors.ts';

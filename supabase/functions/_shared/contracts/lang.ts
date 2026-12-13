@@ -50,7 +50,7 @@ export type Command =
   | { kind: 'mark_paid'; mode: PaymentMode; inferred: boolean }
   | { kind: 'briefing'; action: 'play' | 'stop' }
   /** Round 4 (owner): "stock kaattu", "orders dikhao", "open settings", "bill screen". */
-  | { kind: 'navigate'; screen: 'counter' | 'orders' | 'stock' | 'settings' }
+  | { kind: 'navigate'; screen: 'counter' | 'orders' | 'stock' | 'settings' | 'supply' }
   /** Round 4 (owner): "enna expire aagudhu", "kya expire ho raha hai", "what is expiring". */
   | { kind: 'query_expiring' }
   /** "Bill 1 total evlo" (read only; null = the active bill). */

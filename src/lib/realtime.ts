@@ -6,12 +6,14 @@
 import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type { CustomerOrder, CustomerOrderItem, OrderStatus, StockBand, Uuid } from '@shared/contracts/types.ts';
+import type { CustomerOrder, CustomerOrderItem, OrderStatus, StockBand, SupplyOrder, Uuid } from '@shared/contracts/types.ts';
 import { indiaToday } from '@shared/lang/dates.ts';
 import { freshStock, stockBand, type DatedStock } from '@shared/stock.ts';
 
 import type { Database } from './database.types.ts';
 import { supabase } from './supabase.ts';
+import { mergeSupplyOrder, toSupplyOrder, type SupplyOrderRow } from './supply.ts';
+import { getSupplyOrder } from './supplyDb.ts';
 
 type OrderRow = Database['public']['Tables']['customer_orders']['Row'];
 type OrderItemRow = Database['public']['Tables']['customer_order_items']['Row'];
@@ -447,4 +449,76 @@ export function expiryFields(r: ExpiryFields): ExpiryFields {
   if (r.expiry_qty !== undefined) out.expiry_qty = r.expiry_qty === null ? null : Number(r.expiry_qty);
   if (r.next_expires_on !== undefined) out.next_expires_on = r.next_expires_on;
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Distributor mode (0023): supply orders, live for both sides
+// ---------------------------------------------------------------------------
+
+export interface SupplyOrdersResult {
+  orders: SupplyOrder[];
+  loading: boolean;
+  error: string | null;
+  refetch(): Promise<void>;
+  /** Apply a known change at once (an RPC result), without waiting for Realtime. */
+  put(order: SupplyOrder): void;
+}
+
+/**
+ * `side`: 'shop' (owner: filter shop_id) or 'distributor' (filter distributor_id). `load` returns the
+ * full list for the screen; Realtime rows (no items) are merged and their lines fetched once.
+ */
+export function useSupplyOrders(side: 'shop' | 'distributor', id: Uuid | null, load: () => Promise<SupplyOrder[]>, extraKey = ''): SupplyOrdersResult {
+  const seq = useRef(0);
+  const key = id ? `${side}:${id}:${extraKey}` : null;
+  const [state, setState] = useState<{ key: string | null; orders: SupplyOrder[]; loaded: boolean; error: string | null }>({
+    key: null,
+    orders: [],
+    loaded: false,
+    error: null,
+  });
+
+  const doLoad = useCallback(async () => {
+    if (!key) return;
+    const mine = ++seq.current;
+    try {
+      const orders = await load();
+      if (mine === seq.current) setState({ key, orders, loaded: true, error: null });
+    } catch (e) {
+      if (mine === seq.current) setState((s) => ({ ...s, key, loaded: true, error: e instanceof Error ? e.message : String(e) }));
+    }
+    // `load` is rebuilt by callers each render; the key carries what matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+
+  const put = useCallback((order: SupplyOrder) => {
+    setState((s) => ({ ...s, orders: mergeSupplyOrder(s.orders, order) }));
+  }, []);
+
+  const onChange = useCallback((change: Change) => {
+    if (change.eventType === 'DELETE') {
+      const gone = (change.old as { id?: string }).id;
+      if (gone) setState((s) => ({ ...s, orders: s.orders.filter((o) => o.id !== gone) }));
+      return;
+    }
+    const row = change.new as unknown as SupplyOrderRow;
+    setState((s) => ({ ...s, orders: mergeSupplyOrder(s.orders, toSupplyOrder(row)) }));
+    void getSupplyOrder(row.id)
+      .then((full) => {
+        if (full) setState((s) => ({ ...s, orders: mergeSupplyOrder(s.orders, full) }));
+      })
+      .catch(() => {});
+  }, []);
+
+  const column = side === 'shop' ? 'shop_id' : 'distributor_id';
+  const refetch = useLive({ key, table: 'supply_orders', filter: `${column}=eq.${id}`, load: doLoad, onChange });
+
+  const current = state.key === key;
+  return {
+    orders: current ? state.orders : [],
+    loading: key !== null && !(current && state.loaded),
+    error: current ? state.error : null,
+    refetch,
+    put,
+  };
 }

@@ -8,8 +8,10 @@ export const VoiceModeSchema = z.enum(['owner', 'customer']);
 export type VoiceMode = z.infer<typeof VoiceModeSchema>;
 
 /** Owner: which screen the speech came from. 'scan' = the "Scan item" camera sheet is open (stock
- *  intake only: the server never returns a bill intent, see voice/scan.ts). Absent = the counter. */
-export const VoiceScreenModeSchema = z.enum(['counter', 'scan']);
+ *  intake only: the server never returns a bill intent, see voice/scan.ts). 'supply' = the Supply
+ *  screen (distributor orders, 0023: quantity lines and "send" only, voice/supply.ts). Absent = the
+ *  counter. */
+export const VoiceScreenModeSchema = z.enum(['counter', 'scan', 'supply']);
 
 export const VoiceContextSchema = z.object({
   /** Scan-fix: 'scan' while the camera sheet is open. Older servers ignore it (the schema is not strict). */

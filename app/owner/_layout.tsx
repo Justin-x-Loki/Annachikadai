@@ -186,6 +186,7 @@ export default function OwnerLayout() {
               <Tabs.Screen name="orders" />
               <Tabs.Screen name="stock" />
               <Tabs.Screen name="bills" />
+              <Tabs.Screen name="supply" />
               <Tabs.Screen name="settings" />
             </Tabs>
           </View>
@@ -269,6 +270,14 @@ export default function OwnerLayout() {
             tabBarLabel: tabLabel('bills'),
             tabBarAccessibilityLabel: t('nav.bills'),
             tabBarIcon: tabIcon('bills'),
+          }}
+        />
+        <Tabs.Screen
+          name="supply"
+          options={{
+            tabBarLabel: tabLabel('supply'),
+            tabBarAccessibilityLabel: t('nav.supply'),
+            tabBarIcon: tabIcon('truck'),
           }}
         />
         {/* Settings: reached from the header gear, not a tab. Not `href: null`: expo-router sends a

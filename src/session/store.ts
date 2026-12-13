@@ -1,9 +1,10 @@
 import type { Session, User } from '@supabase/supabase-js';
 import { create } from 'zustand';
 
-import type { Profile } from '@shared/contracts/types.ts';
+import type { Distributor, Profile } from '@shared/contracts/types.ts';
 
 import { getMyProfile, getShop, type OwnerShop } from '../lib/db.ts';
+import { getDistributor } from '../lib/supplyDb.ts';
 import { clearBillScope, setBillScope } from '../owner/billStore.ts';
 import {
   isSupabaseConfigured,
@@ -20,10 +21,13 @@ export interface SessionState {
   profile: Profile | null;
   /** Owners only. */
   shop: OwnerShop | null;
+  /** Distributors only (0023). */
+  distributor: Distributor | null;
   error: string | null;
   init: () => void;
   signInAsOwner: (shopIndex: number) => Promise<void>;
   signInAsCustomer: () => Promise<void>;
+  signInAsDistributor: () => Promise<void>;
   signOut: () => Promise<void>;
   /** Replaces the owner's shop after a settings change (same shop id only). */
   setShop: (shop: OwnerShop) => void;
@@ -41,12 +45,12 @@ export const useSession = create<SessionState>((set, get) => {
     const seq = ++loadSeq;
     if (!session) {
       setBillScope(null, null);
-      set({ status: 'signed_out', user: null, profile: null, shop: null, error: null });
+      set({ status: 'signed_out', user: null, profile: null, shop: null, distributor: null, error: null });
       return;
     }
     // Keep 'loading' only for the first load; later token refreshes keep the UI steady.
     if (get().user?.id !== session.user.id) {
-      set({ status: 'loading', user: session.user, profile: null, shop: null, error: null });
+      set({ status: 'loading', user: session.user, profile: null, shop: null, distributor: null, error: null });
     }
     try {
       const profile = await getMyProfile();
@@ -59,9 +63,16 @@ export const useSession = create<SessionState>((set, get) => {
         if (seq !== loadSeq) return;
         if (!shop) throw new Error('Shop not found');
       }
+      let distributor: Distributor | null = null;
+      if (profile.role === 'distributor') {
+        if (!profile.distributor_id) throw new Error('Distributor account has no distributor');
+        distributor = await getDistributor(profile.distributor_id);
+        if (seq !== loadSeq) return;
+        if (!distributor) throw new Error('Distributor not found');
+      }
       // Open bills are stored per shop and user; customers get no bill scope.
       setBillScope(shop?.id ?? null, shop ? session.user.id : null);
-      set({ status: 'ready', user: session.user, profile, shop, error: null });
+      set({ status: 'ready', user: session.user, profile, shop, distributor, error: null });
     } catch (e) {
       if (seq !== loadSeq) return;
       set({
@@ -69,6 +80,7 @@ export const useSession = create<SessionState>((set, get) => {
         user: session.user,
         profile: null,
         shop: null,
+        distributor: null,
         error: e instanceof Error ? e.message : 'Could not load your account',
       });
     }
@@ -79,6 +91,7 @@ export const useSession = create<SessionState>((set, get) => {
     user: null,
     profile: null,
     shop: null,
+    distributor: null,
     error: null,
 
     init() {
@@ -109,6 +122,15 @@ export const useSession = create<SessionState>((set, get) => {
       const email = `${OWNER_PREFIX}-${shopIndex + 1}@annachikadai.test`.toLowerCase();
       const { error } = await supabase.auth.signInWithPassword({ email, password: OWNER_PASSWORD });
       if (error) throw new Error('Could not sign in as owner. Please try again.');
+    },
+
+    async signInAsDistributor() {
+      if (!isSupabaseConfigured) throw new Error(SUPABASE_NOT_CONFIGURED_MESSAGE);
+      if (!OWNER_PREFIX || !OWNER_PASSWORD) throw new Error('Distributor demo login is not set up');
+      // Same demo password as the owners (scripts/seed.ts seedDistributor).
+      const email = `${OWNER_PREFIX}-distributor@annachikadai.test`.toLowerCase();
+      const { error } = await supabase.auth.signInWithPassword({ email, password: OWNER_PASSWORD });
+      if (error) throw new Error('Could not sign in as distributor. Please try again.');
     },
 
     async signInAsCustomer() {

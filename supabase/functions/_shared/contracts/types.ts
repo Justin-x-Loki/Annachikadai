@@ -10,7 +10,7 @@ export type Language = (typeof LANGUAGES)[number];
 export const UNITS = ['kg', 'g', 'l', 'ml', 'pcs'] as const;
 export type Unit = (typeof UNITS)[number];
 
-export const ROLES = ['owner', 'customer'] as const;
+export const ROLES = ['owner', 'customer', 'distributor'] as const;
 export type Role = (typeof ROLES)[number];
 
 export const PAYMENT_MODES = ['upi', 'cash', 'credit'] as const;
@@ -98,6 +98,8 @@ export interface Profile {
   user_id: Uuid;
   role: Role;
   shop_id: Uuid | null;
+  /** Distributors only (migration 0023). */
+  distributor_id?: Uuid | null;
   display_name: string | null;
 }
 
@@ -175,4 +177,72 @@ export interface CustomerOrder {
   ready_at: string | null;
   completed_at: string | null;
   items?: CustomerOrderItem[];
+}
+
+// ---------------------------------------------------------------------------
+// Distributor mode (migration 0023)
+// ---------------------------------------------------------------------------
+
+export interface Distributor {
+  id: Uuid;
+  name: string;
+  area: string;
+  phone: string | null;
+  upi_vpa: string;
+}
+
+export const SUPPLY_KINDS = ['restock', 'return'] as const;
+export type SupplyKind = (typeof SUPPLY_KINDS)[number];
+
+/** How a return is settled: the same qty replaced free, or its buying value credited. */
+export const SUPPLY_SETTLES = ['swap', 'credit'] as const;
+export type SupplySettle = (typeof SUPPLY_SETTLES)[number];
+
+export const SUPPLY_REASONS = ['damaged', 'expired'] as const;
+export type SupplyReason = (typeof SUPPLY_REASONS)[number];
+
+export const SUPPLY_STATUSES = ['placed', 'accepted', 'dispatched', 'delivered', 'rejected', 'cancelled'] as const;
+export type SupplyStatus = (typeof SUPPLY_STATUSES)[number];
+
+export type SupplyPayStatus = 'unpaid' | 'paid' | 'none';
+/** credit_note: return credit covered the whole order. */
+export type SupplyPayMode = 'upi' | 'cash' | 'credit_note';
+
+export interface SupplyItem {
+  id: Uuid;
+  shop_product_id: Uuid;
+  product_id: Uuid;
+  name: string;
+  qty: number;
+  unit: Unit;
+  unit_cost_paise: number;
+  mrp_paise: number;
+  amount_paise: number;
+  reason: SupplyReason | null;
+}
+
+export interface SupplyOrder {
+  id: Uuid;
+  order_no: number;
+  /** "SO-00042": unique, shown to both sides. */
+  order_ref: string;
+  shop_id: Uuid;
+  distributor_id: Uuid;
+  kind: SupplyKind;
+  settle: SupplySettle | null;
+  status: SupplyStatus;
+  eta: string | null;
+  total_paise: number;
+  pay_status: SupplyPayStatus;
+  payment_mode: SupplyPayMode | null;
+  credit_used_paise: number;
+  paid_at: string | null;
+  note: string | null;
+  reject_reason: string | null;
+  created_at: string;
+  accepted_at: string | null;
+  dispatched_at: string | null;
+  delivered_at: string | null;
+  closed_at: string | null;
+  items: SupplyItem[];
 }

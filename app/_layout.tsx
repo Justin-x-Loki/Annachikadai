@@ -49,6 +49,9 @@ export default function RootLayout() {
         <Stack.Protected guard={signedIn && role === 'customer'}>
           <Stack.Screen name="customer" />
         </Stack.Protected>
+        <Stack.Protected guard={signedIn && role === 'distributor'}>
+          <Stack.Screen name="distributor" />
+        </Stack.Protected>
         {/* Dev tools: development builds only. In a production export the guard is false,
             so /dev/* redirects away like any other protected route. */}
         <Stack.Protected guard={__DEV__ && signedIn}>

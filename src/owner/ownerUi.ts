@@ -17,6 +17,9 @@ export interface OwnerUiState {
   stockFilter: { filter: StockFilterRequest; n: number } | null;
   /** Changes whenever a voice action changed prices / products: screens with their own copy reload. */
   catalogueTick: number;
+  /** The Supply tab is in view: voice requests go out in supply mode (distributor orders, 0023). */
+  supplyOpen: boolean;
+  setSupplyOpen(open: boolean): void;
   openScan(target?: ScanTarget): void;
   closeScan(): void;
   requestStockFilter(filter: StockFilterRequest): void;
@@ -28,6 +31,8 @@ export const useOwnerUi = create<OwnerUiState>((set, get) => ({
   scanTarget: 'stock',
   stockFilter: null,
   catalogueTick: 0,
+  supplyOpen: false,
+  setSupplyOpen: (open) => set({ supplyOpen: open }),
   openScan: (target = 'stock') => set({ scanOpen: true, scanTarget: target }),
   closeScan: () => set({ scanOpen: false }),
   requestStockFilter: (filter) =>

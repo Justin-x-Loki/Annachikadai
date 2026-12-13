@@ -12,11 +12,13 @@ import { isFillerWord } from './normalise.ts';
 import { NUMBER_WORDS } from './numbers.ts';
 
 // ---- navigate ---------------------------------------------------------------------------------
-const SCREEN_OF: Readonly<Record<string, 'counter' | 'orders' | 'stock' | 'settings'>> = {
+const SCREEN_OF: Readonly<Record<string, Screen>> = {
   stock: 'stock', stocks: 'stock', inventory: 'stock', sarakku: 'stock',
   orders: 'orders', order: 'orders', inbox: 'orders', aardar: 'orders', ordar: 'orders',
   settings: 'settings', setting: 'settings', settingsu: 'settings',
   counter: 'counter', billing: 'counter', bill: 'counter', bills: 'counter', kaunter: 'counter',
+  // Distributor mode (0023): the Supply screen.
+  supply: 'supply', supplies: 'supply', saplai: 'supply', suplai: 'supply', distributor: 'supply', restock: 'supply',
 };
 const NAV_VERB = new Set([
   'kaattu', 'kaatu', 'kattu', 'kaattunga', 'kaatunga', 'kaatungo', 'dikhao', 'dikha', 'dikhado', 'dikhaiye', 'dekho', 'dekhao',
@@ -25,7 +27,7 @@ const NAV_VERB = new Set([
 const NAV_GLUE = new Set(['to', 'the', 'my', 'me', 'mein', 'ku', 'la', 'ka', 'ki', 'pe', 'par', 'please', 'pls', 'le', 'jao', 'karo', 'pannu']);
 /** Verbs strong enough to make a bare screen word a navigation ("stock kaattu" yes, "stock list" too). */
 
-export type Screen = 'counter' | 'orders' | 'stock' | 'settings';
+export type Screen = 'counter' | 'orders' | 'stock' | 'settings' | 'supply';
 
 /** Whole-phrase navigation, or null. `words`: cleaned, politeness removed. */
 export function matchNavigate(words: readonly string[]): Screen | null {

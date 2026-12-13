@@ -64,6 +64,7 @@ const registry = {
   userIds: new Set<string>(),
   shopIds: new Set<string>(),
   productIds: new Set<string>(),
+  distributorIds: new Set<string>(),
 };
 
 function rand(bytes = 4): string {
@@ -134,6 +135,53 @@ export async function createOwner(shopId: string): Promise<TestUser> {
 }
 
 /**
+ * Distributor mode (0023): a test distributor linked (as primary) to the given shops, selling every
+ * product of those shops at `pct` of its MRP (default 80%).
+ */
+export async function createDistributor(shops: TestShop[], pct = 0.8): Promise<{ distributorId: string; upi: string }> {
+  const db = adminClient();
+  const tag = rand();
+  const upi = `dist-${tag}@upi`;
+  const { data, error } = await db
+    .from('distributors')
+    .insert({ name: `Test Distributor ${tag}`, area: 'Test Area', upi_vpa: upi })
+    .select('id')
+    .single();
+  if (error || !data) throw new Error(`createDistributor: ${error?.message}`);
+  const distributorId = data.id as string;
+  registry.distributorIds.add(distributorId);
+  const links = shops.map((s) => ({ shop_id: s.shopId, distributor_id: distributorId, is_primary: true }));
+  const { error: lErr } = await db.from('shop_distributors').insert(links);
+  if (lErr) throw new Error(`createDistributor links: ${lErr.message}`);
+  const productIds = [...new Set(shops.flatMap((s) => s.products.map((p) => p.productId)))];
+  const { data: prods, error: pErr } = await db.from('products').select('id, mrp_paise').in('id', productIds);
+  if (pErr || !prods) throw new Error(`createDistributor products: ${pErr?.message}`);
+  const { error: dpErr } = await db
+    .from('distributor_products')
+    .insert(prods.map((p) => ({ distributor_id: distributorId, product_id: p.id, price_paise: Math.round((p.mrp_paise as number) * pct) })));
+  if (dpErr) throw new Error(`createDistributor prices: ${dpErr.message}`);
+  return { distributorId, upi };
+}
+
+/** A distributor auth user (app_metadata role 'distributor') with a signed-in client. */
+export async function createDistributorUser(distributorId: string): Promise<TestUser> {
+  const email = `test-dist-${rand()}@annachikadai.test`;
+  const password = `Pw-${rand(8)}-Aa1!`;
+  const { data, error } = await adminClient().auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true,
+    app_metadata: { role: 'distributor', distributor_id: distributorId },
+  });
+  if (error || !data.user) throw new Error(`createDistributorUser: ${error?.message}`);
+  registry.userIds.add(data.user.id);
+  const client = anonClient();
+  const { error: signErr } = await client.auth.signInWithPassword({ email, password });
+  if (signErr) throw new Error(`createDistributorUser sign-in: ${signErr.message}`);
+  return { userId: data.user.id, client };
+}
+
+/**
  * Anonymous sign-in (a customer). Pass `data` to simulate hostile user_metadata at signup;
  * it must never affect role/shop.
  */
@@ -167,7 +215,7 @@ export async function cleanup(): Promise<void> {
     const { data: testShops } = await db.from('shops').select('id').in('id', shopIds).eq('is_test', true);
     const ids = (testShops ?? []).map((s) => s.id as string);
     if (ids.length) {
-      for (const table of ['bills', 'customer_orders', 'stock_movements'] as const) {
+      for (const table of ['bills', 'customer_orders', 'stock_movements', 'supply_orders'] as const) {
         const { error } = await db.from(table).delete().in('shop_id', ids);
         if (error) errors.push(`${table}: ${error.message}`);
       }
@@ -175,6 +223,12 @@ export async function cleanup(): Promise<void> {
     const { error } = await db.from('shops').delete().in('id', shopIds).eq('is_test', true);
     if (error) errors.push(`shops: ${error.message}`);
     registry.shopIds.clear();
+  }
+  if (registry.distributorIds.size) {
+    // Cascades shop_distributors, distributor_products and any supply orders left.
+    const { error } = await db.from('distributors').delete().in('id', [...registry.distributorIds]);
+    if (error) errors.push(`distributors: ${error.message}`);
+    registry.distributorIds.clear();
   }
   if (registry.productIds.size) {
     const { error } = await db

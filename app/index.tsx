@@ -72,6 +72,7 @@ export default function Login() {
   const insets = useSafeAreaInsets();
   const signInAsOwner = useSession((s) => s.signInAsOwner);
   const signInAsCustomer = useSession((s) => s.signInAsCustomer);
+  const signInAsDistributor = useSession((s) => s.signInAsDistributor);
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -148,6 +149,18 @@ export default function Login() {
                 testID="try-customer"
                 tint={colors.leaf}
                 tintSoft={colors.leafSoft}
+              />
+            </FadeIn>
+            <FadeIn delay={260}>
+              <ChoiceCard
+                icon="truck"
+                title="I supply shops"
+                description="Take restock orders, set delivery times"
+                onPress={() => void run(signInAsDistributor)}
+                disabled={locked}
+                testID="try-distributor"
+                tint={colors.warn}
+                tintSoft={colors.warnBg}
               />
             </FadeIn>
           </View>

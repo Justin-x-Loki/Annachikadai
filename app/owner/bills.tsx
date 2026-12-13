@@ -26,11 +26,14 @@ import {
   ymdToDate,
 } from '@/lib/billDay';
 import { type TFn, useT, useUiLanguage } from '@/lib/i18n';
+import { purchaseSummary } from '@/lib/supply';
 import { unitLabel } from '@/lib/lineQty';
 import { useBills } from '@/owner/billsStore';
 import { DatePicker } from '@/owner/DatePicker';
 import { DeleteBillConfirm, EditBillSheet } from '@/owner/EditBillSheet';
+import { usePurchases } from '@/owner/purchasesStore';
 import { paymentLabel } from '@/owner/todayStore';
+import { Segmented, SupplyOrderCard } from '@/supply/ui';
 import { useSession } from '@/session';
 import {
   BigButton,
@@ -87,12 +90,21 @@ export default function BillsScreen() {
   const [picking, setPicking] = useState(false);
   const [editing, setEditing] = useState<DayBill | null>(null);
   const [deleting, setDeleting] = useState<DayBill | null>(null);
+  // Distributor mode (0023): Sales (closed bills) or Purchases (paid supply orders).
+  const [view, setView] = useState<'sales' | 'purchases'>('sales');
+  const purchases = usePurchases();
 
   useFocusEffect(
     useCallback(() => {
       setToday(istTodayYmd());
       void useBills.getState().load(shopId);
     }, [shopId]),
+  );
+  // Purchases: on focus (a payment may have been made on the Supply tab) and on a new day / view.
+  useFocusEffect(
+    useCallback(() => {
+      if (view === 'purchases') void usePurchases.getState().load(shopId, day);
+    }, [view, day, shopId]),
   );
   useEffect(() => {
     if (day > today) setDay(today);
@@ -108,6 +120,18 @@ export default function BillsScreen() {
     year: 'numeric',
     timeZone: 'UTC',
   });
+
+  const viewSwitch = (
+    <Segmented
+      options={[
+        { key: 'sales', label: t('bills.viewSales') },
+        { key: 'purchases', label: t('bills.viewPurchases') },
+      ]}
+      value={view}
+      onChange={(k) => setView(k)}
+      testID="bills-view"
+    />
+  );
 
   const slicer = (
     <View style={styles.slicer} testID="bills-slicer">
@@ -203,6 +227,66 @@ export default function BillsScreen() {
     </View>
   );
 
+  const pSum = purchaseSummary(purchases.paid, purchases.credits);
+  const purchaseCard = (
+    <View style={[styles.card, shadow.sm]} testID="purchases-summary">
+      <Text style={styles.label}>{t('purchases.total')}</Text>
+      <MoneyText paise={pSum.paidPaise} total style={styles.total} />
+      <Text style={styles.muted}>
+        {t.n('purchases.count1', 'purchases.countN', pSum.count)} · {dateLabel}
+      </Text>
+      <View style={styles.modes}>
+        {(['cash', 'upi'] as const).map((m) => (
+          <View key={m} style={[styles.modeTile, { backgroundColor: MODE_STYLE[m].bg }]} testID={`purchases-mode-${m}`}>
+            <Text style={[styles.modeName, { color: MODE_STYLE[m].fg }]}>{paymentLabel(m)}</Text>
+            <Text style={[styles.modeAmount, { color: MODE_STYLE[m].fg }]}>{formatINR(pSum.byMode[m])}</Text>
+          </View>
+        ))}
+        <View style={[styles.modeTile, { backgroundColor: colors.mint }]}>
+          <Text style={[styles.modeName, { color: colors.onMint }]}>{t('purchases.creditReceived')}</Text>
+          <Text style={[styles.modeAmount, { color: colors.onMint }]}>{formatINR(pSum.creditReceivedPaise)}</Text>
+        </View>
+      </View>
+      {pSum.creditUsedPaise > 0 ? (
+        <Text style={styles.muted}>{t('purchases.creditUsed', { amount: formatINR(pSum.creditUsedPaise) })}</Text>
+      ) : null}
+      {purchases.duePaise > 0 ? (
+        <Text style={styles.errorText} testID="purchases-due">
+          {t('purchases.due', { amount: formatINR(purchases.duePaise) })}
+        </Text>
+      ) : null}
+    </View>
+  );
+
+  let purchaseList;
+  if (purchases.loadedDay !== day && !purchases.error) {
+    purchaseList = (
+      <View style={styles.center}>
+        <ActivityIndicator color={colors.primary} size="large" />
+      </View>
+    );
+  } else if (purchases.error && purchases.loadedDay !== day) {
+    purchaseList = (
+      <View style={[styles.card, shadow.sm]}>
+        <Text style={styles.errorText}>{t('supply.loadFailed', { error: purchases.error })}</Text>
+        <BigButton label={t('bills.retry')} variant="secondary" size="compact" onPress={() => void usePurchases.getState().load(shopId, day)} />
+      </View>
+    );
+  } else if (purchases.paid.length + purchases.credits.length === 0) {
+    purchaseList = <EmptyState icon="truck" title={t('purchases.none')} hint={t('purchases.noneHint')} />;
+  } else {
+    purchaseList = (
+      <View style={styles.list} testID="purchases-list">
+        {purchases.paid.map((o) => (
+          <SupplyOrderCard key={o.id} order={o} testID={`purchase-${o.order_ref}`} />
+        ))}
+        {purchases.credits.map((o) => (
+          <SupplyOrderCard key={o.id} order={o} who={t('purchases.creditCard')} testID={`purchase-credit-${o.order_ref}`} />
+        ))}
+      </View>
+    );
+  }
+
   let list;
   if (loadedDay !== day && !error) {
     list = (
@@ -247,17 +331,19 @@ export default function BillsScreen() {
         {desktop ? (
           <>
             <View style={styles.colMain}>
+              {viewSwitch}
               {slicer}
-              {loading && loadedDay === day ? <ActivityIndicator color={colors.primary} /> : null}
-              {list}
+              {view === 'sales' && loading && loadedDay === day ? <ActivityIndicator color={colors.primary} /> : null}
+              {view === 'sales' ? list : purchaseList}
             </View>
-            <View style={styles.colSide}>{summaryCard}</View>
+            <View style={styles.colSide}>{view === 'sales' ? summaryCard : purchaseCard}</View>
           </>
         ) : (
           <>
+            {viewSwitch}
             {slicer}
-            {summaryCard}
-            {list}
+            {view === 'sales' ? summaryCard : purchaseCard}
+            {view === 'sales' ? list : purchaseList}
           </>
         )}
       </ScrollView>

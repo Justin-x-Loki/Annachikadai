@@ -28,6 +28,7 @@ import { localizeError } from './errors.ts';
 import { RpcTimeout, withTimeout } from './rpcTimeout.ts';
 import { istToday } from './expiry.ts';
 import { useOwnerUi } from './ownerUi.ts';
+import { handleSupplyReply, supplyPending } from './supplyVoice.ts';
 import { draftToInput, EMPTY_DRAFT, parsePack, type ProductDraft } from './productDraft.ts';
 import { createdText, matchedText } from './scanText.ts';
 import { formatStock, receiveStock, removeStock } from './stock.ts';
@@ -126,7 +127,7 @@ export interface OwnerVoiceState {
 type Levels = Readonly<Record<Uuid, DatedStock>>;
 let levels: Levels = {};
 /** Owner screens the voice loop (and the integration step) can switch to. */
-export type OwnerRoute = 'counter' | 'orders' | 'stock' | 'bills' | 'settings';
+export type OwnerRoute = 'counter' | 'orders' | 'stock' | 'bills' | 'supply' | 'settings';
 let navigate: ((to: OwnerRoute) => void) | null = null;
 
 /** The layout passes Realtime stock levels so a chip "how much is left" answer is live. */
@@ -375,7 +376,9 @@ export function ownerVoiceRequest(): Omit<VoiceRequest, 'audio_base64' | 'audio_
   const barcode = barcodeSource?.() ?? null;
   // Scan-fix: the open "Scan item" sheet makes every request stock intake only (server scan mode).
   const scan = useOwnerUi.getState().scanOpen;
-  const pending = scan ? scanPending() : null;
+  // Distributor mode (0023): the Supply tab sends supply mode (order lines only, never a bill).
+  const supply = !scan && useOwnerUi.getState().supplyOpen;
+  const pending = scan ? scanPending() : supply ? supplyPending() : null;
   const ask = useOwnerVoice.getState().proposal?.ask;
   const values = cardValues();
   const changedAt = useOwnerCatalogue.getState().changedAt;
@@ -390,10 +393,11 @@ export function ownerVoiceRequest(): Omit<VoiceRequest, 'audio_base64' | 'audio_
       // Scan to bill: always sent with scan mode (also tells the server this app opens an empty
       // new-item card).
       ...(scan ? { mode: 'scan' as const, scan_target: useOwnerUi.getState().scanTarget } : {}),
+      ...(supply ? { mode: 'supply' as const } : {}),
       ...(pending ? { pending } : {}),
       // Voice new item: this app opens an empty card at the counter; `ask` = the card's open question;
       // `values` = the open card as it is now (one sentence may fill several of its fields).
-      new_item: { card: true as const, ...(ask ? { ask } : {}), ...(values ? { values } : {}) },
+      ...(supply ? {} : { new_item: { card: true as const, ...(ask ? { ask } : {}), ...(values ? { values } : {}) } }),
       ...(changedAt !== null ? { catalogue_changed_at: changedAt } : {}),
       active_bill: s.active,
       open_bills: open,
@@ -565,6 +569,13 @@ export const useOwnerVoice = create<OwnerVoiceState>((set, get) => {
 
   const handle = async (raw: VoiceResponse, index: CatalogueIndex, scan: boolean, billItemId: Uuid | null, sentBarcode: string | null, sentAsk?: NewItemField, sentCard = false) => {
     replyLang = raw.reply_language ?? ttsLanguage(raw.language);
+    // Distributor mode (0023): the Supply tab's reply only changes the supply draft.
+    if (!scan && useOwnerUi.getState().supplyOpen) {
+      const r = await handleSupplyReply(raw, index);
+      set({ heard: { summary: null, raw: raw.transcript }, ...(r.text ? { feedback: { text: r.text, kind: r.kind, key: ++seq } } : {}) });
+      say(r.text || null, !r.serverText);
+      return r.ok;
+    }
     // Scan-fix, defence in depth: while the camera sheet is open nothing may touch a bill, whatever
     // the server sent (an older deployed function has no scan mode). Scan to bill: the bill-target
     // sheet may add only the scanned item.

@@ -33,7 +33,7 @@ import { useOwnerVoice } from './ownerVoice';
 import { ScanStockButton } from './ScanStockButton';
 import { todaySummary, useToday } from './todayStore';
 
-export type OwnerSection = 'counter' | 'orders' | 'stock' | 'bills' | 'settings';
+export type OwnerSection = 'counter' | 'orders' | 'stock' | 'bills' | 'supply' | 'settings';
 
 /** Tab / sidebar word for each section (one language, no double labels). */
 export const SECTION_WORD: Record<OwnerSection, MsgKey> = {
@@ -41,6 +41,7 @@ export const SECTION_WORD: Record<OwnerSection, MsgKey> = {
   orders: 'nav.orders',
   stock: 'nav.stock',
   bills: 'nav.bills',
+  supply: 'nav.supply',
   settings: 'nav.settings',
 };
 
@@ -49,6 +50,7 @@ const SECTION_ICON: Record<OwnerSection, IconName> = {
   orders: 'bag',
   stock: 'box',
   bills: 'bills',
+  supply: 'truck',
   settings: 'settings',
 };
 const SECTION_TITLE: Record<OwnerSection, MsgKey> = {
@@ -56,10 +58,11 @@ const SECTION_TITLE: Record<OwnerSection, MsgKey> = {
   orders: 'title.orders',
   stock: 'title.stock',
   bills: 'title.bills',
+  supply: 'title.supply',
   settings: 'title.settings',
 };
 /** Main sections in the sidebar; Settings sits in the sidebar footer. */
-const SECTIONS: OwnerSection[] = ['counter', 'orders', 'stock', 'bills'];
+const SECTIONS: OwnerSection[] = ['counter', 'orders', 'stock', 'bills', 'supply'];
 const ALL_SECTIONS: OwnerSection[] = [...SECTIONS, 'settings'];
 
 export function useOwnerSection(): OwnerSection {

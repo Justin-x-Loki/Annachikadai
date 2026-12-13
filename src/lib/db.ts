@@ -138,6 +138,8 @@ export function toProfile(row: ProfileRow): Profile {
     user_id: row.user_id,
     role: row.role as Role,
     shop_id: row.shop_id,
+    // 0023; undefined on an older database.
+    distributor_id: (row as { distributor_id?: string | null }).distributor_id ?? null,
     display_name: row.display_name,
   };
 }
@@ -313,6 +315,22 @@ export async function callRpc<N extends ClientRpcName>(
   const { data, error } = await rpc.call(supabase, name, args);
   if (error) throw toDbError(error);
   return data as ClientRpcReturns<N>;
+}
+
+/** An RPC outside ClientRpcFunctions (distributor mode, 0023: see supplyDb.ts). */
+export async function callUntypedRpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
+  const rpc = supabase.rpc as unknown as (
+    fn: string,
+    a: unknown,
+  ) => PromiseLike<{ data: unknown; error: PgErrorLike | null }>;
+  const { data, error } = await rpc.call(supabase, name, args);
+  if (error) throw toDbError(error);
+  return data as T;
+}
+
+/** Wraps a PostgREST error as a DbError (for modules with their own queries). */
+export function asDbError(error: PgErrorLike): DbError {
+  return toDbError(error);
 }
 
 export const closeBill = (args: RpcArgs<'close_bill'>) => callRpc('close_bill', args);
