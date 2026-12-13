@@ -137,7 +137,7 @@ export function upliftText(uplift: number): string {
   return String(Math.round(uplift * 2) / 2);
 }
 
-function itemName(item: { sku: string; name: string; is_loose: boolean }, lang: Language): string {
+export function itemName(item: { sku: string; name: string; is_loose: boolean }, lang: Language): string {
   const local = LOCAL_NAMES[item.sku]?.[lang];
   if (local) return local;
   const name = cleanName(item.name);
@@ -145,7 +145,7 @@ function itemName(item: { sku: string; name: string; is_loose: boolean }, lang: 
   return lang === 'en' && item.is_loose ? name.toLowerCase() : name;
 }
 
-function festivalName(f: BriefingFestival, lang: Language): string {
+export function festivalName(f: Pick<BriefingFestival, 'name' | 'name_ta' | 'name_hi'>, lang: Language): string {
   return (lang === 'ta' ? f.name_ta : lang === 'hi' ? f.name_hi : null) ?? f.name;
 }
 
@@ -162,6 +162,11 @@ export function festivalLines(b: Briefing, lang: Language): string[] {
   const top = f.items[0];
   if (!top) return [head, w.fine];
   return [head, w.sold(upliftText(top.uplift), itemName(top, lang)), stockPhrase(w, top)];
+}
+
+/** "7 kg", "3 packs", "7 கிலோ": a festival item's stock with its unit word (the banner). */
+export function stockQtyText(item: Pick<BriefingFestivalItem, 'stock' | 'unit'>, lang: Language): string {
+  return `${num(item.stock)} ${WORDS[lang].unit(item.unit, item.stock)}`;
 }
 
 function stockList(w: Words, items: readonly BriefingStockItem[], lang: Language, withQty: boolean): string {
