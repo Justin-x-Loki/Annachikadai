@@ -19,7 +19,7 @@ import { OwnerDock } from '@/owner/OwnerDock';
 import { HandsFreeHost } from '@/owner/HandsFreeDock';
 import { OwnerOnboarding } from '@/owner/Onboarding';
 import { OwnerScanSheet } from '@/owner/OwnerScanSheet';
-import { SetupFlow } from '@/owner/SetupFlow';
+import { SetupFlow } from '@/owner/SetupFlowScreen';
 import { useSetupFlow } from '@/owner/setupFlow';
 import { useOwnerUi } from '@/owner/ownerUi';
 import { VoiceConfirm } from '@/owner/VoiceConfirm';

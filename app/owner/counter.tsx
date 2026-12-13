@@ -19,7 +19,7 @@ import { useShopStock } from '@/lib/realtime';
 import { BILL_NOS, billTotalPaise } from '@/owner/applyIntents';
 import { useBillStore } from '@/owner/billStore';
 import { BriefingCard } from '@/owner/BriefingCard';
-import { FestivalBanner } from '@/owner/FestivalBanner';
+import { FestivalBanner } from '@/owner/FestivalBannerCard';
 import { selectPlayedToday, useBriefingStore } from '@/owner/briefingStore';
 import { useOwnerCatalogue } from '@/owner/catalogueStore';
 import { useCloseFlow } from '@/owner/closeFlow';
