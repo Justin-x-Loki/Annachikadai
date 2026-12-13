@@ -35,6 +35,9 @@ export async function attachCurrentFrame(): Promise<boolean> {
 /** Send one owner utterance, with the camera frame when the camera is open. */
 export async function sendOwnerAudio(wav: Blob): Promise<void> {
   if (useOwnerVoice.getState().busy) return;
-  await attachCurrentFrame();
+  // A new-item card with a name is open: the sentence answers the card ("twenty", "rate 10"). A camera frame
+  // would send it down the photo path on the server, which ignores the card, so none is attached.
+  if (useOwnerVoice.getState().proposal?.draft.name.trim()) clearAttachedImage();
+  else await attachCurrentFrame();
   await useOwnerVoice.getState().sendAudio(wav);
 }
