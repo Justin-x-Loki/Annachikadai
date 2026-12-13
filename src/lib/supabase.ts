@@ -24,7 +24,7 @@ export const supabase: SupabaseClient<Database> = isSupabaseConfigured
       auth: {
         persistSession: true,
         autoRefreshToken: true,
-        // SPA on web uses localStorage (default). Native needs AsyncStorage: post-MVP (§8).
+        // localStorage (the default): the browser's on web, expo-sqlite's on native (index.ts).
         detectSessionInUrl: false,
       },
     })
