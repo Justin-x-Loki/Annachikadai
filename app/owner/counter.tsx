@@ -22,6 +22,7 @@ import { BriefingCard } from '@/owner/BriefingCard';
 import { selectPlayedToday, useBriefingStore } from '@/owner/briefingStore';
 import { useOwnerCatalogue } from '@/owner/catalogueStore';
 import { useCloseFlow } from '@/owner/closeFlow';
+import { FirstRunGuide } from '@/owner/FirstRunGuide';
 import { ItemSearch } from '@/owner/ItemSearch';
 import { maybeAutoStart, useHandsFree } from '@/owner/handsFree';
 import { applyTapIntents, useOwnerVoice } from '@/owner/ownerVoice';
@@ -533,6 +534,7 @@ export default function Counter() {
         </View>
         <View style={styles.colSide}>
           {feedbackBanner}
+          <FirstRunGuide shopId={shopId} />
           {shopId ? (
             <BriefingCard
               shopId={shopId}
@@ -569,6 +571,7 @@ export default function Counter() {
 
       {feedbackBanner}
       {prompts}
+      <FirstRunGuide shopId={shopId} />
 
       <View style={styles.switcherRow}>
         {switcher}
