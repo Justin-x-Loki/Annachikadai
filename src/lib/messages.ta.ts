@@ -485,6 +485,7 @@ export const ta: Messages = {
   'voice.confirmRate': '{name} விலையை {old}-ல் இருந்து {price}-க்கு மாற்றவா? “சரி” சொல்லுங்கள் அல்லது ஆமா தட்டுங்கள்.',
   'voice.rateSet': '{name}: விலை {price}',
   'voice.undoRate': 'விலையைத் திரும்பப் பெறு',
+  'voice.noStock': '{name}: ஸ்டாக் இல்லை. பில்லில் சேர்க்கவில்லை.',
   'voice.onlyExpired': '{name}: காலாவதி ஆன ஸ்டாக் மட்டும்தான் இருக்கு.',
   'voice.partExpired': '{name}: {n} மட்டும்தான் காலாவதி ஆகாதது.',
   'voice.aboveMrp': 'கவனம்: MRP {mrp}-ஐ விட அதிகம்.',

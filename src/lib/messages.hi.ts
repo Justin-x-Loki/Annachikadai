@@ -485,6 +485,7 @@ export const hi: Messages = {
   'voice.confirmRate': '{name} का रेट {old} से {price} कर दूँ? “हाँ” बोलिए या हाँ दबाइए।',
   'voice.rateSet': '{name}: रेट {price}',
   'voice.undoRate': 'रेट वापस लो',
+  'voice.noStock': '{name}: स्टॉक नहीं है। बिल में नहीं जोड़ा।',
   'voice.onlyExpired': '{name}: सिर्फ एक्सपायर स्टॉक बचा है।',
   'voice.partExpired': '{name}: सिर्फ {n} एक्सपायर नहीं है।',
   'voice.aboveMrp': 'ध्यान दें: MRP {mrp} से ज़्यादा है।',

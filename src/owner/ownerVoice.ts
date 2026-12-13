@@ -36,6 +36,7 @@ import { cleanName, summariseIntents } from './transcript.ts';
 import {
   applyPrice,
   clarificationChoice,
+  dropOutOfStock,
   lastActionOf,
   mergeProposal,
   newItemQuestion,
@@ -970,6 +971,14 @@ useCloseFlow.subscribe((s, prev) => {
 /** Bill edits the counter makes by tap (badge, search add) go through the same reducer. */
 export function applyTapIntents(intents: readonly Intent[]): void {
   const index = useOwnerCatalogue.getState().index;
-  const r = liveDeps(index).applyBills(intents);
+  const deps = liveDeps(index);
+  // Out-of-stock guard (same rule as voice): the line is not added, the feedback line says why.
+  const guard = dropOutOfStock(intents, deps);
+  if (guard.blocked.length > 0) {
+    const text = guard.blocked.map((name) => t('voice.noStock', { name })).join(' ');
+    useOwnerVoice.setState({ feedback: { text, kind: 'error', key: ++seq } });
+  }
+  if (guard.intents.length === 0) return;
+  const r = deps.applyBills(guard.intents);
   if (r.changed) useOwnerVoice.setState({ undo: { label: t('common.undo'), run: () => useBillStore.getState().undo() } });
 }

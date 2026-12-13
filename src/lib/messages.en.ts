@@ -484,6 +484,7 @@ export const en = {
   'voice.confirmRate': 'Change {name} from {old} to {price}? Say “seri” or tap Yes.',
   'voice.rateSet': '{name}: rate {price}',
   'voice.undoRate': 'Undo rate',
+  'voice.noStock': '{name}: no stock. Not added to the bill.',
   'voice.onlyExpired': '{name}: only expired stock left.',
   'voice.partExpired': '{name}: only {n} not expired.',
   'voice.aboveMrp': 'Careful: above the MRP of {mrp}.',

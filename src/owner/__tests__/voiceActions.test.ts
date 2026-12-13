@@ -10,10 +10,12 @@ import {
   clarificationChoice,
   closePromptText,
   draftFromIntent,
+  dropOutOfStock,
   lastActionOf,
   runIntents,
   runSteps,
   splitIntents,
+  usableStock,
   type Clarification,
   type OwnerVoiceDeps,
   type SpokenExpiring,
@@ -233,7 +235,7 @@ describe('close_bill by voice', () => {
 describe('mark_paid', () => {
   it('sets the mode on the open sheet', async () => {
     const h = harness({ bills: { 1: { bill_no: 1, client_bill_id: 'c', order_id: null, opened_at: '', lines: [] } }, active: 1 });
-    await runIntents(reply([{ type: 'add_items', items: [{ shop_product_id: 'maggi', qty: 1, unit: 'pcs', spoken: 'm', confidence: 1 }] }, { type: 'close_bill' }]), h.deps);
+    await runIntents(reply([{ type: 'add_items', items: [{ shop_product_id: 'surf-s', qty: 1, unit: 'pcs', spoken: 'm', confidence: 1 }] }, { type: 'close_bill' }]), h.deps);
     const out = await runIntents(reply([{ type: 'mark_paid', mode: 'upi' }], 'Paid by UPI'), h.deps);
     expect(h.deps.pay).toHaveBeenCalledWith('upi');
     expect(out).toMatchObject({ kind: 'ok', text: 'Paid by UPI', speak: 'Paid by UPI' });
@@ -241,7 +243,7 @@ describe('mark_paid', () => {
 
   it('asks instead of assuming when the mode was inferred', async () => {
     const h = harness();
-    await runIntents(reply([{ type: 'add_items', bill_no: 2, items: [{ shop_product_id: 'maggi', qty: 1, unit: 'pcs', spoken: 'm', confidence: 1 }] }, { type: 'close_bill', bill_no: 2 }]), h.deps);
+    await runIntents(reply([{ type: 'add_items', bill_no: 2, items: [{ shop_product_id: 'surf-s', qty: 1, unit: 'pcs', spoken: 'm', confidence: 1 }] }, { type: 'close_bill', bill_no: 2 }]), h.deps);
     const out = await runIntents(reply([{ type: 'mark_paid', mode: 'upi', mode_inferred: true }], 'Paid by UPI'), h.deps);
     expect(h.deps.pay).not.toHaveBeenCalled();
     expect(out).toMatchObject({ kind: 'ask', text: 'Bill 2: UPI or cash?' });
@@ -256,7 +258,7 @@ describe('mark_paid', () => {
 
   it('a failed payment is reported, not echoed as done', async () => {
     const h = harness();
-    await runIntents(reply([{ type: 'add_items', bill_no: 1, items: [{ shop_product_id: 'maggi', qty: 1, unit: 'pcs', spoken: 'm', confidence: 1 }] }, { type: 'close_bill', bill_no: 1 }]), h.deps);
+    await runIntents(reply([{ type: 'add_items', bill_no: 1, items: [{ shop_product_id: 'surf-s', qty: 1, unit: 'pcs', spoken: 'm', confidence: 1 }] }, { type: 'close_bill', bill_no: 1 }]), h.deps);
     h.deps.pay.mockRejectedValueOnce(new Error('network down'));
     const out = await runIntents(reply([{ type: 'mark_paid', mode: 'cash' }], 'Paid in cash'), h.deps);
     expect(out).toMatchObject({ kind: 'error', text: 'network down' });
@@ -707,5 +709,58 @@ describe('yesNo and lastActionOf', () => {
       items: [{ name: 'Tiger' }],
     });
     expect(lastActionOf([{ type: 'navigate', screen: 'stock' }], cat)).toBeNull();
+  });
+});
+
+describe('out-of-stock guard', () => {
+  const addOf = (...ids: string[]): Intent => ({
+    type: 'add_items',
+    items: ids.map((id) => ({ shop_product_id: id, qty: 1, unit: 'pcs' as const, spoken: id, confidence: 1 })),
+  });
+  const deps = (stock: Record<string, number | null>, dated: Record<string, { stock: number; expires_on?: string | null; expiry_qty?: number | null }> = {}) => ({
+    catalogue: cat,
+    stockOf: (id: string) => (id in stock ? stock[id]! : null),
+    datedStockOf: (id: string) => dated[id] ?? null,
+  });
+
+  it('drops only the item with no stock, keeps the rest of the sentence', () => {
+    const out = dropOutOfStock([addOf('maggi', 'surf-s'), { type: 'close_bill' }], deps({ maggi: 0, 'surf-s': 13 }));
+    expect(out.blocked).toEqual(['Maggi Masala Noodles 70 g']);
+    expect(out.intents).toEqual([addOf('surf-s'), { type: 'close_bill' }]);
+  });
+
+  it('an add_items left empty is dropped', () => {
+    const out = dropOutOfStock([addOf('maggi')], deps({ maggi: 0 }));
+    expect(out.intents).toEqual([]);
+    expect(out.blocked).toHaveLength(1);
+  });
+
+  it('unknown stock or an item missing from the catalogue is added as before', () => {
+    const intents = [addOf('maggi', 'ghost')];
+    expect(dropOutOfStock(intents, deps({})).intents).toEqual(intents);
+    expect(usableStock('ghost', deps({ ghost: 0 }))).toBeNull();
+  });
+
+  it('expired stock does not count as usable', () => {
+    const d = deps({ maggi: 5 }, { maggi: { stock: 5, expires_on: '2026-01-01', expiry_qty: null } });
+    expect(usableStock('maggi', d, '2026-12-13')).toBe(0);
+    expect(dropOutOfStock([addOf('maggi')], d, '2026-12-13').blocked).toEqual(['Maggi Masala Noodles 70 g']);
+    expect(dropOutOfStock([addOf('maggi')], deps({ maggi: 0 }, { maggi: { stock: 5, expires_on: '2027-01-01' } }), '2026-12-13').blocked).toEqual([]);
+  });
+
+  it('voice: "Maggi" with no stock is not billed; the echo is replaced by "no stock"', async () => {
+    const h = harness();
+    const out = await runIntents(reply([addOf('maggi')], 'Bill 1, 1 item, ₹14'), h.deps);
+    expect(h.state.bills[1]?.lines ?? []).toEqual([]);
+    expect(out.text).toBe('Maggi Masala Noodles 70 g: no stock. Not added to the bill.');
+    expect(out.speak).toBe(out.text);
+    expect(out.text).not.toContain('₹14');
+  });
+
+  it('voice: other items in the same sentence are still billed', async () => {
+    const h = harness();
+    const out = await runIntents(reply([addOf('maggi', 'surf-s')], 'Bill 1, 2 items, ₹74'), h.deps);
+    expect(h.state.bills[1]?.lines.map((l) => l.shop_product_id)).toEqual(['surf-s']);
+    expect(out.text).toMatch(/^Bill 1: ₹60\S*\. Maggi Masala Noodles 70 g: no stock\. Not added to the bill\.$/);
   });
 });

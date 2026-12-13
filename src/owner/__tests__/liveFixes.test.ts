@@ -19,7 +19,7 @@ vi.mock('@/session/store.ts', () => ({ useSession: { getState: () => ({ shop: { 
 vi.mock('@/ui/Toast', () => ({ showToast: vi.fn(), hideToast: vi.fn() }));
 vi.mock('@/voice/tts', () => ({ createTts: () => ({ speak, cancel: vi.fn() }) }));
 
-const { setOwnerStockLevels, useOwnerVoice } = await import('../ownerVoice.ts');
+const { applyTapIntents, setOwnerStockLevels, useOwnerVoice } = await import('../ownerVoice.ts');
 const { useOwnerCatalogue } = await import('../catalogueStore.ts');
 
 const item = (id: string, name: string, price_paise: number, pack_size: number | null = null, unit = 'pcs') => ({
@@ -123,13 +123,14 @@ describe('6: billing expired stock', () => {
     useOwnerCatalogue.setState({ items: [...ITEMS, paneer], index, ready: Promise.resolve(index) } as never);
   };
 
-  it('"Amul Fresh Paneer: only expired stock left" is shown and spoken; the line stays on the bill', async () => {
+  // Only expired stock = no usable stock: the line is not added (out-of-stock guard).
+  it('only expired stock: not added, "no stock" is shown and spoken instead of the echo', async () => {
     load();
     setOwnerStockLevels({ paneer: { stock: 37, expires_on: '2026-12-10', expiry_qty: 37, next_expires_on: null } });
     await say([add('paneer', 1)], 'Bill 1, 1 item, ₹87');
-    expect(lines()).toEqual(['paneer']);
-    expect(voice().feedback?.text).toMatch(/[^.]\. Amul Fresh Paneer 200 g: only expired stock left\.$/);
-    expect(speak.mock.calls.at(-1)?.[0]).toContain('only expired stock left');
+    expect(lines()).toEqual([]);
+    expect(voice().feedback?.text).toBe('Amul Fresh Paneer 200 g: no stock. Not added to the bill.');
+    expect(speak.mock.calls.at(-1)?.[0]).toContain('no stock');
   });
 
   it('part of it good: says how much; enough good stock: nothing', async () => {
@@ -141,11 +142,12 @@ describe('6: billing expired stock', () => {
     expect(voice().feedback?.text).toMatch(/Amul Fresh Paneer 200 g: only 3 \S+ not expired/);
   });
 
-  it('is said again before the close', async () => {
+  it('only expired stock with a close: nothing is billed, nothing is closed', async () => {
     load();
     setOwnerStockLevels({ paneer: { stock: 37, expires_on: '2026-12-10', expiry_qty: 37, next_expires_on: null } });
     await say([add('paneer', 1), { type: 'close_bill', bill_no: 1 }]);
-    expect(voice().feedback?.text).toMatch(/₹87.*only expired stock left/);
+    expect(lines()).toEqual([]);
+    expect(voice().feedback?.text).toMatch(/Amul Fresh Paneer 200 g: no stock/);
   });
 });
 
@@ -177,5 +179,17 @@ describe('8: the total, and what is expiring', () => {
     setUiLanguage('hi');
     await voice().sendText('enna expire aagudhu');
     expect(voice().feedback?.text).toMatch(/^एक्सपायर हो चुके: .*जल्द एक्सपायर होंगे: /);
+  });
+});
+
+describe('out-of-stock guard: tap to add (Add item search)', () => {
+  afterEach(() => setOwnerStockLevels({}));
+  it('an item with no stock is not added; the feedback line says so', () => {
+    setOwnerStockLevels({ maggi: { stock: 0 } });
+    applyTapIntents([{ type: 'add_items', items: [{ shop_product_id: 'maggi', qty: 1, unit: 'g', spoken: 'Maggi', confidence: 1 }] }]);
+    expect(lines()).toEqual([]);
+    expect(voice().feedback).toMatchObject({ kind: 'error', text: 'Maggi 70 g: no stock. Not added to the bill.' });
+    applyTapIntents([{ type: 'add_items', items: [{ shop_product_id: 'surf', qty: 1, unit: 'g', spoken: 'Surf', confidence: 1 }] }]);
+    expect(lines()).toEqual(['surf']);
   });
 });

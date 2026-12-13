@@ -14,7 +14,7 @@ import { getUiLanguage, t } from '@/lib/i18n.ts';
 import { unitLabel } from '@/lib/lineQty.ts';
 import type { ExpiringItem, PriceChange, StockAdjustment } from '@/lib/rpcTypes.ts';
 
-import type { ApplyResult, CatalogueIndex } from './applyIntents.ts';
+import { billTotalPaise, type ApplyResult, type CatalogueIndex } from './applyIntents.ts';
 import { expiringAnswer } from './briefing.ts';
 import { echoFor } from './echo.ts';
 import { istToday } from './expiry.ts';
@@ -351,6 +351,8 @@ export async function runSteps(
   let fillPrice: number | undefined;
   let showExpiring = false;
   let catalogueChanged = false;
+  /** An item was refused for no stock: the server echo would claim it was added. */
+  let dropEcho = false;
   const nameOf = (id: Uuid) => {
     const item = deps.catalogue.get(id);
     return item ? cleanName(item.name) : t('voice.item');
@@ -359,7 +361,21 @@ export async function runSteps(
   for (const step of steps) {
     switch (step.kind) {
       case 'bills': {
-        const r = deps.applyBills(step.intents);
+        // Out-of-stock guard: an item with no usable (non-expired) stock never goes on a bill.
+        // The server echo counted those items, so it is not used: "Bill 1: ₹40" (if anything is on
+        // the bill) then "Maggi Masala Noodles: no stock. Not added to the bill."
+        const guard = dropOutOfStock(step.intents, deps);
+        if (guard.blocked.length > 0) {
+          dropEcho = true;
+          warnings.push(...guard.blocked.map((name) => t('voice.noStock', { name })));
+        }
+        if (guard.intents.length === 0) break;
+        const r = deps.applyBills(guard.intents);
+        if (guard.blocked.length > 0) {
+          const n = r.state.active;
+          const bill = n !== null ? r.state.bills[n] : undefined;
+          if (n !== null && bill && bill.lines.length > 0) says.push(t('voice.billTotal', { n, total: formatINR(billTotalPaise(bill)) }));
+        }
         clarifications.push(...r.clarifications);
         if (r.changed) undo = { label: t('common.undo'), run: deps.undoBills };
         warnings.push(...expiredLines(step.intents, r, deps));
@@ -600,7 +616,7 @@ export async function runSteps(
     const text = withWarn(says.join(' '));
     return { ...base, text, kind: 'ok', speak: briefingPlay ? null : text, speakEnglish: true };
   }
-  const echo = resp ? echoFor(resp) : '';
+  const echo = resp && !dropEcho ? echoFor(resp) : '';
   if (echo) {
     const kind = clarifications.length > 0 || proposal ? 'ask' : 'ok';
     if (warn) {
@@ -613,6 +629,47 @@ export async function runSteps(
   }
   const text = withWarn([...notes, ...stock.map((s) => s.text)].join('. '));
   return { ...base, text, kind: proposal ? 'ask' : 'ok', speak: briefingPlay || !text ? null : text, speakEnglish: true };
+}
+
+/** Usable stock of an item: non-expired stock when its dates are known, else the live count; null
+ *  when unknown (catalogue not loaded, item missing), so it is billed as before. */
+export function usableStock(id: Uuid, deps: Pick<OwnerVoiceDeps, 'catalogue' | 'stockOf' | 'datedStockOf'>, today: string = istToday()): number | null {
+  if (!deps.catalogue.has(id)) return null;
+  const level = deps.datedStockOf?.(id);
+  if (level) return freshStock(level, today);
+  const n = deps.stockOf(id);
+  return n === null || n === undefined || !Number.isFinite(Number(n)) ? null : Number(n);
+}
+
+/**
+ * Drops add_items lines for items with no usable stock (0 or less) and returns their names; other
+ * lines and intents pass through unchanged. An add_items left with no lines is dropped.
+ */
+export function dropOutOfStock(
+  intents: readonly Intent[],
+  deps: Pick<OwnerVoiceDeps, 'catalogue' | 'stockOf' | 'datedStockOf'>,
+  today: string = istToday(),
+): { intents: Intent[]; blocked: string[] } {
+  const blocked: string[] = [];
+  const out: Intent[] = [];
+  for (const i of intents) {
+    if (i.type !== 'add_items') {
+      out.push(i);
+      continue;
+    }
+    const items = i.items.filter((x) => {
+      const n = usableStock(x.shop_product_id, deps, today);
+      if (n !== null && n <= 0) {
+        const name = cleanName(deps.catalogue.get(x.shop_product_id)!.name);
+        if (!blocked.includes(name)) blocked.push(name);
+        return false;
+      }
+      return true;
+    });
+    if (items.length === i.items.length) out.push(i);
+    else if (items.length > 0) out.push({ ...i, items });
+  }
+  return { intents: out, blocked };
 }
 
 /** "Amul Fresh Paneer: only expired stock left" for each item just billed beyond its good stock. */
