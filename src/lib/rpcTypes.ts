@@ -114,6 +114,35 @@ export interface PriceChange {
   above_mrp?: boolean;
 }
 
+/** One line of a bill as edit_bill returns it (0022). */
+export interface BillLine {
+  shop_product_id: Uuid;
+  name: string;
+  qty: number;
+  unit: Unit;
+  rate_paise: number;
+  amount_paise: number;
+}
+
+/** edit_bill (0022): the bill after the edit. */
+export interface EditedBill {
+  bill_id: Uuid;
+  invoice_no: number | null;
+  status: 'closed' | 'paid';
+  total_paise: number;
+  payment_mode: 'cash' | 'upi' | 'credit' | null;
+  paid_at: string | null;
+  lines: BillLine[];
+}
+
+/** delete_bill (0022). */
+export interface DeletedBill {
+  bill_id: Uuid;
+  invoice_no: number | null;
+  total_paise: number;
+  deleted: true;
+}
+
 /** One item in the briefing's stock lists. `unit` is the selling unit: kg / l, or 'pcs' for packs. */
 export interface BriefingStockItem {
   shop_product_id: Uuid;
@@ -219,6 +248,18 @@ export interface ClientRpcFunctions extends RpcFunctions {
   };
   /** 0019: attach a barcode to an item the caller's shop sells; only when it has none yet. */
   set_product_gtin: { args: { p_shop_product_id: Uuid; p_gtin: string }; returns: GtinChange };
+  /** 0022: replace a closed bill's lines (old items keep their rate) and set its payment mode
+   *  (null = unpaid). Stock moves by the difference. */
+  edit_bill: {
+    args: {
+      p_bill_id: Uuid;
+      p_lines: { shop_product_id: Uuid; qty: number }[];
+      p_payment_mode: 'cash' | 'upi' | 'credit' | null;
+    };
+    returns: EditedBill;
+  };
+  /** 0022: delete a closed bill; its stock goes back on the shelf. */
+  delete_bill: { args: { p_bill_id: Uuid }; returns: DeletedBill };
 }
 
 export type ClientRpcName = keyof ClientRpcFunctions;

@@ -57,6 +57,29 @@ npm run web             # http://localhost:8081
 
 Checks: `npm run typecheck`, `npm run lint`, `npm test`.
 
+### Serve over HTTPS on your network (test on a phone's browser)
+
+Phone browsers give a page the microphone and camera only over HTTPS, so `http://<pc-ip>:8081`
+loads but cannot listen or scan. To serve over HTTPS instead:
+
+```bash
+npm run serve:https     # builds dist/, then serves https://localhost:8443 and https://<pc-ip>:8443
+```
+
+The first run creates a self-signed certificate in `.certs/` (gitignored) with `openssl` (Git for
+Windows ships it). The certificate covers `localhost`, `127.0.0.1` and this PC's IPv4 addresses, and a
+new one is made when those addresses change. The browser warns about it once: accept it. Open the
+`https://<pc-ip>:8443` address the script prints on a phone on the same Wi-Fi. If the page does not
+load, allow Node through the Windows firewall for private networks.
+
+- The script serves a static build. After changing code, run `npm run serve:https` again.
+- `npx tsx scripts/serve-https.ts` serves the existing `dist/` without rebuilding. Add `--new-cert`
+  to make a new certificate. Set `HTTPS_PORT` to use another port.
+- Voice calls go to the `voice` Edge Function, which accepts only `http://localhost` origins plus
+  `ALLOWED_ORIGINS`. For voice from these addresses, add them to that secret:
+  `supabase secrets set ALLOWED_ORIGINS="https://localhost:8443,https://<pc-ip>:8443"`. List any
+  origins already set too, because this replaces the whole list.
+
 ## Environment variables
 
 All are public (inlined into the web bundle) and protected by Supabase row-level security.

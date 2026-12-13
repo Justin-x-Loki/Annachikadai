@@ -107,7 +107,7 @@ describe('getBillsForDay', () => {
     payment_mode: 'upi',
     created_at: '2026-12-12T06:00:00Z',
     paid_at: '2026-12-12T06:01:00Z',
-    bill_items: [{ name: 'Rice', qty: '1.500', unit: 'kg', rate_paise: 4000, amount_paise: 6000 }],
+    bill_items: [{ shop_product_id: 'sp-rice', name: 'Rice', qty: '1.500', unit: 'kg', rate_paise: 4000, amount_paise: 6000 }],
   };
 
   it('reads one IST day with items and the bill number', async () => {
@@ -130,7 +130,7 @@ describe('getBillsForDay', () => {
         payment_mode: 'upi',
         created_at: '2026-12-12T06:00:00Z',
         paid_at: '2026-12-12T06:01:00Z',
-        items: [{ name: 'Rice', qty: 1.5, unit: 'kg', rate_paise: 4000, amount_paise: 6000 }],
+        items: [{ shop_product_id: 'sp-rice', name: 'Rice', qty: 1.5, unit: 'kg', rate_paise: 4000, amount_paise: 6000 }],
       },
     ]);
   });

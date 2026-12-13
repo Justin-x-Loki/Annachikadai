@@ -17,6 +17,8 @@ import type {
   ClientRpcName,
   ClientRpcReturns,
   CreatedProduct,
+  DeletedBill,
+  EditedBill,
   ExpiringItem,
   ExpiryChange,
   GtinChange,
@@ -199,7 +201,7 @@ const PAGE = 1000;
 
 const DAY_BILL_COLS =
   'id, bill_no, status, total_paise, payment_mode, created_at, paid_at, ' +
-  'bill_items(name, qty, unit, rate_paise, amount_paise)';
+  'bill_items(shop_product_id, name, qty, unit, rate_paise, amount_paise)';
 
 interface DayBillRow {
   id: string;
@@ -254,6 +256,7 @@ export async function getBillsForDay(shopId: Uuid, ymd: string): Promise<DayBill
     created_at: b.created_at,
     paid_at: b.paid_at,
     items: (b.bill_items ?? []).map((i) => ({
+      shop_product_id: i.shop_product_id,
       name: i.name,
       qty: Number(i.qty),
       unit: i.unit,
@@ -314,6 +317,12 @@ export async function callRpc<N extends ClientRpcName>(
 
 export const closeBill = (args: RpcArgs<'close_bill'>) => callRpc('close_bill', args);
 export const markBillPaid = (args: RpcArgs<'mark_bill_paid'>) => callRpc('mark_bill_paid', args);
+/** Owner: change a closed bill's items, quantities and payment mode (0022). */
+export const editBill = (args: ClientRpcArgs<'edit_bill'>): Promise<EditedBill> =>
+  callRpc('edit_bill', args);
+/** Owner: delete a closed bill and put its stock back (0022). */
+export const deleteBill = (args: ClientRpcArgs<'delete_bill'>): Promise<DeletedBill> =>
+  callRpc('delete_bill', args);
 export const placeOrder = (args: RpcArgs<'place_order'>) => callRpc('place_order', args);
 export const markOrderReady = (args: RpcArgs<'mark_order_ready'>) =>
   callRpc('mark_order_ready', args);

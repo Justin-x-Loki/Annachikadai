@@ -5,6 +5,7 @@ const DAY_MS = 86_400_000;
 
 /** One line of a closed bill. */
 export interface DayBillItem {
+  shop_product_id: string;
   name: string;
   qty: number;
   unit: string;

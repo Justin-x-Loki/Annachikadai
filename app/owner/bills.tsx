@@ -29,6 +29,7 @@ import { type TFn, useT, useUiLanguage } from '@/lib/i18n';
 import { unitLabel } from '@/lib/lineQty';
 import { useBills } from '@/owner/billsStore';
 import { DatePicker } from '@/owner/DatePicker';
+import { DeleteBillConfirm, EditBillSheet } from '@/owner/EditBillSheet';
 import { paymentLabel } from '@/owner/todayStore';
 import { useSession } from '@/session';
 import {
@@ -84,6 +85,8 @@ export default function BillsScreen() {
   // "Today" moves at midnight: re-read it whenever the tab comes into view.
   const [today, setToday] = useState(istTodayYmd);
   const [picking, setPicking] = useState(false);
+  const [editing, setEditing] = useState<DayBill | null>(null);
+  const [deleting, setDeleting] = useState<DayBill | null>(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -226,7 +229,13 @@ export default function BillsScreen() {
     list = (
       <View style={styles.list} testID="bills-list">
         {shown.map((b) => (
-          <BillCard key={b.id} bill={b} t={t} />
+          <BillCard
+            key={b.id}
+            bill={b}
+            t={t}
+            onEdit={() => setEditing(b)}
+            onDelete={() => setDeleting(b)}
+          />
         ))}
       </View>
     );
@@ -264,11 +273,23 @@ export default function BillsScreen() {
           onClose={() => setPicking(false)}
         />
       ) : null}
+      {editing ? <EditBillSheet bill={editing} onClose={() => setEditing(null)} /> : null}
+      {deleting ? <DeleteBillConfirm bill={deleting} onClose={() => setDeleting(null)} /> : null}
     </View>
   );
 }
 
-function BillCard({ bill, t }: { bill: DayBill; t: TFn }) {
+function BillCard({
+  bill,
+  t,
+  onEdit,
+  onDelete,
+}: {
+  bill: DayBill;
+  t: TFn;
+  onEdit(): void;
+  onDelete(): void;
+}) {
   const mode = payBucket(bill.payment_mode);
   return (
     <View style={[styles.card, shadow.sm]} testID={`bill-${billRef(bill)}`}>
@@ -301,6 +322,28 @@ function BillCard({ bill, t }: { bill: DayBill; t: TFn }) {
       <View style={styles.billFoot}>
         <Text style={styles.footLabel}>{t('bills.total')}</Text>
         <Text style={styles.footAmount}>{formatINR(bill.total_paise)}</Text>
+      </View>
+      <View style={styles.billActions}>
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel={`${t('bills.edit')} ${t('bills.billRef', { n: billRef(bill) })}`}
+          onPress={onEdit}
+          style={styles.actionBtn}
+          testID={`bill-edit-${billRef(bill)}`}
+        >
+          <Icon name="receipt" size={20} color={colors.primaryDark} strokeWidth={2.5} />
+          <Text style={styles.actionText}>{t('bills.edit')}</Text>
+        </PressableScale>
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel={`${t('bills.delete')} ${t('bills.billRef', { n: billRef(bill) })}`}
+          onPress={onDelete}
+          style={[styles.actionBtn, styles.actionDanger]}
+          testID={`bill-delete-${billRef(bill)}`}
+        >
+          <Icon name="trash" size={20} color={colors.danger} strokeWidth={2.5} />
+          <Text style={[styles.actionText, styles.actionDangerText]}>{t('bills.delete')}</Text>
+        </PressableScale>
       </View>
     </View>
   );
@@ -461,6 +504,26 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   billFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  billActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: space.sm },
+  actionBtn: {
+    minHeight: ms(48),
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+    paddingHorizontal: space.md,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    backgroundColor: colors.surface,
+  },
+  actionDanger: { borderColor: colors.danger },
+  actionText: {
+    fontFamily: fonts.body,
+    fontSize: fontSize.small,
+    fontWeight: '800',
+    color: colors.primaryDark,
+  },
+  actionDangerText: { color: colors.danger },
   footLabel: {
     fontFamily: fonts.body,
     fontSize: fontSize.small + 2,
