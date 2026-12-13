@@ -184,7 +184,7 @@ stored on this device). Web only. Details: `docs/hands-free.md`.
 
 ## Scan an item
 
-"Scan item" (Stock, More on the counter, or the camera button next to the talk button on the counter) opens the rear camera. Hold the talk button while
+"Scan item" on the Stock page, or the Scan button next to the talk button on the bill page, opens the rear camera. Hold the talk button while
 showing the pack and say what to do, for example `idha add panniko, pathu vandhu iruku` ("add this,
 ten came in"). The frame at the moment you start talking goes with that one voice request; the
 `voice` function reads the pack with `LLM_VISION_MODEL`. A known item becomes a stock receipt with
@@ -217,8 +217,7 @@ request says so (`context.mode: 'scan'`) and the `voice` function never returns 
 switch, a close or a payment. A named product is a stock receipt (`Parle-G, pathu` = 10 in),
 `90 rupees` is that item's rate, a missing or doubtful quantity (`fifty fifty`) asks "How many came
 in?", and a bill command gets a short "scanning stock" line. No "idha" is needed: with a barcode in
-view `pathu` alone is enough. From the bill page (the Scan button beside the talk button, or More,
-then "Scan item") the sheet is "Add to bill" (`scan_target: 'bill'`): a known barcode plus a quantity
+view `pathu` alone is enough. From the bill page (the Scan button beside the talk button) the sheet is "Add to bill" (`scan_target: 'bill'`): a known barcode plus a quantity
 (`indha item pathu add pannikko`, `add ten to bill two`) adds that item to the bill, with no quantity
 it asks "How many?", an unknown barcode says "Not in your shop yet. Add it from Stock first.", and
 speech alone can never add a line, so a bystander's words cannot land on a bill. The app also drops
