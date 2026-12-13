@@ -1,8 +1,39 @@
 # Annachikadai (அண்ணாச்சி கடை)
 
 A voice-first app for neighbourhood kirana shops. The owner bills customers by speaking in mixed
-Tamil / Hindi / English and gets a receipt with a UPI QR. Customers ask by voice, order ahead and
-pick up with a 4-digit code. Expo web app + Supabase (Postgres, Auth, Realtime, one Edge Function).
+Tamil / Hindi / English and gets a receipt with a UPI QR, receives stock with expiry dates, adds new
+items as a spoken dialogue, scans barcodes, and hears a morning briefing with a festival demand
+warning. Customers ask by voice, order ahead and pick up with a 4-digit code. Expo web app +
+Supabase (Postgres, Auth, Realtime, two Edge Functions).
+
+## What we built beyond the APIs
+
+Two outside services are used: Sarvam turns speech into text (and text into speech), and a Claude
+model (through OpenRouter) reads the sentences our own rules cannot. Everything between the
+microphone and the database is our code, and a typical bill sentence never reaches the model.
+
+| Layer | What it does | Where |
+|---|---|---|
+| Parser | Mixed Tamil / Hindi / English: number words (`irupathu anju` = 25), fractions (`ara kilo`, `dedh kilo`), units, pack sizes, bill endings (`bill two-la`, `bill onnukku`), command tails (`close panniru`) | `supabase/functions/_shared/lang/` |
+| Matcher | Each shop's own items and learned words, sound-alike matching (`Milk Biggies` finds Milk Bikis), names that contain numbers (`Britannia fifty fifty`) | `lang/match.ts`, `voice/number-names.ts` |
+| Fast path | Clear sentences are answered by rules alone, with no model call (about 40 to 100 ms on the server after speech-to-text) | `voice/fastpath.ts` |
+| Checks on the model | Every item, quantity, price and bill number the model returns is validated in code before anything is written | `voice/validate.ts` |
+| Ask, never guess | An unclear item, a doubled number, half a packet, a pack size that does not exist, a rate change over 3 times, a quantity over 200: the app asks, with choices to tap | `voice/validate.ts`, `voice/pack-doubt.ts` |
+| Follow-up answers | A spoken answer completes the question on screen (`ten` after "How many came in?"); a new item is added as a dialogue (name, quantity, price, `seri`) | `voice/pipeline.ts`, `voice/new-item.ts` |
+| Camera | Barcodes are trusted only after three matching reads, with three decoders in fallback order; the bill-page scan can add only the scanned item | `src/voice/barcode*.ts`, `voice/scan*.ts` |
+| Money and stock | All writes go through owner-checked database functions; the server re-prices at close; closing and paying are safe to repeat; every stock change is logged and has Undo | `supabase/migrations/` |
+| Expiry batches | Each delivery is its own batch with its own date; sales take good stock first; the shelf shows "5 expired · 10 till 12 Mar" | migration `0021` |
+| Briefing | Yesterday's sales, low and out-of-stock items, expiring quantities, and a festival warning from the same week last year | migrations `0011`, `0016` |
+| Access | Row-level security per shop; owners act only on their own shop; customers cannot see bills | `supabase/migrations/` |
+
+**When a service fails:** if the model is slow or down, rules fill the new-item card and billing on
+the fast path is unaffected; an echo of our own hint list from the speech service is detected and
+ignored; provider errors become "say it again", never a raw error; with no camera permission "Type
+barcode" is available at once; and every action also has a typed box, chips or a button.
+
+**Tests:** 1,465 unit tests, including replays of the real sentences that failed in our own phone
+testing, and a comparison test that proves ordinary bill sentences give the same result after each
+change.
 
 ## Try it in 60 seconds
 
@@ -24,6 +55,10 @@ Hold the big talk button, say the line, release, wait for the spoken reply.
 | 7 | `UPI vandhachu` | "Paid · UPI" |
 | 8 | `Surf evlo irukku?` | Both Surf packs with exact counts (Mylapore: 13 and 48) |
 | 9 | `maal aaya, pathu chhota Surf` | "Stock in: 10 × Surf Excel 500 g", with Undo |
+| 10 | `Bill 1, oru Parle-G, rendu kilo sakkarai` then `last item cancel` | Only the last line is removed |
+| 11 | `half Maggi` | "Maggi is sold per packet. How many packets?" |
+| 12 | `Bill 1 close`, then `khata-la podu` | The bill is saved as "Credit (unpaid)" |
+| 13 | `add new item`, then answer the three questions, then `seri` | A new item with its name, quantity and price |
 
 Typed fallback for any line: More, then "Type what you would say". The live-demo checklist is in
 `docs/round3-audit.md` section 7.
@@ -110,8 +145,7 @@ tests, from a gitignored `.env.local`.
 
 ## Go-live order
 
-Run these in order. Migrations 0009 to 0014 are applied on the hosted demo project (10 Dec 2026).
-Migrations 0015 to 0019 have only been run against a local PostgreSQL 16, not against hosted Supabase.
+Run these in order. Migrations 0001 to 0021 are applied on the hosted demo project (12 Dec 2026).
 
 1. **Scratch project first.** Apply migrations 0001 to 0019 (`supabase/migrations/`, in file-name
    order) to a throwaway project or branch. Try `adjust_stock`, `get_expiring`, `create_product`
@@ -173,7 +207,7 @@ stored on this device). Web only. Details: `docs/hands-free.md`.
 
 ## Scan an item
 
-"Scan item" (Stock, More on the counter, or the camera button next to the talk button on the counter) opens the rear camera. Hold the talk button while
+"Scan item" on the Stock page, or the Scan button next to the talk button on the bill page, opens the rear camera. Hold the talk button while
 showing the pack and say what to do, for example `idha add panniko, pathu vandhu iruku` ("add this,
 ten came in"). The frame at the moment you start talking goes with that one voice request; the
 `voice` function reads the pack with `LLM_VISION_MODEL`. A known item becomes a stock receipt with
@@ -201,16 +235,48 @@ with the barcode, an existing item said by name offers "Save barcode". From then
 barcode is never overwritten. Barcodes are shared by all shops (products are global). The seed
 carries no barcodes; every shop learns them on first confirm.
 
-**The camera is for stock only.** While the sheet is open every voice request says so
-(`context.mode: 'scan'`) and the `voice` function never returns a bill line, a bill switch, a close
-or a payment: a named product is a stock receipt (`Parle-G, pathu` = 10 in), `90 rupees` is that
-item's rate, a missing or doubtful quantity (`fifty fifty`) asks "How many came in?", and a bill
-command gets a short "scanning stock" line. No "idha" is needed: with a barcode in view `pathu`
-alone is enough. The app also drops any bill intent that arrives while the sheet is open, and
-hands-free pauses until the sheet closes. Without a native detector (Chrome on Windows / Linux) the
+**Two sheets, by where you open it.** From the Stock page the sheet is "Receive stock": every voice
+request says so (`context.mode: 'scan'`) and the `voice` function never returns a bill line, a bill
+switch, a close or a payment. A named product is a stock receipt (`Parle-G, pathu` = 10 in),
+`90 rupees` is that item's rate, a missing or doubtful quantity (`fifty fifty`) asks "How many came
+in?", and a bill command gets a short "scanning stock" line. No "idha" is needed: with a barcode in
+view `pathu` alone is enough. From the bill page (the Scan button beside the talk button) the sheet is "Add to bill" (`scan_target: 'bill'`): a known barcode plus a quantity
+(`indha item pathu add pannikko`, `add ten to bill two`) adds that item to the bill, with no quantity
+it asks "How many?", an unknown barcode says "Not in your shop yet. Add it from Stock first.", and
+speech alone can never add a line, so a bystander's words cannot land on a bill. The app also drops
+any intent that does not fit the open sheet, and hands-free pauses until the sheet closes. Without a native detector (Chrome on Windows / Linux) the
 bundled decoder is zxing-cpp as WebAssembly, served from this site (`public/zxing/<version>/`), with
 the JS decoder as fallback. If a pack will not scan: hold it inside the guide box 15–20 cm away, use
 "Capture photo" (one sharp still, heavier decode), or "Type barcode".
+
+## Stock, expiry and new items by voice
+
+- **Stock in:** `maal aaya, pathu Milk Bikis`, `Amul butter pathu vandhirukku, expiry March`. A pack
+  size said aloud picks the pack and is never the quantity. If a quantity was said but not understood,
+  nothing is written and the app asks "How many came in?".
+- **Batches:** each delivery is its own batch (migration 0021). An item with old and new stock shows
+  "5 expired · 10 till 12 Mar". Sales take unexpired stock first, earliest date first; the "−" button
+  on the Stock page removes expired stock first. Billing an item with only expired stock adds an
+  "expired" tag to the line and says so. `enna expire aagudhu` lists expired items apart from those
+  expiring soon.
+- **Rates:** `Surf Excel 1 kg rate 115` changes that pack, with Undo. A change of more than 3 times
+  asks first ("Change Parle-G Biscuits 130 g from ₹10 to ₹500?"), and a rate above MRP is flagged.
+- **New item as a dialogue:** `add new item` opens a card that asks for the name, the quantity and
+  the price, one at a time; each spoken answer fills it, one sentence can fill several fields
+  (`hundred grams pack, ten rupees, ten quantity`), and `seri` saves it. `pudhu item Tiger biscuit,
+  anju rubai, irupadhu packet` does it in one sentence. "New item" always opens the confirm card and
+  never changes an existing item; an item with the same name already in the shop is offered first.
+
+## Bills, credit and the Bill box
+
+- `last item cancel` and `<item> venaam` remove one line; only a sentence that names the bill
+  (`Bill 2 cancel`) cancels it, with Undo. `Bill 1 total evlo` reads the total.
+- After a close, `cash`, `UPI vandhachu` or `khata-la podu` records how it was paid. Credit is a
+  label on the bill ("Credit (unpaid)"); there is no per-customer ledger yet.
+- The **Bill box** tab lists every closed bill of a day with its running invoice number (migration
+  0020), items, payment mode and the day's totals by cash, UPI and credit.
+- Sentences about discounts, offers, damage or expiry (`Surf 5 rupees discount`, `Maggi expire
+  aagiduchu`) never add a bill line; the app says what to do instead.
 
 ## Settings and UPI ID
 
@@ -253,16 +319,25 @@ before anything is applied, and every write is an owner-checked RPC. The pipelin
 ## Tests
 
 ```bash
-npm test             # unit tests: 46 files, 783 tests (currently all passing)
+npm test             # unit tests: 75 files, 1,465 tests (all passing on 12 Dec 2026)
 npm run test:int     # integration tests against a hosted Supabase project (service-role key needed)
 ```
 
-`npm test` needs no network. The integration project has not been run for round 3.
+`npm test` needs no network. The integration project has not been run for round 3. On 12 Dec 2026
+the core flows were also driven end to end in a browser against the hosted project (typed commands,
+about 60 sentences) and checked against the database; real speech in a noisy room is not covered by
+any automated test.
 
 ## Known limits
 
-- Web app, installable as a PWA. A native Android build does not exist yet; the recorder and
-  text-to-speech are web-only.
+- Web app, installable as a PWA. Running in Expo Go on a phone is experimental; the camera sheet,
+  barcode decoders and hands-free listening were built and tested for the browser.
+- Accuracy on real speech in a noisy shop has not been measured. Hold-to-talk is the reliable mode;
+  hands-free listening is not tuned for a loud room.
+- Credit is a label on a bill, with no customer name or balance.
+- A customer's screen shows an item with only expired stock as out of stock, but the order function
+  itself still counts expired packets.
+- Payment is confirmed by the owner, not by the bank.
 - No offline sync: the app needs the network (there is no service worker). Open bills are kept in
   the browser's local storage.
 - No receipt printing.

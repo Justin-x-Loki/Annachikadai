@@ -24,7 +24,6 @@ import { useOwnerCatalogue } from '@/owner/catalogueStore';
 import { useCloseFlow } from '@/owner/closeFlow';
 import { ItemSearch } from '@/owner/ItemSearch';
 import { maybeAutoStart, useHandsFree } from '@/owner/handsFree';
-import { useOwnerUi } from '@/owner/ownerUi';
 import { applyTapIntents, useOwnerVoice } from '@/owner/ownerVoice';
 import { lineTag } from '@/owner/stock';
 import { RECEIVE_QTY_CHOICES } from '@/owner/voiceActions';
@@ -490,14 +489,6 @@ export default function Counter() {
               <Icon name="send" size={22} color={colors.onPrimary} strokeWidth={2.5} />
             </PressableScale>
           </View>
-          <BigButton
-            label={t('counter.scanItem')}
-            icon="camera"
-            variant="secondary"
-            size="compact"
-            onPress={() => useOwnerUi.getState().openScan('bill')}
-            testID="counter-scan-item"
-          />
           {openNos.length > 0 ? (
             <PressableScale
               testID="clear-all-bills"

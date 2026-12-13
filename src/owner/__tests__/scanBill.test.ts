@@ -119,7 +119,7 @@ describe('request', () => {
     expect(ownerVoiceRequest().context).not.toHaveProperty('scan_target');
   });
 
-  it('openScan: the bill page (camera button and More -> Scan item) opens "bill", the Stock page opens "stock"', async () => {
+  it('openScan: the bill page (one Scan button in the dock) opens "bill", the Stock page opens "stock"', async () => {
     useOwnerUi.getState().openScan('bill');
     expect(useOwnerUi.getState().scanTarget).toBe('bill');
     useOwnerUi.getState().openScan();
@@ -129,7 +129,10 @@ describe('request', () => {
     const { readFileSync } = await import('node:fs');
     const src = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
     const counter = src('../../../app/owner/counter.tsx');
-    expect(counter.match(/openScan\(([^)]*)\)/g)).toEqual(["openScan('bill')"]);
+    // Finale: the bill page has ONE scan entry, the Scan button in the dock (ScanStockButton); the
+    // second one under More was removed, so counter.tsx itself opens no sheet.
+    expect(counter.match(/openScan\(([^)]*)\)/g)).toBeNull();
+    expect(counter).not.toContain('counter-scan-item');
     expect(src('../ScanStockButton.tsx').match(/openScan\(([^)]*)\)/g)?.every((m) => m === "openScan('bill')")).toBe(true);
     expect(src('../../../app/owner/stock.tsx').match(/openScan\(([^)]*)\)/g)).toEqual(['openScan()']);
   });
