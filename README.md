@@ -99,7 +99,12 @@ loads but cannot listen or scan. To serve over HTTPS instead:
 
 ```bash
 npm run serve:https     # builds dist/, then serves https://localhost:8443 and https://<pc-ip>:8443
+npm run warmstart       # same, but skips the build when dist/ is newer than the sources
 ```
+
+`npm run warmstart` rebuilds only when `dist/` is missing or something in `app/`, `src/`, `assets/`,
+`public/`, `app.json` or a `.env` file changed since the last build. `--build` forces a rebuild and
+`--new-cert` a new certificate (`npm run warmstart -- --build`).
 
 The first run creates a self-signed certificate in `.certs/` (gitignored) with `openssl` (Git for
 Windows ships it). The certificate covers `localhost`, `127.0.0.1` and this PC's IPv4 addresses, and a

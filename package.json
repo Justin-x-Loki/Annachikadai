@@ -8,6 +8,7 @@
     "web": "expo start --web",
     "build:web": "expo export -p web",
     "serve:https": "expo export -p web && tsx scripts/serve-https.ts",
+    "warmstart": "tsx scripts/warmstart.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
     "lint": "expo lint app src supabase/functions/_shared scripts tests -- --no-error-on-unmatched-pattern",
     "format": "prettier --write .",
