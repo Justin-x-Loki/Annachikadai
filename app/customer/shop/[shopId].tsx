@@ -17,6 +17,7 @@ import { indiaToday } from '@shared/lang/dates.ts';
 import { freshStock, stockBand } from '@shared/stock.ts';
 
 import { AnswerCard, BandLabel } from '@/customer/AnswerCard';
+import { BuyAgainCard } from '@/customer/BuyAgainCard';
 import { useCart } from '@/customer/cartStore';
 import { getCatalogue, getShop } from '@/lib/db';
 import { isRawError, logRawError, voiceCallErrorText } from '@/lib/errorText';
@@ -376,6 +377,14 @@ export default function ShopScreen() {
             </View>
           ))}
         </Card>
+
+        <BuyAgainCard
+          catalogue={catalogue}
+          today={indiaToday()}
+          bandOf={bandOf}
+          lowLeft={lowLeft}
+          onAdd={(c) => cart.getState().add(c, 1)}
+        />
 
         <SectionTitle
           title={t('cust.allItems')}

@@ -386,6 +386,14 @@ export const ta: Messages = {
   'cust.samePrice': 'அதே விலை',
   'cust.addToCart': 'கூடையில் சேர்',
   'cust.alsoTake': 'இதையும் எடுக்கலாம்',
+  'cust.buyAgain': 'மீண்டும் வாங்க',
+  'cust.buyAgainSub': 'உங்கள் பழைய ஆர்டர்களிலிருந்து',
+  'cust.boughtToday': 'இன்று வாங்கினீர்கள்',
+  'cust.boughtYesterday': 'நேற்று வாங்கினீர்கள்',
+  'cust.boughtDaysAgo': '{n} நாள் முன்பு வாங்கினீர்கள்',
+  'cust.runningLow': 'தீர்ந்திருக்கலாம்',
+  'cust.lastsAbout': 'சுமார் {n} நாள் வரும்',
+  'cust.addAllDue': 'தேவையானதை எல்லாம் சேர்',
   'cust.language': 'மொழி',
 
   // --- bills store / heard line ---

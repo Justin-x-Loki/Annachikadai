@@ -385,6 +385,14 @@ export const en = {
   'cust.samePrice': 'Same price',
   'cust.addToCart': 'Add to cart',
   'cust.alsoTake': 'You could also take',
+  'cust.buyAgain': 'Buy again',
+  'cust.buyAgainSub': 'From your past orders',
+  'cust.boughtToday': 'Bought today',
+  'cust.boughtYesterday': 'Bought yesterday',
+  'cust.boughtDaysAgo': 'Bought {n} days ago',
+  'cust.runningLow': 'you may be running low',
+  'cust.lastsAbout': 'lasts about {n} days',
+  'cust.addAllDue': 'Add all due',
   'cust.language': 'Language',
 
   // --- bills store / heard line ---

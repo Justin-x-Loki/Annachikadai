@@ -386,6 +386,14 @@ export const hi: Messages = {
   'cust.samePrice': 'वही दाम',
   'cust.addToCart': 'टोकरी में डालो',
   'cust.alsoTake': 'यह भी ले सकते हैं',
+  'cust.buyAgain': 'फिर से खरीदें',
+  'cust.buyAgainSub': 'आपके पिछले ऑर्डर से',
+  'cust.boughtToday': 'आज खरीदा',
+  'cust.boughtYesterday': 'कल खरीदा',
+  'cust.boughtDaysAgo': '{n} दिन पहले खरीदा',
+  'cust.runningLow': 'शायद खत्म होने वाला है',
+  'cust.lastsAbout': 'लगभग {n} दिन चलता है',
+  'cust.addAllDue': 'ज़रूरी सब जोड़ो',
   'cust.language': 'भाषा',
 
   // --- bills store / heard line ---

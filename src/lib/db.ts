@@ -285,6 +285,38 @@ export async function getCatalogue(shopId: Uuid): Promise<StockCatalogueItem[]> 
   return items;
 }
 
+/**
+ * Customer: products in the signed-in customer's own past orders (any shop), newest first.
+ * RLS (0003) limits customer_orders to the caller's own; cancelled orders are left out.
+ */
+export async function getMyPastPurchases(
+  limit = 40,
+): Promise<{ product_id: Uuid; ordered_at: string }[]> {
+  const { data: auth, error: authError } = await supabase.auth.getUser();
+  if (authError) throw toDbError(authError);
+  const { data, error } = await supabase
+    .from('customer_orders')
+    .select('created_at, status, customer_order_items(shop_products(product_id))')
+    .eq('customer_id', auth.user.id)
+    .neq('status', 'cancelled')
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) throw toDbError(error);
+  type Row = {
+    created_at: string;
+    customer_order_items: { shop_products: { product_id: string } | null }[] | null;
+  };
+  const out: { product_id: Uuid; ordered_at: string }[] = [];
+  for (const o of data as unknown as Row[]) {
+    for (const i of o.customer_order_items ?? []) {
+      if (i.shop_products?.product_id) {
+        out.push({ product_id: i.shop_products.product_id, ordered_at: o.created_at });
+      }
+    }
+  }
+  return out;
+}
+
 /** The signed-in caller's profile row, or null when there is none. */
 export async function getMyProfile(): Promise<Profile | null> {
   const { data: auth, error: authError } = await supabase.auth.getUser();
