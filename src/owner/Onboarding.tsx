@@ -7,10 +7,12 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { Language } from '@shared/contracts/types.ts';
 
 import { setUiLanguage, useT } from '@/lib/i18n';
+import { useSession } from '@/session';
 import { stopSpeaking } from '@/lib/speak';
 import { BigButton, colors, fonts, fontSize, Icon, LanguageButtons, showToast, space, ms } from '@/ui';
 
 import { finishOnboarding } from './settings';
+import { useSetupFlow } from './setupFlow';
 
 export function OwnerOnboarding({ initial }: { initial: Language }) {
   const t = useT();
@@ -26,6 +28,8 @@ export function OwnerOnboarding({ initial }: { initial: Language }) {
     try {
       stopSpeaking();
       await finishOnboarding(lang);
+      // Then the skippable easy-setup tour, once per device.
+      useSetupFlow.getState().startIfNew(useSession.getState().shop?.id ?? null);
     } catch (e) {
       showToast(t('settings.saveFailed', { error: (e as Error).message }), 'error');
       setSaving(false);
